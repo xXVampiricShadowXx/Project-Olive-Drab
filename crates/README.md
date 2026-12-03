@@ -192,15 +192,18 @@ It works in two steps, so the download happens only once.
 2. Build the map from the saved data:
 
    ```sh
-   cargo run -p olive-drab-mapgen -- build data/map/sejny/settings.toml target/sejny/osm.json --out target/sejny
+   cargo run -p olive-drab-mapgen -- build data/map/sejny/settings.toml target/sejny/osm.json
    ```
 
-   This writes three files:
+   This writes three files next to the settings file, in
+   `data/map/sejny/`:
 
    - `map.toml`, the map, for a scenario's `map` line;
    - `report.md`, how each result was reached, sector by sector, and
      anything worth checking;
    - `preview.svg`, a picture of the map that opens in a web browser.
+
+   To write them somewhere else, add `--out` and a folder.
 
 To set a result yourself, such as a sector's name or where the river can
 be crossed, add it under `[choices]` in the settings file and build again.
@@ -213,11 +216,13 @@ sectors the river runs between, such as `"C3-D3"`. A real river winds, so
 it rarely follows one line between two rows, as `river_boundary` does in
 the Brackenford map. The engine reads either.
 
-The fetched data and the files built from it are OpenStreetMap data,
-which comes under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
-How to license them next to the project's own licenses is not decided
-yet, so keep them out of the repository for now. The commands above write
-them into `target/`, which git ignores.
+The built `map.toml` and `report.md` are OpenStreetMap data, so they are
+under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
+(ODbL), not CC BY-SA, and each one says so at its top. The preview is a
+picture, under CC BY-SA 4.0 with the OpenStreetMap credit.
+[LICENSING.md](../LICENSING.md) explains. Commit all three with the
+settings file. Leave the fetched answer in `target/`, which git ignores:
+it is large, and the same snapshot can be fetched again.
 
 ## Where each rule lives
 
@@ -357,8 +362,7 @@ owner to decide.
 
 - **The Sejny map itself.** The [map builder](#build-a-map-from-openstreetmap)
   is ready, but the cloud environment it was written in cannot reach the
-  Overpass API, and how to license the OpenStreetMap data is not decided
-  yet.
+  Overpass API.
 - Leaving the map by a formal withdrawal, secondary conditions,
   reorganizing, holding to win, night as a condition, and standing orders
   richer than one response.

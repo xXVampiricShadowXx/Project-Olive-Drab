@@ -280,6 +280,10 @@ fn every_formula_runs_end_to_end() {
     assert_eq!(map.link("C2", "C3").map(|l| l.crossing), Some(false));
     assert!(built.map.contains("Map data from OpenStreetMap"));
     assert!(built.svg.contains("Map data from OpenStreetMap"));
+    // The map and report name the ODbL, as LICENSING.md says they do.
+    let odbl = "https://opendatacommons.org/licenses/odbl/1-0/";
+    assert!(built.map.lines().take(20).any(|l| l.contains(odbl)));
+    assert!(built.report.lines().take(5).any(|l| l.contains(odbl)));
     assert!(
         built
             .report

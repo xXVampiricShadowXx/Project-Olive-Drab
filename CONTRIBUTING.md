@@ -79,7 +79,7 @@ to `main` and pushes to `main`.
 By contributing, you agree to license your work as
 [LICENSING.md](LICENSING.md#contributions) describes: code under the
 AGPL-3.0-or-later and everything else under CC BY-SA 4.0, each with an
-app-store permission.
+app-store permission. Map data from OpenStreetMap stays under the ODbL.
 
 ## Review expectations
 

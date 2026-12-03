@@ -1,6 +1,7 @@
 # Licensing
 
-Project Olive Drab is free and open source, under two licenses:
+Project Olive Drab is free and open source, under two licenses, plus a
+third for map data taken from OpenStreetMap:
 
 - **Code** is under the GNU Affero General Public License, version 3 or
   any later version (AGPL-3.0-or-later), with the
@@ -8,24 +9,33 @@ Project Olive Drab is free and open source, under two licenses:
   [LICENSE-CODE.txt](LICENSE-CODE.txt). Code means `scripts/`, `tests/`,
   `requirements-map.txt` and `.github/workflows/` today, and the game's code
   once it exists.
-- **Everything else**, meaning the docs, rules, art, maps and game data, is
-  under the Creative Commons Attribution-ShareAlike 4.0 International
-  license (CC BY-SA 4.0), with the
-  [app-store permission](#for-everything-else) below. The full text is in
-  [LICENSE.md](LICENSE.md).
+- **Everything else**, meaning the docs, rules, art, maps and game data,
+  except the map data below, is under the Creative Commons
+  Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0), with
+  the [app-store permission](#for-everything-else) below. The full text is
+  in [LICENSE.md](LICENSE.md).
+- **Map data from OpenStreetMap** is under the Open Database License 1.0
+  (ODbL), because [OpenStreetMap](https://www.openstreetmap.org/copyright)'s
+  data is. It means OpenStreetMap data and the files the map builder in
+  `crates/mapgen` builds from it, such as a town's `map.toml` and
+  `report.md` under `data/map/`. Each built file credits OpenStreetMap and
+  names the ODbL at its top. Pictures drawn from that data, such as the
+  builder's `preview.svg`, are art under CC BY-SA 4.0, and they keep the
+  OpenStreetMap credit. The full text of the ODbL is at
+  <https://opendatacommons.org/licenses/odbl/1-0/>.
 
-Both licenses let anyone use, change and share the work, as long as they
-keep its credits and anything they pass on stays under the same license.
-The AGPL adds one rule for servers: anyone who runs a changed version of
-the code for other people over a network must offer those people its
-source code.
+All three licenses let anyone use, change and share the work, as long as
+they keep its credits and anything they pass on stays under the same
+license. The AGPL adds one rule for servers: anyone who runs a changed
+version of the code for other people over a network must offer those
+people its source code.
 
 Where this summary and a license text differ, the license text wins.
 
 ## App-store permissions
 
-App stores add terms and DRM that can conflict with both licenses. These
-two permissions let the game ship through them, as long as the same work
+App stores add terms and DRM that can conflict with these licenses. The
+permissions below let the game ship through them, as long as the same work
 also stays openly available elsewhere.
 
 ### For the code
@@ -53,8 +63,17 @@ share is also available under CC BY-SA 4.0, with or without this
 permission, through a channel without those terms and measures, such as a
 public repository. All other terms of CC BY-SA 4.0 still apply.
 
+### For map data from OpenStreetMap
+
+The project can't add a permission to the ODbL, because OpenStreetMap's
+contributors hold the rights to that data. The ODbL doesn't need one:
+its section 4.7(b) already lets you share the data under a store's terms
+or DRM, as long as you also give the same people a copy without them,
+free and just as easy to get, such as this public repository.
+
 ## Contributions
 
 By contributing to this repository, you agree to license the code you
 contribute under the AGPL-3.0-or-later, and everything else you contribute
-under CC BY-SA 4.0, each with its app-store permission above.
+under CC BY-SA 4.0, each with its app-store permission above. Changes to
+map data from OpenStreetMap stay under the ODbL.
