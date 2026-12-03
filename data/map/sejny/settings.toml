@@ -10,9 +10,9 @@
 # formulas are described in crates/README.md. Your decisions go under
 # [choices] at the bottom, and each one replaces a formula's result.
 #
-# This file holds no OpenStreetMap data. The map and report built from it
-# do, so they are under the Open Database License (ODbL), as LICENSING.md
-# explains.
+# Apart from the town's position, used to place the grid, this file holds
+# no OpenStreetMap data. The map and report built from it do, so they are
+# under the Open Database License (ODbL), as LICENSING.md explains.
 
 name = "Sejny"
 
@@ -21,12 +21,15 @@ name = "Sejny"
 # references use (34U). Columns run west to east (A, B, ...) and rows
 # north to south (1, 2, ...).
 #
-# Placed so that Sejny's coordinates on Wikipedia, 54.117 N 23.367 E
-# (easting 654707, northing 5999129), fall near the middle, with the
-# edges on 500 m grid lines. The town covers about 4.5 square kilometres.
+# Placed so that Sejny's point in OpenStreetMap, 54.1057 N 23.3497 E
+# (easting 653615, northing 5997837), falls near the middle, with the
+# edges on 500 m grid lines. Wikipedia's coordinates, 54.117 N 23.367 E,
+# are rounded to the minute and lie 1.7 km north-east of that point. A
+# grid centred on them puts the town in its south-west corner, running
+# off the edges. The town covers about 4.5 square kilometres.
 utm_zone = 34
-west = 652500
-north = 6001000
+west = 651500
+north = 6000000
 # 8 by 8 sectors of 500 m: 4 by 4 km, 64 sectors. At the timing aid's
 # 30 minutes to enter an open sector, 500 m sectors mean about 1 km an
 # hour across open ground.
