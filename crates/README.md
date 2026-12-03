@@ -189,6 +189,11 @@ It works in two steps, so the download happens only once.
    The settings name a moment in time, so every fetch gets the data as it
    stood then, even after people edit OpenStreetMap.
 
+   The Overpass API is free and often busy. As its rules ask, the fetch
+   sends the program's own name, `olive-drab-mapgen`, and when the server
+   is busy it waits and tries again, longer each time, for about 4
+   minutes. If it still fails, try again later.
+
 2. Build the map from the saved data:
 
    ```sh

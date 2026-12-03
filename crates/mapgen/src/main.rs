@@ -112,8 +112,17 @@ fn run(args: &[String]) -> Result<(), Failure> {
     }
 }
 
+/// How the fetch names itself to the Overpass API. The public server
+/// refuses curl's own name, and its rules ask every script for a name of
+/// its own.
+const USER_AGENT: &str = concat!("olive-drab-mapgen/", env!("CARGO_PKG_VERSION"));
+
 /// Sends the query with curl, which comes with Windows 10 and later, macOS
 /// and most Linux systems.
+///
+/// When the server is busy it answers 429, 502, 503 or 504. curl then
+/// waits a second and tries again, doubling the wait each time, as the
+/// server asks: 8 more tries over about 4 minutes.
 fn fetch(settings: &Settings, out: &Path) -> Result<(), String> {
     if let Some(folder) = out.parent().filter(|f| !f.as_os_str().is_empty()) {
         std::fs::create_dir_all(folder)
@@ -125,8 +134,13 @@ fn fetch(settings: &Settings, out: &Path) -> Result<(), String> {
     ));
     std::fs::write(&query, overpass_query(settings))
         .map_err(|e| format!("could not write {}: {e}", query.display()))?;
+    println!(
+        "asking {} for the data; this can take a few minutes, and curl tries again if the server is busy",
+        settings.osm.overpass_url
+    );
     let status = Command::new("curl")
         .args(["--fail", "--silent", "--show-error", "--max-time", "600"])
+        .args(["--retry", "8", "--user-agent", USER_AGENT])
         .arg("--data-urlencode")
         .arg(format!("data@{}", query.display()))
         .arg("--output")
