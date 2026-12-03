@@ -112,10 +112,10 @@ impl Raster {
                 }
             }
             xs.sort_by(f64::total_cmp);
-            for pair in xs.chunks_exact(2) {
-                // Sample columns whose centre lies in [pair[0], pair[1]).
-                let from = (pair[0] / s - 0.5).ceil().max(0.0) as usize;
-                let to = ((pair[1] / s - 0.5).ceil()).clamp(0.0, self.width as f64) as usize;
+            for &[start, end] in xs.as_chunks::<2>().0 {
+                // Sample columns whose centre lies in [start, end).
+                let from = (start / s - 0.5).ceil().max(0.0) as usize;
+                let to = ((end / s - 0.5).ceil()).clamp(0.0, self.width as f64) as usize;
                 for col in from..to {
                     let cell = &mut self.cells[row * self.width + col];
                     *cell = (*cell).max(class as u8);
