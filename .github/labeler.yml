@@ -1,18 +1,25 @@
-# Path-based PR labels for actions/labeler@v4 (see .github/workflows/label.yml).
-# Only existing repository labels are used.
+# Path-based PR labels for actions/labeler v7 (see .github/workflows/label.yml).
+# Uses the v5+ configuration format. Only existing repository labels are used.
 documentation:
-  - '**/*.md'
+  - changed-files:
+      - any-glob-to-any-file: '**/*.md'
 
 game-design:
-  - docs/learn/**
-  - docs/reference/**
-  - docs/decisions/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - docs/learn/**
+          - docs/reference/**
+          - docs/decisions/**
 
 playtesting:
-  - docs/gm/**
-  - docs/templates/**
-  - docs/history/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - docs/gm/**
+          - docs/templates/**
+          - docs/history/**
 
 infrastructure:
-  - .github/**
-  - scripts/**
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/**
+          - scripts/**
