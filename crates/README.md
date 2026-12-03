@@ -345,10 +345,13 @@ owner to decide.
 24. M4 and M6 never use places of worship, memorials, cemeteries, schools
     or hospitals, so Sejny's basilica and the White Synagogue can be
     neither a sector's name nor an objective. Is that the right line?
-25. Where does each side start? Starting zones belong to the scenario,
+25. M6 makes two control pairs, the town centre and the town hall, which
+    are also the only objectives. Brackenford also has two approach
+    objectives. Should Sejny have some, and where?
+26. Where does each side start? Starting zones belong to the scenario,
     not the map. Lithuania lies east of Sejny and Belarus to the
     south-east.
-26. The data is taken as it stood on 1 December 2026. Is that date right?
+27. The data is taken as it stood on 1 December 2026. Is that date right?
 
 ## Not built yet
 
