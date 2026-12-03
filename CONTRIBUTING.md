@@ -74,6 +74,13 @@ fragments and compatibility redirects. It ignores external links and uses only
 Python's standard library. The workflow runs this same script on pull requests
 to `main` and pushes to `main`.
 
+## Licensing
+
+By contributing, you agree to license your work as
+[LICENSING.md](LICENSING.md#contributions) describes: code under the
+AGPL-3.0-or-later with an app-store permission, and everything else under
+CC BY-SA 4.0.
+
 ## Review expectations
 
 Reviewers focus on clarity, testability, internal consistency, accessibility,

@@ -53,4 +53,4 @@ does not cover.
 ---
 
 [Code of conduct](CODE_OF_CONDUCT.md) · [Security policy](SECURITY.md) ·
-[License](LICENSE.md)
+[Licenses](LICENSING.md)
