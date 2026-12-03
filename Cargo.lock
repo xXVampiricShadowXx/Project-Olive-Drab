@@ -45,6 +45,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "olive-drab-mapgen"
+version = "0.1.0"
+dependencies = [
+ "olive-drab-sim",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "olive-drab-sim"
 version = "0.1.0"
 dependencies = [

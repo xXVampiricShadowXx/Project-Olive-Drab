@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["crates/sim", "crates/cli"]
+members = ["crates/sim", "crates/cli", "crates/mapgen"]
 
 [workspace.package]
 version = "0.1.0"
