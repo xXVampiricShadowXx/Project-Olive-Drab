@@ -14,7 +14,7 @@ The rules pages under `reference/` are authoritative.
 | Understand the broader game | [Game concept](project/game-concept.md), [roadmap](project/roadmap.md) |
 | Check recorded decisions | [Rule-owner decisions](decisions/rule-owner-decisions.md), [design notes](decisions/design-notes.md) |
 | Revisit evidence or optional rehearsal | [AI dry run](history/2026-09-08-brackenford-ai-rules-operations-dry-run.md), [situation-band evidence](history/2026-09-10-situation-band-rehearsal-evidence.md), [fictional example](history/examples/filled-fictional-example-packet.md), [AI rehearsal](history/rehearsals/phase-4-ai-rules-operations-playtest.md), [seven-day solo rehearsal](history/rehearsals/solo-gm-seven-day-rehearsal.md) |
-| Contribute safely | [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md), [conduct](../CODE_OF_CONDUCT.md), [license](../LICENSE.md) |
+| Contribute safely | [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md), [conduct](../CODE_OF_CONDUCT.md), [licenses](../LICENSING.md) |
 
 History and optional rehearsals are not current readiness evidence or
 first-test prerequisites. Snapshot/release preparation is
