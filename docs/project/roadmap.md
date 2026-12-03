@@ -4,6 +4,46 @@ This roadmap gives Project Olive Drab a sequence of manageable design phases. A 
 
 The phases are deliberately broad. Rules will change during playtesting, so this roadmap is a guide rather than a promise that every step will happen only once.
 
+This page is also the one place for project status and history. The [README](../../README.md) only points players, GMs, and contributors to their starting pages.
+
+## Current status
+
+Phase 3's first-test packet is assembled for live, supervised testing. The four audited rule-owner clarifications are incorporated in the current packet through the merged [audit-cleanup pull request](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/168) and recorded in the [Rule-Owner Decisions](../decisions/rule-owner-decisions.md) page. Phase 4 AI rules-testing preparation is also complete. Human-playtest validation, including the communication/order dry run and the first focused human playtest, is still pending.
+
+### Next: the first human test
+
+The immediate task is to use the packet documents to run the first complete, infantry-only **one-day human test**:
+
+- One town-scale map and two opposing infantry companies.
+- Commander role sheets, the [prototype roleplay layer](../reference/prototype/roleplay.md), and a game-master setup checklist.
+- The order form, timing aids, report format, and filtered map procedure.
+- One active scenario day from 08:00–22:00, ending after the Day 1 control-state check. The first human test ends at Day 1, 22:00 rather than starting another scenario day.
+
+The balanced asymmetric hidden starting zones and readiness conditions remain part of the packet procedure, and exact calendar dates remain intentionally unspecified.
+
+### Ready in the repository
+
+The packet is intentionally documentation-first and live-supervised. None of these documents claims that external setup or player actions are complete.
+
+- **The packet**, catalogued in the [prototype packet](../reference/prototype/index.md#prototype-packet) section of the governing sources. It includes the authoritative Brackenford town-map and terrain-sector specification and the prototype contact procedure.
+- **Entry points:** [Learn to play](../learn/index.md) for commanders and observers, [GM preparation](../gm/index.md), and the [first human test quick start and acceptance crosswalk](../gm/test-scope-and-acceptance.md#quick-start-and-acceptance). None of them adds rules.
+- **The [Phase 4 AI packet](../history/rehearsals/phase-4-ai-rules-operations-playtest.md)**, which provides a one-day rehearsal and broader continuity exercises without claiming simulation results.
+- **The human-test readiness package**, listed under [preparation tooling](../gm/index.md#preparation-tooling) in the GM route: a reproducible packet manifest, Discord/map/record checks, a separate communication rehearsal, participant consent and safety guidance, a release-preparation guide, a stable snapshot procedure, a solo seven-day rehearsal for multi-day continuity, reusable registers, external setup and notification checks, participant onboarding, and a feedback-to-decision framework.
+
+### Left before the first human test
+
+External setup and human participation are separate readiness checks and are not implied by repository completion. They are tracked in GitHub issues:
+
+- [ ] Configure the Discord server with roles, GM-visible role-based channels, and notifications ([#14](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/14)).
+- [ ] Prepare the shared digital player-facing Brackenford map and filtered views ([#15](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/15)). No map renderer is ready for use yet: the static renderer from pull request 188 is still only proposed, and a new renderer is in development. The human leak test and dry run are still pending.
+- [ ] Confirm the human playtest roster, applicable succession arrangements, and consent briefing ([#16](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/16)).
+
+Then, using the packet:
+
+- [ ] Complete the initial briefing.
+- [ ] Run the communication/order dry run.
+- [ ] Pass the final GM preflight.
+
 ## Phase 1: Establish the design foundation
 
 **Goal:** Agree on what kind of game we are making.
@@ -135,19 +175,12 @@ For each phase:
 
 “Good enough” is intentional. A real-time campaign becomes clear through repeated testing, not through trying to perfect the first draft.
 
-## Current focus
+## History
 
-The Phase 3 first-test packet is assembled, and Phase 4 AI rules-testing preparation is complete. The immediate task is to use the packet documents to run the first complete, infantry-only **one-day human test**:
+This is the short version. The linked pull requests hold the detail.
 
-- One town-scale map and two opposing infantry companies.
-- Commander role sheets, the [prototype roleplay layer](../reference/prototype/roleplay.md), and a game-master setup checklist.
-- The order form, timing aids, report format, and filtered map procedure.
-- One active scenario day from 08:00–22:00, ending after the Day 1 control-state check.
-
-The packet is intentionally documentation-first and live-supervised. The authoritative Brackenford town-map and terrain-sector specification, prototype contact procedure, and Phase 4 AI rules-testing preparation are assembled for focused testing; the four audited rule-owner clarifications are merged and recorded in [Rule-Owner Decisions](../decisions/rule-owner-decisions.md). The [First Human Test: Quick Start and Acceptance Crosswalk](../gm/test-scope-and-acceptance.md#quick-start-and-acceptance) is a brief entry point to the existing packet and its approved scope; it adds no rules. Human-test validation remains pending. Before the first human test, the group still needs to prepare its shared digital player-facing map, configure the Discord server with GM-visible role-based channels, complete the initial briefing, run the communication/order dry run, and pass the final GM preflight. The Phase 4 packet provides a one-day rehearsal and broader continuity exercises without claiming simulation results. The human-test readiness package provides a reproducible packet manifest, Discord/map/record checks, a separate communication rehearsal, participant consent and safety guidance, a release-preparation guide, a stable snapshot procedure, a solo seven-day rehearsal for multi-day continuity, reusable registers, external setup and notification checks, participant onboarding, a role-by-role [player playtest packet](../learn/index.md), and a feedback-to-decision framework. These documents do not claim external setup or player actions are complete. The balanced asymmetric hidden starting zones and readiness conditions remain part of the packet procedure, exact calendar dates remain intentionally unspecified, and the first human test ends at Day 1, 22:00 rather than starting another scenario day.
-
-External readiness is tracked separately from repository completion. Issues #14–#16 remain uncompleted prerequisites before the first human test:
-
-- [Configure Discord roles, channels, and notifications](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/14)
-- [Prepare shared Brackenford map and filtered views](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/15)
-- [Confirm human playtest roster, applicable succession arrangements, and consent briefing](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/16)
+- **September 2026: foundation and packet.** Phases 1 and 2 produced the [design foundation](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/3) and the [core experience](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/4). Pull requests 5–9 built the Phase 3 packet: the playable prototype, the Brackenford map, combat and standing behaviors, pre-play setup, and the roleplay layer. The [Phase 4 AI rules packet](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/10) and its [Brackenford dry run](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/12) followed, then the human-playtest readiness package and pre-test tooling (pull requests 17–19).
+- **September 2026: audit rounds.** Pull requests 20–167 fixed inconsistencies across the packet. Along the way they defined the full command hierarchy ([#35](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/35), [#86](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/86), [#99](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/99)), recorded the [situation-band rehearsal](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/44), and [marked the AI dry run as historical](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/112) once later rule changes superseded it.
+- **October 2026: clarifications and player docs.** The [audit-cleanup pull request](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/168) incorporated the four audited rule-owner clarifications. The [quick start](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/169) and the [player playtest packet](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/172) were added, and the decisions from issue [#173](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/173) were recorded in pull requests 174 and 177–181.
+- **October 2026: setup preparation.** The [Discord and shared-map build sheets](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/182) were added and then refined in pull requests 183, 184, 186, and 187. The [static map renderer](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/188) was added for issue #15.
+- **December 2026: onboarding.** The documentation was [regrouped by audience](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/191), with a three-page Learn to play route for commanders. The README became a short router for players, GMs, and contributors, and project status moved to this page.

@@ -33,6 +33,8 @@ documentation or configuration change.
   historical playtest evidence and optional rehearsals in `docs/history/`.
 - Keep design decisions in `docs/decisions/` and project guidance in `docs/project/`.
 - Update the relevant index or roadmap entry when adding a document.
+- Keep project status and history in the [roadmap](docs/project/roadmap.md).
+  The README only routes readers to their starting pages.
 - Use descriptive filenames and relative Markdown links.
 - Preserve the distinction between authoritative rules, provisional procedures,
   and observed playtest results.

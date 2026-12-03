@@ -10,19 +10,16 @@ Use the rule documents below as authority, not learning summaries.
 
 This is the working outline for the rules. A section is not complete until it has been written clearly and tested in an actual player-and-game-master session.
 
-The recorded rule-owner clarifications are incorporated in the current packet
-and listed in the [Rule-Owner Decisions](../../decisions/rule-owner-decisions.md) page,
-including four decisions from issue [#173](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/173).
-Human-playtest validation remains pending.
-
 For the current prototype, a checked item means the topic is covered sufficiently
-for the first playable packet. An unchecked item is either intentionally deferred
-or still needs a human-playtest validation. Prototype coverage does not mean the
-rule has been empirically validated.
+for the first playable packet; it does not mean the rule has been empirically
+validated. An unchecked item is either intentionally deferred or still needs
+human-playtest validation. It is not a blocker for the current infantry-only
+prototype unless a specific scenario rule requires it. Recorded clarifications
+are listed on the [Rule-Owner Decisions](../../decisions/rule-owner-decisions.md) page.
 
 ### Rules coverage: Foundation
 
-- [x] Game objective and victory — covered for the current packet; see the [recorded rule-owner decisions](../../decisions/rule-owner-decisions.md) for clarified withdrawal and Evacuation cases.
+- [x] Game objective and victory — see the [rule-owner decisions](../../decisions/rule-owner-decisions.md) for the clarified withdrawal and Evacuation cases.
 - [x] Player count and role assignment
 - [x] Setup
 - [x] Definitions and terminology used by the prototype
@@ -78,27 +75,12 @@ rule has been empirically validated.
 - [x] Feedback questions
 - [ ] Version history
 
-The unchecked topics above are not blockers for the current infantry-only prototype
-unless they are required by a specific scenario rule. They remain deferred or
-subject to human-playtest validation rather than being implied as complete.
-
-The checked victory topic denotes packet coverage, not empirical validation;
-see the [rule-owner decisions](../../decisions/rule-owner-decisions.md) page for the
-clarifications incorporated in the current prototype. Human-playtest validation
-remains pending.
-
 ## Prototype packet
 
-This index is the **assembled packet** for the **first human test**. It is designed for two commanders and one game master controlling one infantry company per side. The packet is assembled as the complete file set for the current test scope; the four audit clarifications have been merged and are recorded in the Rule-Owner Decisions page. Human-test validation of the current packet remains pending.
-
-The packet is intentionally a bounded slice of the broader Olive Drab architecture. The first human test is **one company vs. one company, one company commander per side, and one GM, on Day 1 only**. The broader game may place players at different command echelons and use the same hierarchical command model with their immediate subordinate units.
-
-The four merged audit clarifications and any remaining rule-owner decisions are
-recorded on the [Rule-Owner Decisions](../../decisions/rule-owner-decisions.md) page.
-
-For a brief entry point and acceptance crosswalk, see the
-[First Human Test: Quick Start and Acceptance Crosswalk](../../gm/test-scope-and-acceptance.md#quick-start-and-acceptance).
-This aid does not replace the packet or its rules.
+This is the **assembled packet** for the **first human test**: one company
+vs. one company, one company commander per side, and one GM, on Day 1 only.
+The [GM route](../../gm/index.md#prepare-in-this-order) sets the order of
+preparation. Project status is in the [roadmap](../../project/roadmap.md).
 
 ### Prototype packet: Material catalog
 
@@ -123,12 +105,6 @@ when to use each source, form, and aid.
 15. [Prototype roleplay layer](roleplay.md) — create a lightweight commander identity and run safe, bounded roleplay.
 16. [Quick reference](../quick-reference.md) — keep visible during play.
 
-### Prototype packet: Phase 4 follow-on
-
-Use the [Phase 4 AI-assisted rules and operations playtest packet](../../history/rehearsals/phase-4-ai-rules-operations-playtest.md)
-for a documentation-first rehearsal of the Phase 3 rules before a human
-playtest. It does not replace this packet or add rules.
-
 ### Prototype packet: Required physical or shared materials
 
 - One shared digital Brackenford town-scale map with named sectors and surrounding terrain, prepared from the [authoritative town map specification](map-and-terrain.md).
@@ -147,48 +123,11 @@ This packet defines the **first human test** as one company vs. one company on o
 
 ### Prototype packet: Before play
 
-The group must prepare the shared digital map from the authoritative ASCII specification, choose its map platform and access controls, configure the Discord server and its GM-visible role-based channels, and confirm the hidden starting zones and readiness conditions and any scenario-specific terrain or weather. Exact calendar dates are not part of the prototype packet. The first human test uses one active day from 08:00–22:00; the overnight freeze remains a broader prototype procedure rather than a first-test requirement. The GM publishes the victory test and the real-life priority rule: real life takes precedence, and the GM may adjust or end play at discretion while preserving the game state. Personal chat is not part of the game record.
+The group must prepare the shared digital map from the authoritative ASCII specification, choose its map platform and access controls, configure the Discord server and its GM-visible role-based channels, and confirm the hidden starting zones and readiness conditions and any scenario-specific terrain or weather. Exact calendar dates are not part of the prototype packet. The GM publishes the victory test and the real-life priority rule: real life takes precedence, and the GM may adjust or end play at discretion while preserving the game state. Personal chat is not part of the game record.
 
 Complete the briefing template, run the communication and order dry run, and pass
 the final GM preflight before accepting the first operational order.
 
-For human-test preparation, use the [human playtest packet manifest](../../gm/index.md#packet-manifest),
-[readiness guide](../../gm/setup-and-readiness.md#readiness-guide),
-[communication rehearsal](../../gm/communication-rehearsal.md#human-rehearsal),
-and [participant briefing](../../learn/consent-and-safety.md).
-Participants can start with the [player playtest packet](../../learn/index.md),
-a role-by-role summary for commanders, the GM, and observers that adds no rules.
-The complete [pre-test tooling index](../../gm/index.md#preparation-tooling)
-adds snapshot preparation, the solo seven-day rehearsal, operational templates,
-external setup checks, onboarding, and post-test decision guidance.
-
-The packet is assembled for the current scope. See the
-[rule-owner decisions](../../decisions/rule-owner-decisions.md) page for the recorded
-clarifications to the existing rules.
-## Governing source guide: 6. Where the full rule lives
-
-| Topic | Authoritative source |
-|---|---|
-| Full packet and read order | [Prototype packet index](#prototype-packet) |
-| Test scope and acceptance | [First human test quick start](../../gm/test-scope-and-acceptance.md#quick-start-and-acceptance) |
-| Roles and authority | [Game master and player roles](roles-and-command.md) |
-| Scenario and sides | [First prototype scenario](scenario.md) |
-| Clock, orders, reports, succession | [Prototype operating procedure](operating-procedure.md) |
-| Movement and action times | [Timing and action aids](timing.md) |
-| Control and victory | [Control and victory conditions](control-and-victory.md) |
-| GM setup | [GM setup checklist](../../gm/setup-and-readiness.md#setup-checklist) |
-| Commander sheets (private sections) | [Commander role sheets](../../templates/commander-role-sheets.md) |
-| Map, terrain, information layers | [Town map and terrain sectors](map-and-terrain.md) |
-| Contact and combat | [Prototype combat and contested actions](contact-and-combat.md) |
-| Briefings | [Initial scenario briefing template](../../templates/scenario-briefing.md) |
-| Dry run | [Communication and order dry run](../../gm/communication-rehearsal.md#dry-run) |
-| Go/no-go | [Final GM preflight](../../gm/setup-and-readiness.md#final-preflight) |
-| Roleplay and safety | [Prototype roleplay layer](roleplay.md) |
-| Recorded clarifications | [Rule-owner decisions](../../decisions/rule-owner-decisions.md) |
-| One-page aid | [Quick reference](../quick-reference.md) |
-| Consent and safety | [Consent, safety, and participant briefing](../../learn/consent-and-safety.md) |
-| Packet files and external setup | [Human playtest packet manifest](../../gm/index.md#packet-manifest) |
-| Readiness gate | [Human playtest readiness guide](../../gm/setup-and-readiness.md#readiness-guide) |
-| Private records | [GM-only records and data handling](../../gm/private-records.md) |
-| Observer record | [Observer event ledger template](../../templates/observer-event-ledger.md) |
-| Report | [Playtest report template](../../templates/playtest-report.md) |
+The [GM route](../../gm/index.md#prepare-in-this-order) links the readiness
+guide, communication rehearsal, participant briefing, packet manifest, and
+preparation tooling. Players start with [Learn to play](../../learn/index.md).
