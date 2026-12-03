@@ -9,9 +9,15 @@ use olive_drab_sim::map::Terrain;
 use crate::osm::Pt;
 use crate::{Plan, SectorPlan};
 
-/// The credit OpenStreetMap's licence asks for, with its link.
+/// The credit OpenStreetMap's license asks for, with its link.
 pub const CREDIT: &str = "Map data from OpenStreetMap, (c) OpenStreetMap contributors, \
      available under the Open Database License 1.0: https://www.openstreetmap.org/copyright";
+
+/// The license of the map and report, which are derived from OpenStreetMap
+/// data. LICENSING.md lists them as the ODbL exception.
+pub const LICENSE: &str = "This file is derived from OpenStreetMap data, so it is under the \
+     Open Database License 1.0 (ODbL) as well: https://opendatacommons.org/licenses/odbl/1-0/. \
+     LICENSING.md explains.";
 
 fn quote(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
@@ -85,6 +91,9 @@ pub fn map_toml(plan: &Plan) -> String {
     );
     let _ = writeln!(w, "#");
     for line in wrap(CREDIT, 74) {
+        let _ = writeln!(w, "# {line}");
+    }
+    for line in wrap(LICENSE, 74) {
         let _ = writeln!(w, "# {line}");
     }
     let _ = writeln!(w, "# Snapshot: {}.", s.osm.snapshot);
@@ -192,7 +201,7 @@ pub fn report(plan: &Plan) -> String {
     let _ = writeln!(w, "# {} map: build report\n", s.name);
     let _ = writeln!(
         w,
-        "Built by `olive-drab-mapgen` from OpenStreetMap data as of {} (the Overpass database reported {}). {CREDIT}.\n",
+        "Built by `olive-drab-mapgen` from OpenStreetMap data as of {} (the Overpass database reported {}). {CREDIT}. {LICENSE}\n",
         s.osm.snapshot,
         plan.timestamp.as_deref().unwrap_or("no update time")
     );

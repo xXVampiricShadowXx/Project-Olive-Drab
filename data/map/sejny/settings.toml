@@ -10,7 +10,9 @@
 # formulas are described in crates/README.md. Your decisions go under
 # [choices] at the bottom, and each one replaces a formula's result.
 #
-# This file holds no OpenStreetMap data.
+# This file holds no OpenStreetMap data. The map and report built from it
+# do, so they are under the Open Database License (ODbL), as LICENSING.md
+# explains.
 
 name = "Sejny"
 
