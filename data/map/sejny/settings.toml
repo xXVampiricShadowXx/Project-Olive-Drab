@@ -1,0 +1,112 @@
+# Settings for building the Sejny map from OpenStreetMap data.
+#
+# The map builder, olive-drab-mapgen, reads this file, fetches the
+# OpenStreetMap data for the area, and writes map.toml (the map the engine
+# reads), report.md (how each result was reached) and preview.svg.
+# crates/README.md explains how to run it.
+#
+# EVERY VALUE HERE IS A PLACEHOLDER. The rule owner has not decided any of
+# them: the grid, the snapshot, and the numbers of formulas M1 to M6. The
+# formulas are described in crates/README.md. Your decisions go under
+# [choices] at the bottom, and each one replaces a formula's result.
+#
+# This file holds no OpenStreetMap data.
+
+name = "Sejny"
+
+[grid]
+# Square sectors on the UTM grid, zone 34 north, which is the grid MGRS
+# references use (34U). Columns run west to east (A, B, ...) and rows
+# north to south (1, 2, ...).
+#
+# Placed so that Sejny's coordinates on Wikipedia, 54.117 N 23.367 E
+# (easting 654707, northing 5999129), fall near the middle, with the
+# edges on 500 m grid lines. The town covers about 4.5 square kilometres.
+utm_zone = 34
+west = 652500
+north = 6001000
+# 8 by 8 sectors of 500 m: 4 by 4 km, 64 sectors. At the timing aid's
+# 30 minutes to enter an open sector, 500 m sectors mean about 1 km an
+# hour across open ground.
+sector_m = 500
+columns = 8
+rows = 8
+
+[osm]
+# The map data as it stood at this moment, so every rebuild gets the same
+# data. Overpass keeps the history.
+snapshot = "2026-12-01T00:00:00Z"
+# Data is also fetched this far past the grid's edges, so roads and the
+# river are seen leaving it.
+margin_m = 250
+overpass_url = "https://overpass-api.de/api/interpreter"
+
+# Formula M1: each sector's terrain. A sector gets every label whose
+# threshold it passes and takes the most restrictive: built, then woods,
+# then broken, then road, then open. Shares are of the sector's land.
+[terrain]
+# Ground cover is measured at points this many metres apart.
+sample_m = 5
+# Built: built-up land covers this share of the land...
+built_area = 0.4
+# ...or buildings alone cover this share of it.
+building_cover = 0.1
+# Woods: trees cover this share of the land.
+woods = 0.5
+# Broken: trees and broken ground together cover this share.
+broken = 0.4
+# Road: at least this many metres of main road run through an otherwise
+# open sector.
+road_m = 400
+road_highways = ["motorway", "trunk", "primary", "secondary", "tertiary"]
+# A sector this much under water is flagged in the report. The rules have
+# no water terrain.
+water_flag = 0.5
+
+# Which OpenStreetMap tags put ground in each cover class. Where areas
+# overlap, the class listed first here wins.
+[terrain.classes]
+water = ["natural=water", "waterway=riverbank", "landuse=reservoir", "landuse=basin"]
+building = ["building=*"]
+built = [
+    "landuse=residential", "landuse=commercial", "landuse=retail",
+    "landuse=industrial", "landuse=garages", "landuse=construction",
+    "landuse=railway", "landuse=religious", "landuse=education",
+]
+woods = ["landuse=forest", "natural=wood"]
+broken = [
+    "landuse=orchard", "landuse=allotments", "landuse=cemetery",
+    "landuse=quarry", "landuse=landfill", "landuse=brownfield",
+    "landuse=plant_nursery", "natural=scrub", "natural=heath",
+    "natural=wetland",
+]
+
+# Formulas M2 and M3: the river and its crossings.
+[river]
+name = "Marycha"
+waterways = ["river", "stream"]
+# Every road and path a person can walk on counts as a crossing, bridges
+# and fords alike.
+crossing_highways = [
+    "motorway", "trunk", "primary", "secondary", "tertiary",
+    "unclassified", "residential", "living_street", "service",
+    "pedestrian", "track", "footway", "path", "cycleway", "bridleway",
+]
+
+# Formula M5: the approaches, one per map edge, named after the most
+# important road leaving through it, in this order.
+[approaches]
+highways = ["motorway", "trunk", "primary", "secondary", "tertiary"]
+
+# The rule owner's decisions. Each one replaces a formula's result.
+# Examples:
+#
+# [choices]
+# crossings = ["D4-E4", "D6-E6"]
+# control_pairs = [{ name = "Market Square", sectors = ["D4", "E4"] }]
+# objectives = [{ name = "Market Square", kind = "central control", sectors = ["D4", "E4"] }]
+# approaches = [{ name = "Road to Suwałki (W)", edge = "west", sectors = ["A4"] }]
+#
+# [choices.sectors]
+# D4 = { name = "Market Square", terrain = "built" }
+[choices]

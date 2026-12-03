@@ -1,10 +1,14 @@
 # The game code
 
 This folder holds the Olive Drab game code, written in Rust. Right now it
-is one piece: the **rules engine**. It plays today's prototype rules the
-way a game master would. It keeps the true state of the world, runs every
-timer, opens and resolves contacts, and tells each side only what that
-side could know.
+is two pieces:
+
+- The **rules engine** plays today's prototype rules the way a game master
+  would. It keeps the true state of the world, runs every timer, opens and
+  resolves contacts, and tells each side only what that side could know.
+- The **map builder** makes a sector map for the engine from
+  OpenStreetMap data. It is how the Sejny map will be made. See
+  [Build a map from OpenStreetMap](#build-a-map-from-openstreetmap).
 
 All game logic lives here. The plan is for the future Godot client to
 show what the engine says and send orders back, and nothing more, so the
@@ -21,7 +25,7 @@ in one list under [Open questions](#open-questions).
 ## What's in here
 
 A Rust project is split into **crates**, which are packages of code. This
-workspace has two:
+workspace has three:
 
 ```text
 Cargo.toml                 the workspace: lists the crates and shared settings
@@ -44,8 +48,20 @@ crates/
       scenario.rs          reading a scenario file
     tests/day1.rs          runs the whole Day 1 script
   cli/                     olive-drab: a command-line runner (a program)
+  mapgen/                  olive-drab-mapgen: the map builder (a program)
+    src/
+      lib.rs               overview and the formula-to-module table
+      settings.rs          reading a settings file
+      geo.rs               latitude and longitude to the UTM grid and MGRS
+      osm.rs               reading OpenStreetMap data from an Overpass answer
+      cover.rs             ground cover per sector, and terrain (M1)
+      river.rs             river edges and crossings (M2, M3)
+      design.rs            names, approaches, control pairs (M4 to M6)
+      write.rs             writing the map, the report and the preview
+    tests/toy_town.rs      builds a made-up town from start to finish
 data/
   map/base.toml            the Brackenford test map
+  map/sejny/settings.toml  settings for building the Sejny map
   rules/timing.toml        numbers taken from the rules, such as move times
   rules/judgment.toml      numbers for the placeholder formulas
   scenarios/brackenford-day1.toml   the Day 1 engine test script
@@ -151,6 +167,58 @@ example. Paths in it are relative to the file. It has:
 | `purpose` | The commander's intent, in words. |
 | `id` | Optional. Without it, orders are numbered per unit: `N1-1`, `N1-2`. |
 
+## Build a map from OpenStreetMap
+
+The map builder turns [OpenStreetMap](https://www.openstreetmap.org) data
+into a map in the same format as [data/map/base.toml](../data/map/base.toml).
+It reads a **settings file**: where the grid lies, which date's data to
+use, the numbers of the [map formulas](#map-formulas), and the rule
+owner's own choices. [data/map/sejny/settings.toml](../data/map/sejny/settings.toml)
+is the commented example, for Sejny.
+
+It works in two steps, so the download happens only once.
+
+1. Fetch the data. This needs internet access to the Overpass API
+   (overpass-api.de), a free service for OpenStreetMap data, and curl,
+   which comes with Windows 10 and later, macOS and most Linux systems.
+
+   ```sh
+   cargo run -p olive-drab-mapgen -- fetch data/map/sejny/settings.toml target/sejny/osm.json
+   ```
+
+   The settings name a moment in time, so every fetch gets the data as it
+   stood then, even after people edit OpenStreetMap.
+
+2. Build the map from the saved data:
+
+   ```sh
+   cargo run -p olive-drab-mapgen -- build data/map/sejny/settings.toml target/sejny/osm.json --out target/sejny
+   ```
+
+   This writes three files:
+
+   - `map.toml`, the map, for a scenario's `map` line;
+   - `report.md`, how each result was reached, sector by sector, and
+     anything worth checking;
+   - `preview.svg`, a picture of the map that opens in a web browser.
+
+To set a result yourself, such as a sector's name or where the river can
+be crossed, add it under `[choices]` in the settings file and build again.
+A choice replaces that formula's result, and the report marks it as
+chosen. To see the Overpass query without sending it, run `query` with the
+settings file.
+
+A built map lists its river as `river_edges`: every pair of neighboring
+sectors the river runs between, such as `"C3-D3"`. A real river winds, so
+it rarely follows one line between two rows, as `river_boundary` does in
+the Brackenford map. The engine reads either.
+
+The fetched data and the files built from it are OpenStreetMap data,
+which comes under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
+How to license them next to the project's own licenses is not decided
+yet, so keep them out of the repository for now. The commands above write
+them into `target/`, which git ignores.
+
 ## Where each rule lives
 
 | Rule page | Code |
@@ -180,6 +248,25 @@ the rule owner to accept, change or replace.
 The numbers are in [data/rules/judgment.toml](../data/rules/judgment.toml)
 and the logic is in [judgment.rs](sim/src/judgment.rs) (J1 is in
 [contact.rs](sim/src/contact.rs)).
+
+### Map formulas
+
+Building a map from real data takes calls of the same kind: what counts
+as woods, where a winding river meets the grid, what to call a sector.
+None of these has been decided either. The numbers are in the settings
+file, and the rule owner can replace any result under `[choices]`.
+
+| | The call | Placeholder formula |
+|---|---|---|
+| M1 | Each sector's terrain | Ground cover is measured every 5 m. A sector gets every label whose threshold it passes, then takes the most restrictive one, as the map rules say for a sector with more than one: built (built-up land on 40% of its land, or buildings on 10%), then woods (trees on 50%), then broken (trees and rough ground such as scrub, orchards or wetland on 40% together), then road (400 m of main road), then open. |
+| M2 | Where the river runs between sectors | Two neighboring sectors are on opposite banks when the straight line between their centres crosses the river an odd number of times. The edge between them is then a river edge. |
+| M3 | Where the river can be crossed | Every road or path that crosses the river, bridge or ford, makes the river edge it falls on a crossing. |
+| M4 | Sector names | The first kind of named feature in the sector: a square; a neighbourhood, village or other named place; a lake, hill, wood or park; or else the street that runs longest through it. A sector with none is named by its terrain, such as "Fields H8". Names are OpenStreetMap's, in the local language. Places of worship, memorials, cemeteries, schools and hospitals are never used. |
+| M5 | Approaches | One per map edge. It enters through the edge sectors that main roads leave by, and is named after the most important of those roads. An edge with no main road is entered anywhere along it. |
+| M6 | Control pairs and objectives | The town centre pair is the sector with the town's point on the map and its most built-up neighbor on the same bank. The town hall pair is the sector with the town hall and its most built-up neighbor on the same bank, outside the first pair. Both are objectives. |
+
+The logic is in [crates/mapgen](mapgen/src/lib.rs), one module per
+formula.
 
 ## Open questions
 
@@ -241,13 +328,34 @@ owner to decide.
     reasons are the game master's alone. A contact report shows each enemy
     unit at "suspected" or better.
 
+**The Sejny map**
+
+19. The grid is 8 by 8 sectors of 500 m, so 4 by 4 km around the town.
+    With the timing aid's 30 minutes to enter an open sector, that is
+    about 1 km an hour on open ground. Is that the right size and scale?
+20. Are the M1 thresholds right? For example, a sector counts as built
+    when buildings cover a tenth of its land.
+21. The engine lets units cross a river only at its crossings. Should
+    every other stretch of the Marycha be impassable, or only slow? And
+    should footbridges and paths count as crossings, or only roads?
+22. The rules have no water terrain. A sector that is mostly lake takes
+    the terrain of its land, and units can walk into it. Should water be
+    impassable? That needs an engine change.
+23. Names come from OpenStreetMap, in Polish. Keep them, or use English?
+24. M4 and M6 never use places of worship, memorials, cemeteries, schools
+    or hospitals, so Sejny's basilica and the White Synagogue can be
+    neither a sector's name nor an objective. Is that the right line?
+25. Where does each side start? Starting zones belong to the scenario,
+    not the map. Lithuania lies east of Sejny and Belarus to the
+    south-east.
+26. The data is taken as it stood on 1 December 2026. Is that date right?
+
 ## Not built yet
 
-- **The Sejny map.** The plan is to build it from OpenStreetMap data, but
-  the cloud environment this code was written in cannot reach
-  OpenStreetMap yet. The engine reads any map in the same format as
-  [data/map/base.toml](../data/map/base.toml), so Sejny can be added as
-  data.
+- **The Sejny map itself.** The [map builder](#build-a-map-from-openstreetmap)
+  is ready, but the cloud environment it was written in cannot reach the
+  Overpass API, and how to license the OpenStreetMap data is not decided
+  yet.
 - Leaving the map by a formal withdrawal, secondary conditions,
   reorganizing, holding to win, night as a condition, and standing orders
   richer than one response.

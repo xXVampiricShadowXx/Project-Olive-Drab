@@ -11,6 +11,10 @@
 //!   crossings. **Assumption:** the spec names the crossings and calls them
 //!   slow and vulnerable, so the engine treats every other edge along the
 //!   river as impassable for movement. Units can still see across it.
+//! - A real river does not follow one row boundary, so a map can instead
+//!   list every edge the river runs along, as `river_edges = ["C3-D3",
+//!   ...]`. The same assumption applies to those edges. A map built from
+//!   OpenStreetMap by `olive-drab-mapgen` does this.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -104,6 +108,10 @@ struct MapFile {
     rows: Vec<u32>,
     river_name: Option<String>,
     river_boundary: Option<String>,
+    /// Every pair of neighboring sectors the river runs between, such as
+    /// `C3-D3`. Use this or `river_boundary`.
+    #[serde(default)]
+    river_edges: Vec<String>,
     #[serde(default)]
     crossings: Vec<String>,
     sectors: Vec<SectorFile>,
@@ -160,25 +168,37 @@ impl Map {
             )));
         }
 
-        // The river runs between two rows; only the crossings link them.
-        let river = match &file.river_boundary {
-            Some(text) => Some(parse_boundary(text, &file.rows)?),
-            None => None,
-        };
-        let mut crossings: BTreeSet<(SectorId, SectorId)> = BTreeSet::new();
-        for c in &file.crossings {
-            let (a, b) = c
-                .split_once('-')
-                .ok_or_else(|| Error::new(format!("crossing \"{c}\" should look like C4-C5")))?;
-            for id in [a, b] {
-                if !sectors.contains_key(id) {
-                    return Err(Error::new(format!(
-                        "crossing {c} names unknown sector {id}"
-                    )));
+        // The river runs along sector edges: either every edge between two
+        // rows, or the edges the file lists. Only the crossings link the
+        // sectors on either side of it.
+        let mut river: BTreeSet<(SectorId, SectorId)> = BTreeSet::new();
+        if let Some(text) = &file.river_boundary {
+            let (upper, lower) = parse_boundary(text, &file.rows)?;
+            for col in 0..file.columns.len() {
+                if let (Some(a), Some(b)) = (grid.get(&(col, upper)), grid.get(&(col, lower))) {
+                    river.insert((a.clone(), b.clone()));
+                    river.insert((b.clone(), a.clone()));
                 }
             }
-            crossings.insert((a.to_string(), b.to_string()));
-            crossings.insert((b.to_string(), a.to_string()));
+        }
+        let place: BTreeMap<&SectorId, (usize, usize)> =
+            grid.iter().map(|(&pos, id)| (id, pos)).collect();
+        for e in &file.river_edges {
+            let (a, b) = sector_pair(e, "river edge", &sectors)?;
+            let ((ac, ar), (bc, br)) = (place[&a], place[&b]);
+            if ac.abs_diff(bc) + ar.abs_diff(br) != 1 {
+                return Err(Error::new(format!(
+                    "river edge {e} joins sectors that do not share an edge"
+                )));
+            }
+            river.insert((a.clone(), b.clone()));
+            river.insert((b, a));
+        }
+        let mut crossings: BTreeSet<(SectorId, SectorId)> = BTreeSet::new();
+        for c in &file.crossings {
+            let (a, b) = sector_pair(c, "crossing", &sectors)?;
+            crossings.insert((a.clone(), b.clone()));
+            crossings.insert((b, a));
         }
 
         let mut neighbors: BTreeMap<SectorId, Vec<SectorId>> = BTreeMap::new();
@@ -197,11 +217,7 @@ impl Map {
                     continue;
                 };
                 near.push(other.clone());
-                let crosses_river = river
-                    .map(|(upper, lower)| {
-                        (row == upper && r == lower) || (row == lower && r == upper)
-                    })
-                    .unwrap_or(false);
+                let crosses_river = river.contains(&(id.clone(), other.clone()));
                 if !crosses_river {
                     ways.push(Link {
                         to: other.clone(),
@@ -307,6 +323,25 @@ fn grid_position(id: &str, columns: &[String], rows: &[u32]) -> Result<(usize, u
     Ok((col, row))
 }
 
+/// Reads a pair of sectors such as `C4-C5`, for a crossing or a river edge.
+fn sector_pair(
+    text: &str,
+    what: &str,
+    sectors: &BTreeMap<SectorId, Sector>,
+) -> Result<(SectorId, SectorId)> {
+    let (a, b) = text
+        .split_once('-')
+        .ok_or_else(|| Error::new(format!("{what} \"{text}\" should look like C4-C5")))?;
+    for id in [a, b] {
+        if !sectors.contains_key(id) {
+            return Err(Error::new(format!(
+                "{what} {text} names unknown sector {id}"
+            )));
+        }
+    }
+    Ok((a.to_string(), b.to_string()))
+}
+
 /// Reads "between rows 4 and 5" as the two row positions it separates.
 fn parse_boundary(text: &str, rows: &[u32]) -> Result<(usize, usize)> {
     let numbers: Vec<u32> = text
@@ -374,5 +409,57 @@ mod tests {
         assert_eq!(map.link("F4", "F5"), None);
         // Units still see across the river.
         assert!(map.are_neighbors("B4", "B5"));
+    }
+
+    /// A 3-by-2 map whose river runs north to south, between columns A
+    /// and B, then turns east along the bottom of B1 and C1.
+    const BENDING_RIVER: &str = r#"
+name = "Test"
+columns = ["A", "B", "C"]
+rows = [1, 2]
+river_name = "Test River"
+river_edges = ["A1-B1", "A2-B2", "B1-B2", "C1-C2"]
+crossings = ["A1-B1", "C1-C2"]
+sectors = [
+  { id = "A1", name = "a", terrain = "open" },
+  { id = "B1", name = "b", terrain = "open" },
+  { id = "C1", name = "c", terrain = "open" },
+  { id = "A2", name = "d", terrain = "open" },
+  { id = "B2", name = "e", terrain = "open" },
+  { id = "C2", name = "f", terrain = "open" },
+]
+"#;
+
+    #[test]
+    fn a_river_can_run_along_any_edges() {
+        let map = Map::from_toml(BENDING_RIVER).unwrap();
+        let crossing = |to: &str| {
+            Some(Link {
+                to: to.into(),
+                crossing: true,
+            })
+        };
+        assert_eq!(map.link("A1", "B1").cloned(), crossing("B1"));
+        assert_eq!(map.link("C2", "C1").cloned(), crossing("C1"));
+        assert_eq!(map.link("A2", "B2"), None);
+        assert_eq!(map.link("B1", "B2"), None);
+        // Edges off the river are ordinary links.
+        assert_eq!(map.link("B1", "C1").map(|l| l.crossing), Some(false));
+        assert_eq!(map.link("B2", "C2").map(|l| l.crossing), Some(false));
+        assert!(map.are_neighbors("A2", "B2"));
+    }
+
+    #[test]
+    fn river_edges_must_join_neighbors() {
+        let diagonal = BENDING_RIVER.replace(r#""A1-B1", "A2-B2""#, r#""A1-B2", "A2-B2""#);
+        let err = Map::from_toml(&diagonal).unwrap_err().to_string();
+        assert!(
+            err.contains("A1-B2 joins sectors that do not share an edge"),
+            "{err}"
+        );
+
+        let off_river = BENDING_RIVER.replace(r#"crossings = ["A1-B1""#, r#"crossings = ["B1-C1""#);
+        let err = Map::from_toml(&off_river).unwrap_err().to_string();
+        assert!(err.contains("does not cross the river"), "{err}");
     }
 }
