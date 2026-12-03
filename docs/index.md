@@ -1,9 +1,8 @@
 # Documentation
 
-**First-time commander? [Learn to play](learn/index.md)** is the finite
-three-page public reading route. This page is a catalog, not a reading assignment.
-Repository governing documents are authoritative; learning summaries and live
-aids add no rules. Prototype coverage is not human-playtest validation.
+**First-time commander? Go to [Learn to play](learn/index.md)**, which is three
+short pages. This page is a catalog for finding things, not a reading list.
+The rules pages under `reference/` are authoritative.
 
 | You need | Go to |
 |---|---|

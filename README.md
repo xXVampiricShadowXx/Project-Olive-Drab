@@ -4,27 +4,20 @@ Project Olive Drab is a **real-time, roleplaying wargame** set in a fictionalize
 
 ## Start here
 
-**New player? [Learn to play](docs/learn/index.md)** gives you exactly three
-ordered public pages, then a clear stopping point. The first test is one
-infantry company per side in fictional Brackenford, Day 1 only, 08:00-22:00.
-Your GM provides the private briefing and confirms readiness before play.
+**New player? [Learn to play](docs/learn/index.md).** It's three short pages,
+read in order. The first test is one infantry company per side in the
+fictional town of Brackenford, on Day 1 from 08:00 to 22:00. Your GM gives you
+your private briefing and confirms everything is ready before play.
 
 | Your role | Start |
 |---|---|
-| Commander | [Player learning route](docs/learn/index.md) |
-| Game master (GM) | [Prepare, set up, rehearse, then go/no-go](docs/gm/index.md) |
-| Observer (optional, playtest-only) | [Observer route](docs/learn/index.md#other-roles) |
+| Commander | [Learn to play](docs/learn/index.md) |
+| Game master (GM) | [GM preparation](docs/gm/index.md) |
+| Observer (optional) | [Observer route](docs/learn/index.md#other-roles) |
 | Contributor or returning reader | [Documentation catalog](docs/index.md) |
 
-**Prototype, not a validated game or software release.** The first-test packet
-and AI rehearsal preparation are assembled; human validation and external
-setup remain pending. Discord, notifications, and map setup issues
-[#14](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/14),
-[#15](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/15), and
-[#16](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/16)
-remain open. The static renderer is a **proposed map method**, not a confirmed
-platform. Learning summaries add no rules; the linked repository governing
-sections remain authoritative. See [project status](#project-status).
+The game is an early prototype that hasn't had its first human playtest yet.
+See [project status](#project-status).
 
 ## The broader game
 
@@ -42,9 +35,8 @@ The first planned setting is a Europe-focused WW3 scenario involving NATO and Ru
 ### Player roles
 
 - **Civilian government roles** — Set national priorities, make economic and diplomatic decisions, and issue strategic direction.
-- **Military command roles** — The full game supports command at every tier of the authoritative hierarchy: Combatant Command/equivalent region or theater → Army Group/Front → Field Army → Corps → Division → Brigade → Regiment → Battalion → Company/equivalent → Staff/Echelon → Platoon → Section → Squad → Fireteam/Crew.
-  - At any selected military command tier, the commander directs the immediate subordinate tier using the project's hierarchy and unit model.
-  - **First human test:** only the Company → Echelon slice is player-controlled, with one company commander per side; this is a test slice, not the limit of the game's command architecture.
+- **Military command roles** — The full game supports command at every level, from theater command down to a single crew. A commander at any level directs the level immediately below. See the [full hierarchy](docs/reference/prototype/roles-and-command.md#full-game-hierarchical-play).
+  - **First human test:** each side has one company commander directing their company's echelons.
 
 ## Where to work
 
@@ -97,6 +89,13 @@ page. Phase 4 AI rules-testing preparation is also complete; human-playtest
 validation, including the communication/order dry run and first focused human
 playtest, is still pending. External setup and human participation remain
 separate readiness checks and are not implied by repository completion.
+Discord, notifications, and map setup are tracked in
+[#14](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/14),
+[#15](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/15), and
+[#16](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/16), which
+remain open. The static map renderer is a proposed map method, not a confirmed
+platform. If a learning page and a rules page ever disagree, the rules page in
+[`docs/reference/`](docs/reference/prototype/index.md) wins.
 
 Development tooling for this repository uses AI assistance for technical
 work such as repository setup and code; see

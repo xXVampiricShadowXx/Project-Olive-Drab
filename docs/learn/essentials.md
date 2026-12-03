@@ -7,10 +7,6 @@ or contested actions. This first test checks communication, decisions, timing,
 and that record, not real nations, current events, military capability, or
 real-world operations.
 
-**This is a non-authoritative learning summary, not new rules.** The linked
-governing sections win if a summary differs. You need not read every linked
-source cover-to-cover. Human-playtest validation is pending.
-
 ## What you will play
 
 One NATO commander and one Russia commander each direct an infantry
@@ -26,7 +22,6 @@ through the final Day 1 check under the
 [published control rule](../reference/prototype/control-and-victory.md#primary-result-for-the-first-human-test).
 This is an infantry-only test, not a full combat simulation: no vehicles,
 artillery, air support, cyberwarfare, national politics, or detailed equipment.
-It is preparation, not a release or a balance verdict.
 See [packet boundaries](../reference/prototype/index.md#prototype-packet-packet-boundaries).
 
 ## When you play
@@ -35,20 +30,15 @@ See [packet boundaries](../reference/prototype/index.md#prototype-packet-packet-
 one scenario-clock minute; no calendar dates are fixed by the rules. You may
 check in briefly or stay longer: the GM processes accepted orders while you
 are away. At 22:00 the GM checks the final control state and closes the
-session. Orders and response deadlines do not continue into Day 2.
-
-The broader seven-day/multi-day procedure is for later tests or rehearsal,
-not this session. Its overnight freeze pauses actions and timers, not the
-advance of scenario time to 08:00.
+session. Orders and response deadlines do not continue past 22:00.
 Sources: [clock](../reference/prototype/operating-procedure.md#campaign-clock),
 [flexible attention](../reference/prototype/operating-procedure.md#command-hierarchy-and-unit-terminology),
 [closure](../reference/prototype/control-and-victory.md#end-of-scenario-procedure).
 
 ## Where you communicate
 
-Join only the channels the GM provides. A Discord server, shared map,
-notifications, and roster are external setup, not supplied by this repository;
-treat them as unavailable until the GM confirms them.
+Join only the channels the GM provides. The GM sets up the Discord server,
+shared map, and notifications, and tells you when they're ready.
 
 | Route | Who and purpose |
 |---|---|

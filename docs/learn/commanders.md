@@ -1,7 +1,6 @@
 # 3. Commander guide
 
-**Non-authoritative summary:** linked governing sections win; this page adds
-no rules. Read after [essentials](essentials.md) and
+Read after [essentials](essentials.md) and
 [consent and safety](consent-and-safety.md).
 
 This section is the same for both sides. Your **side-specific** strengths,
@@ -205,19 +204,12 @@ From [control and victory conditions](../reference/prototype/control-and-victory
 - The victory test is published before the first order
   ([fairness safeguards](../reference/prototype/control-and-victory.md#fairness-safeguards)).
 
-### Absence and succession
+### If you step away
 
-- Brief check-ins and missed response windows do **not** by themselves trigger
-  succession. Urgent decisions fall back to your last accepted order and
-  recorded fallback ([urgent decisions](../reference/prototype/operating-procedure.md#urgent-decisions-and-response-windows)).
-- In the two-player game (one commander per side), succession and temporary
-  command do not apply, and no succession contacts are required. If a side has
-  additional eligible commanders, the GM uses the succession order; temporary
-  command **never crosses sides**, and a temporary commander receives only your
-  role's earned information
-  ([temporary command](../reference/prototype/operating-procedure.md#temporary-command-and-player-absence)).
-- When a temporary commander applies and you return, you get the normal role
-  handoff, **not** retroactive knowledge.
+You don't need to watch the game constantly. If a decision is due while
+you're away, the GM uses your last accepted order and its recorded fallback
+([urgent decisions](../reference/prototype/operating-procedure.md#urgent-decisions-and-response-windows)).
+With one commander per side, nobody takes over your company while you're gone.
 
 ### Commander before-you-start checklist
 
@@ -237,7 +229,7 @@ From [control and victory conditions](../reference/prototype/control-and-victory
 - [ ] I took part in the [communication and order dry
       run](../gm/communication-rehearsal.md#dry-run).
 
-**STOP: public learning is complete.** Finish these operational handoffs with
-the GM; do not read all GM/admin/history pages. The
+**You're done reading.** Finish the checklist with your GM. You don't need
+the GM, admin, or history pages. Keep the
 [quick reference](../reference/quick-reference.md) and
-[glossary](../reference/glossary.md) are optional live lookups.
+[glossary](../reference/glossary.md) open during play.

@@ -1,32 +1,31 @@
 # Learn to play
 
-New to Olive Drab? Start here for the first supervised human test.
-These plain-language pages add no rules: **linked governing sections win**
-if a summary differs. Human-playtest validation remains pending; no human
-test has been completed.
+New to Olive Drab? Start here. These pages get a commander ready for the first
+supervised test. If anything here ever disagrees with the linked rules pages,
+the rules pages win.
 
-## Required public reading for commanders
+## Read these three pages, in order
 
-Read these three complete pages, in order:
-
-1. [Essentials](essentials.md): what you play, the clock, and communication.
+1. [Essentials](essentials.md): what you play, the clock, and where you talk.
 2. [Consent and safety](consent-and-safety.md): boundaries, breaks, and privacy.
-3. [Commander guide](commanders.md): orders, map, contact, and the result.
+3. [Commander guide](commanders.md): orders, the map, contact, and how you win.
 
-**STOP: that is the end of the required public learning corpus.** Links to
-governing sections are for checking a rule, not additional cover-to-cover
-assignments. GM setup, administration, history, and decisions are not required
-player reading.
+**That's all the reading you need.** The links inside these pages are for
+checking a rule when you need it, not more homework. GM setup, project
+administration, history, and decisions are not player reading.
 
-Before play you must still receive and acknowledge your **private role sheet
-and briefing from the GM**, propose starting placement for GM approval, and
-participate in the communication rehearsal. These operational handoffs are
-separate from public reading; never put filled private material in the repository.
-The [commander checklist](commanders.md#commander-before-you-start-checklist)
-collects the remaining preparation.
+Before play, your GM will also:
+
+- give you your **private role sheet and briefing** to read and acknowledge;
+- ask you to propose where your forces start, for GM approval;
+- run a short communication rehearsal with you.
+
+Never put filled-in private material in the repository. The
+[commander checklist](commanders.md#commander-before-you-start-checklist)
+lists everything to have ready.
 
 Keep the [quick reference](../reference/quick-reference.md) and
-[glossary](../reference/glossary.md) available as optional live lookups.
+[glossary](../reference/glossary.md) open during play.
 
 ## Other roles
 
@@ -35,7 +34,7 @@ Keep the [quick reference](../reference/quick-reference.md) and
 | GM | [GM preparation](../gm/index.md): prepare, set up and rehearse, then final go/no-go |
 | Observer (optional) | [Essentials](essentials.md), [consent and safety](consent-and-safety.md), then the [Observer guide](../templates/observer-guide.md) and [event ledger](../templates/observer-event-ledger.md) |
 
-The repository supplies documentation, not a Discord server, shared map,
-notification service, or roster. The GM must confirm external setup and
-readiness before play. Browse the [documentation catalog](../index.md) only
-when you need a source or another audience's materials.
+The repository is documentation only. The Discord server, shared map,
+notifications, and roster are set up by the GM, who confirms they're ready
+before play. Use the [documentation catalog](../index.md) when you need
+something else.

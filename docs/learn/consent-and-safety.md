@@ -4,21 +4,16 @@ Read before role assignment and again before the first order. Olive Drab is a
 fictionalized, supervised wargame, not a statement about real nations, current
 events, military capability, or real-world operations.
 
-**This learning page adds no rules.** It preserves the participant briefing;
-linked governing sections control the rules it summarizes.
-
 ## What participation means
 
-Participants may be NATO commander, Russia commander, GM, optional Observer,
-or a temporary same-side commander where that role applies. The GM maintains
-the authoritative record and may pause, suspend, place play on hiatus, adjust,
-or end play at discretion, consulting players where practical and preserving
-the game state. See
+Participants are the NATO commander, the Russia commander, the GM, and an
+optional Observer. The GM maintains the authoritative record and may pause,
+suspend, place play on hiatus, adjust, or end play at discretion, consulting
+players where practical and preserving the game state. See
 [established briefing rules](../templates/scenario-briefing.md#established-rules-do-not-rewrite-at-briefing).
 
-Observers only watch and document in the playtest. They do not direct a side
-or post unless a commander or GM interacts with them. There are no Observers
-in the final actual game. See [Observer route](../templates/observer-guide.md).
+Observers only watch and document. They do not direct a side or post unless
+a commander or GM interacts with them. See [Observer route](../templates/observer-guide.md).
 
 Roleplay may shape fictional motivation, communication, or relationships,
 never rules, hidden information, resolution, or consent. It is optional:
@@ -57,19 +52,14 @@ notifications, and map updates. Use a display or role name. Do not share:
   removing private and identifying information.
 
 Personal direct messages are not the game record. Keep your knowledge separate
-from your character's: "My commander does not know that."
-The GM gives an eligible temporary same-side successor only the absent role's
-current orders, status, earned reports, and pending decisions, never opposing
-private information. Temporary command does not apply in the one-commander-per-side
-test; see [absence rules](../reference/prototype/operating-procedure.md#temporary-command-and-player-absence)
-and [information boundaries](../reference/prototype/roleplay.md#information-and-roleplay-boundaries).
+from your character's: "My commander does not know that." See
+[information boundaries](../reference/prototype/roleplay.md#information-and-roleplay-boundaries).
 
 ## Before starting
 
 Know your role, channel path, notification method, pause/hiatus signal, and
 how to contact the GM privately. The first test is **Day 1, 08:00-22:00**,
-closing after the final control-state check; the broader seven-day clock
-and overnight freeze are not this session's schedule.
+closing after the final control-state check.
 See [clock](../reference/prototype/operating-procedure.md#campaign-clock).
 
 No personal details, medical information, identity, availability beyond the
