@@ -1,0 +1,19 @@
+[package]
+name = "olive-drab-sim"
+description = "The Olive Drab rules engine: today's prototype rules as a deterministic simulation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

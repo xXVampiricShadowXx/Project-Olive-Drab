@@ -1,0 +1,156 @@
+# Brackenford, Day 1: an engine test script.
+#
+# This file runs the rules engine through one whole first-test day. It is a
+# test fixture for the code, not a designed scenario, and the rule owner
+# may replace it. Run it with:
+#
+#     cargo run -p olive-drab -- run data/scenarios/brackenford-day1.toml
+#
+# Paths are relative to this file.
+
+name = "Brackenford, Day 1 (engine test script)"
+map = "../map/base.toml"
+timing = "../rules/timing.toml"
+judgment = "../rules/judgment.toml"
+start = "08:00"
+end = "22:00"
+# The same seed always gives the same day, roll for roll.
+seed = 1
+
+[sides.nato]
+name = "NATO infantry company"
+zone = ["A1", "A2", "B1", "B2", "A3"]
+
+[sides.russia]
+name = "Russian infantry company"
+zone = ["E1", "E2", "F1", "F2", "F3", "F4"]
+
+# NATO fields two echelons and Russia three: a smaller NATO force against
+# a larger Russian one.
+
+[[units]]
+id = "N1"
+name = "1st Echelon"
+side = "nato"
+sector = "B2"
+
+[[units]]
+id = "N2"
+name = "2nd Echelon"
+side = "nato"
+sector = "A3"
+
+[[units]]
+id = "R1"
+name = "1st Echelon"
+side = "russia"
+sector = "E2"
+
+[[units]]
+id = "R2"
+name = "2nd Echelon"
+side = "russia"
+sector = "F3"
+
+[[units]]
+id = "R3"
+name = "3rd Echelon"
+side = "russia"
+sector = "F4"
+
+[[conditions]]
+kind = "poor_visibility"
+from = "08:00"
+until = "09:30"
+
+[[conditions]]
+kind = "heavy_rain"
+from = "13:00"
+until = "15:00"
+
+# Each order arrives at its time, as if the commander sent it then. A new
+# order replaces the unit's last one. `on_contact` is the unit's standing
+# instruction for contact: one response, with an optional limit
+# (withdraw_at) and fallback sector (withdraw_to).
+
+# 08:00: both companies move on the two central control pairs.
+
+[[orders]]
+at = "08:00"
+unit = "N1"
+action = "move"
+to = "C3"
+route = ["C2", "C3"]
+purpose = "Take the west half of Market Square"
+on_arrival = "prepare"
+on_contact = { response = "hold", withdraw_at = "depleted", withdraw_to = "C2" }
+
+[[orders]]
+at = "08:00"
+unit = "N2"
+action = "move"
+to = "C4"
+route = ["A4", "B4", "C4"]
+purpose = "Take the west half of the Town Hall Quarter"
+on_arrival = "prepare"
+on_contact = { response = "hold", withdraw_at = "depleted", withdraw_to = "B4" }
+
+[[orders]]
+at = "08:00"
+unit = "R1"
+action = "move"
+to = "D3"
+route = ["D2", "D3"]
+purpose = "Take the east half of Market Square"
+on_arrival = "prepare"
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "08:00"
+unit = "R3"
+action = "move"
+to = "D4"
+route = ["E4", "D4"]
+purpose = "Take the east half of the Town Hall Quarter"
+on_arrival = "prepare"
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "08:00"
+unit = "R2"
+action = "move"
+to = "E3"
+purpose = "Move up behind Market Square in reserve"
+on_contact = { response = "hold" }
+
+# 12:00: Russia commits its reserve against Market Square.
+
+[[orders]]
+at = "12:00"
+unit = "R2"
+action = "move"
+to = "C3"
+route = ["D3", "C3"]
+purpose = "Clear NATO out of Market Square"
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+# 15:30: NATO tries to take Market Square back.
+
+[[orders]]
+at = "15:30"
+unit = "N1"
+action = "move"
+to = "C3"
+purpose = "Retake the west half of Market Square"
+on_arrival = "prepare"
+on_contact = { response = "attack", withdraw_at = "depleted", withdraw_to = "B3" }
+
+# 17:00: Russia attacks the Town Hall Quarter.
+
+[[orders]]
+at = "17:00"
+unit = "R3"
+action = "move"
+to = "C4"
+purpose = "Clear NATO out of the Town Hall Quarter"
+on_contact = { response = "attack", withdraw_at = "depleted" }
