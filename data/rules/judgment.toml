@@ -1,0 +1,64 @@
+# PLACEHOLDER formulas for the calls a game master makes by judgment today.
+#
+# The prototype rules leave these calls to the GM. A server has no GM, so
+# each one needs a written formula. Every value in this file is a
+# placeholder proposed with the first rules-engine pull request. None of
+# them has been decided by the rule owner yet. crates/sim/src/judgment.rs
+# explains how each value is used, and crates/README.md lists the open
+# questions.
+
+[observation]
+# How sure a unit is of an enemy it sees in a neighboring sector without
+# being ordered to look, by the terrain the enemy is in.
+# One of: none, suspected, reported, confirmed.
+passive = { open = "confirmed", road = "confirmed", broken = "reported", woods = "suspected", built = "none" }
+# The same, after a deliberate Observe order on that one sector.
+deliberate = { open = "confirmed", road = "confirmed", broken = "confirmed", woods = "reported", built = "reported" }
+# Built-up terrain limits a unit's watch to its own sector unless it is
+# ordered to observe.
+built_watchers_see_out = false
+# A moving enemy is this many steps easier to see.
+moving_target_bonus = 1
+# Poor visibility makes every sighting this many steps less certain.
+poor_visibility_penalty = 1
+# A report loses one step of confidence for every this many minutes since
+# it was made: a confirmed report is only reported after 30 minutes and
+# only suspected after 60. When the two sides meet in one sector, a side
+# whose reports did not show any of the enemy's units there or next door,
+# at suspected or better, is caught by surprise.
+stale_after_minutes = 30
+
+[band]
+# Strength points per unit when the two sides' numbers are compared.
+strength_points = { fresh = 3, pressured = 2, depleted = 1, broken = 0 }
+# One side's points at or above this percentage of the other side's is a
+# clear advantage. At or above the decisive percentage it is decisive.
+numbers_clear_percent = 150
+numbers_decisive_percent = 200
+
+# Each side's single clearest advantage is its factor with the highest
+# weight below. The side whose clearest advantage outweighs the other
+# side's clearest advantage gets the favorable band, and the other side the
+# unfavorable one. Equal weights, or no advantage at all, stay even.
+# Advantages never add up.
+[band.weights]
+# Numbers, from the strength points above.
+decisive_numbers = 3
+clear_numbers = 2
+# Holding a prepared position against an enemy that presses.
+fortified_position = 3
+ready_position = 2
+# Caught the enemy by surprise, in the contact's first exchange only.
+surprise = 2
+# Holding built-up ground or woods, or the river crossing, against an enemy
+# that presses.
+cover = 1
+# None of the side's units is shaken while one of the enemy's is.
+steadier = 1
+
+[consequences]
+# The time cost used by the consequence table in
+# crates/sim/src/judgment.rs (an equal exchange, a probe that does not
+# win, or a readiness loss for a unit already shaken), added to the
+# affected unit's paused order. The rules allow 15 to 60 minutes.
+time_cost_minutes = 15

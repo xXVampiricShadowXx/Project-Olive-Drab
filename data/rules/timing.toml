@@ -1,0 +1,52 @@
+# Timing and action aids for the rules engine.
+#
+# Every number here is transcribed from the prototype rules. Change the
+# rules page and this file together:
+# - movement, actions and conditions: docs/reference/prototype/timing.md
+# - response windows, die results and withdrawal time:
+#   docs/reference/prototype/contact-and-combat.md
+#
+# All times are active minutes.
+
+[movement]
+# Base time to move into one map sector, by that sector's terrain.
+open = 30
+road = 30
+broken = 45
+woods = 45
+built = 60
+# A difficult crossing (the river crossings) costs this instead when it
+# is slower than the sector's own terrain.
+difficult_crossing = 60
+# Unknown route or forced detour, once the route is confirmed.
+unknown_route = 30
+# A route's total rounds up to a multiple of this many minutes.
+round_to = 15
+
+[actions]
+change_formation = 15
+establish_position = 30
+observe_adjacent = 15
+search_town_sector = 30
+resupply = 30
+
+# One condition adjustment per action: the largest one that applies.
+[conditions.poor_visibility]
+movement = 15
+observation = 15
+
+[conditions.heavy_rain]
+movement = 15
+preparation = 15
+
+[contact]
+# How long a commander has to answer a contact.
+routine_window = 30
+close_contact_window = 15
+# The existing minimum time consequence for a pressured withdrawal.
+pressured_withdrawal = 15
+
+[dice]
+# One six-sided die per side: 1-2 poor, 3-4 mixed, 5-6 strong.
+poor_max = 2
+mixed_max = 4

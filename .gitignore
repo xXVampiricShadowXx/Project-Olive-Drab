@@ -6,3 +6,6 @@ map-exports/
 map-output/
 __pycache__/
 *.py[cod]
+
+# Rust build output
+/target/
