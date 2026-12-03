@@ -43,7 +43,7 @@ For the first prototype, a **unit may have only one active operational order at 
 A concurrent action may run only when it clearly does not direct or alter that unit's operational task/state. An action that directs movement, position, posture, destination, or another operational task supersedes the prior active operational order. When concurrency is permitted, the GM records it separately from the unit's single active operational order.
 
 If enemy contact, a contested route, or a threatened control location interrupts an
-order, use [Prototype Combat and Contested Actions](13-prototype-combat-and-contested-actions.md).
+order, use [Prototype Combat and Contested Actions](contact-and-combat.md).
 The GM records the order as paused—contact rather than silently completing or
 rewriting it.
 

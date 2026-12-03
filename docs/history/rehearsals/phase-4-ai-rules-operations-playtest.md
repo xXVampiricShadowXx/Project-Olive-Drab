@@ -32,12 +32,12 @@ the reason.
 
 Use the Phase 3 packet as the rules authority:
 
-1. [Prototype packet index](../game-design/09-prototype-packet-index.md)
-2. [Prototype operating procedure](../game-design/06-prototype-operating-procedure.md)
-3. [Town map and terrain sectors](../game-design/12-town-map-and-terrain-sectors.md)
-4. [Prototype combat and contested actions](../game-design/13-prototype-combat-and-contested-actions.md)
-5. [Commander role sheets](../game-design/11-commander-role-sheets.md)
-6. [Final GM preflight](../game-design/16-final-gm-preflight-readiness-checklist.md)
+1. [Prototype packet index](../../reference/prototype/index.md#prototype-packet)
+2. [Prototype operating procedure](../../reference/prototype/operating-procedure.md)
+3. [Town map and terrain sectors](../../reference/prototype/map-and-terrain.md)
+4. [Prototype combat and contested actions](../../reference/prototype/contact-and-combat.md)
+5. [Commander role sheets](../../templates/commander-role-sheets.md)
+6. [Final GM preflight](../../gm/setup-and-readiness.md#final-preflight)
 
 The AI test may expose an ambiguity, but it must not silently resolve one by
 inventing a rule. The GM records a temporary, symmetrical ruling and labels it
@@ -223,7 +223,7 @@ checkpoint `pass`, `fail`, or `blocked`, with evidence.
 
 ## Event and order transcript format
 
-Use the [observer event ledger template](observer-event-ledger-template.md)
+Use the [observer event ledger template](../../templates/observer-event-ledger.md)
 for a canonical blank ledger and closeout counts.
 
 Use one append-only transcript. Never overwrite an entry; correct mistakes with
@@ -309,7 +309,7 @@ Do not convert these metrics into claims about enjoyment or social behavior.
 
 The GM freezes the transcript, saves the master-map snapshot and filtered
 releases, and lists unresolved questions. The observer completes the report
-using the [playtest report template](playtest-report-template.md). The result
+using the [playtest report template](../../templates/playtest-report.md). The result
 must be one of:
 
 - `rules-ready for human test`;

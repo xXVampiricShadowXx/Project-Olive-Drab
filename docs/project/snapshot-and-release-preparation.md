@@ -29,7 +29,7 @@ procedure](#snapshot-preparation).
 
 If a release is later requested, use a tag that identifies the packet rather
 than implying rules maturity, for example `human-playtest-0.1`. The release
-notes should link to the [packet manifest](human-playtest-packet-manifest.md),
+notes should link to the [packet manifest](../gm/index.md#packet-manifest),
 state that this is a supervised prototype, list known limitations, and state
 that no Phase 3 mechanics were expanded.
 
@@ -48,7 +48,7 @@ Do not publish a GitHub release.
 1. Start from the merge commit on `main` that contains the complete pre-test
    toolkit.
 2. Run the repository's existing documentation checks and record the result.
-3. Confirm that the [packet manifest](human-playtest-packet-manifest.md),
+3. Confirm that the [packet manifest](../gm/index.md#packet-manifest),
    readiness guide, communication rehearsal, participant briefing, observer
    ledger, and report template are present.
 4. Record the exact commit SHA, map version, packet version, and rules authority

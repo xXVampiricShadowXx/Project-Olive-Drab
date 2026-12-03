@@ -1,8 +1,8 @@
 # Shared Map Build Sheet (Refs #15)
 
-The [Brackenford map specification](../game-design/12-town-map-and-terrain-sectors.md)
+The [Brackenford map specification](../reference/prototype/map-and-terrain.md)
 is authoritative (map v1.0 in the
-[packet manifest](human-playtest-packet-manifest.md)); this sheet only
+[packet manifest](index.md#packet-manifest)); this sheet only
 implements it. A repository-built static PNG renderer is the **proposed**
 method for issue #15, pending user confirmation and human verification; no
 map or human access has been configured. If a rendering conflicts with the
@@ -163,15 +163,15 @@ never for commander posting.
 If a file goes to the wrong channel, stop **all further posting** until the
 GM ruling is recorded. Deletion is not a fix: record the time, content, and
 who could see it; route the incident to the GM ruling process in
-[doc 06](../game-design/06-prototype-operating-procedure.md). After the
+[doc 06](../reference/prototype/operating-procedure.md). After the
 ruling, correct and re-post at a **new map version**, never by editing an
 image in place or reusing the compromised version.
 
 The master TOML and dated master snapshots/backups stay in private storage
 outside the repository and Discord. `#gm-map-record` is a posting destination,
 not a backup. The renderer output and the private backup are separate things.
-Use the [external setup checklist](external-setup-and-notification-checklist.md)
-and record the method and result in the [final GM preflight](../game-design/16-final-gm-preflight-readiness-checklist.md).
+Use the [external setup checklist](setup-and-readiness.md#external-checks)
+and record the method and result in the [final GM preflight](setup-and-readiness.md#final-preflight).
 
 ## Human leak test and snapshots
 
@@ -184,7 +184,7 @@ remains a separate human check. Test with each commander's actual account
 and confirm that a phone can display the PNG legibly; GM preview alone is
 not proof.
 Record each result as `PASS` or `FAIL` in issue #15 and the
-[readiness guide section 3](human-playtest-readiness-guide.md), without
+[readiness guide section 3](setup-and-readiness.md#readiness-guide), without
 publishing private URLs, account identifiers, or unreleased map content.
 Any `FAIL` blocks readiness until corrected and retested or an accepted
 temporary workaround is documented.
@@ -200,7 +200,7 @@ temporary workaround is documented.
 | Screen sharing | Sharing the intended filtered window reveals only that view, with no master tab, notifications, thumbnails or private URLs | Master, other side, hidden state or private report appears on screen |
 
 Record the following in the GM's
-[final preflight completion fields](../game-design/16-final-gm-preflight-readiness-checklist.md)
+[final preflight completion fields](setup-and-readiness.md#final-preflight)
 and issue #15, without placing private links in the repository:
 
 ```text
@@ -225,7 +225,7 @@ preserves the version and information boundaries. A commander export and
 `#gm-map-record` are never a master backup.
 
 Use this repository record template for the proposal and the [final GM
-preflight completion fields](../game-design/16-final-gm-preflight-readiness-checklist.md)
+preflight completion fields](setup-and-readiness.md#final-preflight)
 for readiness. Store any private file path or access details only in the GM's
 private records, never in the repository:
 

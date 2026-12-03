@@ -15,7 +15,7 @@ before human playtesting, not to write them.
 
 ## Before opening an issue or pull request
 
-1. Read the [README](README.md) and the [project roadmap](docs/project-roadmap.md).
+1. Read the [README](README.md) and the [project roadmap](docs/project/roadmap.md).
 2. Search existing issues and pull requests so related discussion stays together.
 3. Keep proposals small enough to test or review in one focused change.
 4. Do not present an untested rule as settled. Mark assumptions and open questions

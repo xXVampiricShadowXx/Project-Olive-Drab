@@ -13,21 +13,21 @@ document the playtest. If a commander or GM seeks your input, the GM places
 the permitted question in `#observer-response`, where you may reply with text
 only; do not post in other game channels. You are not a required participant and do **not** direct
 either side. There are no observers in the final actual game
-([participant briefing](consent-safety-participant-briefing.md#what-participation-means);
-[readiness guide §1](human-playtest-readiness-guide.md#1-people-roles-and-contact)).
+([participant briefing](../learn/consent-and-safety.md#what-participation-means);
+[readiness guide §1](../gm/setup-and-readiness.md#readiness-guide-1-people-roles-and-contact)).
 
 ### What you see
 
 - **Everything.** You have read-only access to every game channel and record,
   including both sides' private channels, the GM records, and the master
-  map, so you can audit the whole playtest ([readiness guide §2](human-playtest-readiness-guide.md#2-discord-roles-channels-and-permissions);
-  [observer ledger](observer-event-ledger-template.md)).
+  map, so you can audit the whole playtest ([readiness guide §2](../gm/setup-and-readiness.md#readiness-guide-2-discord-roles-channels-and-permissions);
+  [observer ledger](observer-event-ledger.md)).
 
 ### The ledger
 
-Use the [observer event ledger template](observer-event-ledger-template.md):
+Use the [observer event ledger template](observer-event-ledger.md):
 
-- Fill in the [header](observer-event-ledger-template.md#header), including
+- Fill in the [header](observer-event-ledger.md#header), including
   the packet version and rules commit.
 - Add **one append-only row per operational event** with a sequential `E###`
   ID. Write `N/A` for fields that do not apply.
@@ -35,17 +35,17 @@ Use the [observer event ledger template](observer-event-ledger-template.md):
   labels.
 - **Never overwrite.** To fix a mistake, add a correction row that links to
   the original.
-- At the end, complete the [closeout counts](observer-event-ledger-template.md#closeout-counts).
+- At the end, complete the [closeout counts](observer-event-ledger.md#closeout-counts).
 
 ### Privacy
 
 - **Never reveal** one side's private information, the master map, or GM-only
   notes to either commander, during play or before closeout.
 - Keep your ledger access-controlled; it may contain private information
-  ([observer ledger](observer-event-ledger-template.md)).
+  ([observer ledger](observer-event-ledger.md)).
 - Do not record personal details or why someone paused or withdrew
-  ([redacted observer copies](gm-private-records-and-data-handling.md#redacted-observer-copies);
-  [onboarding packet](participant-onboarding-packet.md#consent-and-exit)).
+  ([redacted observer copies](../gm/private-records.md#redacted-observer-copies);
+  [onboarding packet](../learn/consent-and-safety.md#consent-and-real-life-priority)).
 
 ### What not to do
 
@@ -54,7 +54,7 @@ Use the [observer event ledger template](observer-event-ledger-template.md):
 - Do not overwrite ledger entries; add a correction row instead.
 - Do not share screenshots or transcripts outside the agreed group without
   removing private and identifying information
-  ([participant briefing: information boundaries](consent-safety-participant-briefing.md#information-boundaries)).
+  ([participant briefing: information boundaries](../learn/consent-and-safety.md#information-boundaries)).
 - Do not use personal DMs for anything related to the game.
 
 ---

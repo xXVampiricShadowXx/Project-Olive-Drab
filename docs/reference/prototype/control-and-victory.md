@@ -4,7 +4,7 @@ These are draft conditions for the first town-control scenario. They are intenti
 
 ## Control state
 
-The Brackenford map defines control at the sector and control-pair level. The GM records the authoritative state on the master map and derives the town result from the named objective locations in [Town Map and Terrain Sectors](12-town-map-and-terrain-sectors.md).
+The Brackenford map defines control at the sector and control-pair level. The GM records the authoritative state on the master map and derives the town result from the named objective locations in [Town Map and Terrain Sectors](map-and-terrain.md).
 
 - **Market Square:** `C3` and `D3` form the central control pair. A side controls the pair only when it has a **credible infantry presence** in both sectors. A credible infantry presence is an eligible force marker that is not **broken**, has not formally **withdrawn** from the scenario, and is actually occupying the named sector at the time of the control check. A **depleted** or **shaken** force remains eligible to count as present. If both sides have eligible force markers in the pair, the pair is contested and is not controlled by either side. If neither side has an eligible presence in both sectors, the pair is not controlled by either side.
 - **Town Hall Quarter:** `C4` and `D4` form the civic control pair. A side controls the pair only when it has a **credible infantry presence** in both sectors. A credible infantry presence is an eligible force marker that is not **broken**, has not formally **withdrawn** from the scenario, and is actually occupying the named sector at the time of the control check. A **depleted** or **shaken** force remains eligible to count as present. If both sides have eligible force markers in the pair, the pair is contested and is not controlled by either side. If neither side has an eligible presence in both sectors, the pair is not controlled by either side.
@@ -55,7 +55,7 @@ The GM publishes both secondary conditions to both commanders before the first o
 
 ## Information discipline
 
-Information discipline is not a secondary victory condition. It is a standing expectation for every commander throughout play. The game master records whether a side made a decision from a confirmed report or a suspected report. This is an observation for playtesting, not a score. Information boundaries themselves are defined in the [prototype roleplay layer](17-prototype-roleplay-layer.md#information-and-roleplay-boundaries) and the [participant briefing](../playtesting/consent-safety-participant-briefing.md#information-boundaries).
+Information discipline is not a secondary victory condition. It is a standing expectation for every commander throughout play. The game master records whether a side made a decision from a confirmed report or a suspected report. This is an observation for playtesting, not a score. Information boundaries themselves are defined in the [prototype roleplay layer](roleplay.md#information-and-roleplay-boundaries) and the [participant briefing](../../learn/consent-and-safety.md#information-boundaries).
 
 ### Consequences for breaches
 
@@ -67,7 +67,7 @@ Guidelines for the GM:
 - Be consistent. Handle the same kind of breach in the same way for both sides.
 - Be transparent. Tell the affected commander what the breach was and what consequence, if any, applies.
 - Keep the game fair. If information leaked, undo or neutralise its effect where practical, rather than only punishing it.
-- Real life and safety come first. A safety or consent concern is handled under the [participant briefing](../playtesting/consent-safety-participant-briefing.md), not as a game penalty.
+- Real life and safety come first. A safety or consent concern is handled under the [participant briefing](../../learn/consent-and-safety.md), not as a game penalty.
 
 Optional examples a GM may use instead of designing their own. None is required, and the GM may combine, adapt, or ignore them:
 

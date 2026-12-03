@@ -27,7 +27,7 @@ through the final Day 1 check under the
 This is an infantry-only test, not a full combat simulation: no vehicles,
 artillery, air support, cyberwarfare, national politics, or detailed equipment.
 It is preparation, not a release or a balance verdict.
-See [packet boundaries](../reference/prototype/index.md#packet-boundaries).
+See [packet boundaries](../reference/prototype/index.md#prototype-packet-packet-boundaries).
 
 ## When you play
 

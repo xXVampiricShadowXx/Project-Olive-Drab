@@ -31,7 +31,7 @@ Use this checklist before and during the first live, supervised prototype. The G
 - [ ] Define how urgent decisions receive response-by times, notifications, and recorded fallback handling.
 - [ ] Confirm that full-day-or-longer unavailability uses the separate temporary-command and succession procedure when additional eligible commanders are present.
 - [ ] Explain that the game is fictional, infantry-only, and about decisions rather than real-world claims.
-- [ ] Complete the five-minute commander identity prompts and confirm each player's roleplay boundaries from the [prototype roleplay layer](17-prototype-roleplay-layer.md).
+- [ ] Complete the five-minute commander identity prompts and confirm each player's roleplay boundaries from the [prototype roleplay layer](../reference/prototype/roleplay.md).
 - [ ] Explain the table safety rule: any participant may pause for a real-world safety concern; the GM records the pause and decides when play resumes after discussing it with the players to confirm everyone is ready.
 - [ ] Explain the real-life priority rule: real life always takes precedence. At the GM's discretion, consulting players where practical, the GM may pause, suspend, place the game on hiatus, otherwise adjust play, or end a session. The GM records and preserves the game state and decides when play resumes after discussing it with the players to confirm everyone is ready.
 
@@ -368,7 +368,7 @@ Create a game-only server or game-only channel structure. Personal direct
 messages are never an order, report, ruling, map update, or notification.
 Use the [Discord build sheet](discord-build-sheet.md) for UI steps, the
 permission matrix, and the human verification script; the
-[collaborative setup agenda](collaborative-setup-session-agenda.md) assigns
+[collaborative setup agenda](collaborative-setup.md) assigns
 the live setup and review actions.
 
 | Role or channel | Required access |
@@ -416,7 +416,7 @@ source transcription, filtered-view and leak checks, and snapshot fields.
 - [ ] Prepare the observer ledger, master clock log, order/report registers,
   decision log, and dated map snapshots.
 - [ ] Read the [GM-only records and data handling
-  guide](gm-private-records-and-data-handling.md); record the access-controlled
+  guide](private-records.md); record the access-controlled
   working location, separate backup, redaction check, restore check, and
   retention/deletion date without putting those links or details in the
   repository.
@@ -427,11 +427,11 @@ source transcription, filtered-view and leak checks, and snapshot fields.
   fields, and that silence never authorizes an unlisted attack. The overnight
   freeze and next-day restart are broader prototype procedures, not required
   first-test steps.
-- [ ] Complete the separate [communication rehearsal](human-communication-order-rehearsal.md).
+- [ ] Complete the separate [communication rehearsal](communication-rehearsal.md#human-rehearsal).
 
 ### Readiness guide: 5. Consent, safety, and real-life priority
 
-Before role assignment, deliver the [participant briefing](consent-safety-participant-briefing.md).
+Before role assignment, deliver the [participant briefing](../learn/consent-and-safety.md).
 Confirm privately, without requiring disclosure, that each participant can:
 
 - opt out, pause, take a break, or withdraw at any time;

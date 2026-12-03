@@ -161,7 +161,7 @@ claim about enjoyment, social dynamics, or whether decisions felt meaningful.
 
 | Change | Reason | Priority |
 |--------|--------|----------|
-| Use the new [observer event ledger template](observer-event-ledger-template.md) for the next run. | The dry run required a manually enforced record shape; the reusable schema now standardizes rows and closeout counts. | Medium |
+| Use the new [observer event ledger template](../templates/observer-event-ledger.md) for the next run. | The dry run required a manually enforced record shape; the reusable schema now standardizes rows and closeout counts. | Medium |
 | For games with additional eligible commanders per side, select and name primary and backup same-side succession contacts before the human test. The two-player arrangement does not use succession contacts, per issue [#173](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/173). | The dry run used a simulated same-level handoff; contact preparation applies when additional same-side commanders are available. | High |
 | Validate Discord permissions, notification delivery, and real human absence handoff in the human preflight. | The temporary channel simulation intentionally did not test integration or delivery. | High |
 

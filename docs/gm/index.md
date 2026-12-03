@@ -70,24 +70,24 @@ tasks above. The catalog is not a cover-to-cover player reading requirement:
 
 | Area | File | Authority or use |
 |---|---|---|
-| Packet index | [Prototype packet index](../game-design/09-prototype-packet-index.md) | Complete reading order and materials |
-| Rules and clock | [Prototype operating procedure](../game-design/06-prototype-operating-procedure.md) | Orders, communication, continuity, succession |
-| Map | [Town map and terrain sectors](../game-design/12-town-map-and-terrain-sectors.md) | Authoritative sectors, terrain, views, and control pairs |
-| Timing | [Timing and action aids](../game-design/07-timing-and-action-aids.md) | Routine movement and action timing |
-| Control | [Control and victory conditions](../game-design/08-control-and-victory-conditions.md) | Published result test |
-| Contact | [Prototype combat and contested actions](../game-design/13-prototype-combat-and-contested-actions.md) | Infantry-only contact resolution |
-| Roles | [Commander role sheets](../game-design/11-commander-role-sheets.md) | Private commander instructions |
-| Briefing | [Initial scenario briefing](../game-design/14-initial-scenario-briefing-template.md) | Public and private briefing fields |
-| Rehearsal | [Communication and order dry run](../game-design/15-communication-and-order-dry-run.md) | Pre-play channel and order test |
-| Go/no-go | [Final GM preflight](../game-design/16-final-gm-preflight-readiness-checklist.md) | Blocking readiness gate |
-| Safety and roleplay | [Prototype roleplay layer](../game-design/17-prototype-roleplay-layer.md) | Bounded fictional roleplay |
-| Quick reference | [Quick reference](../assets/quick-reference.md) | Live reference aid |
-| Observer record | [Observer event ledger](observer-event-ledger-template.md) | Append-only event and closeout record when an observer is used |
-| Report | [Playtest report template](playtest-report-template.md) | Rules and human-specific results |
-| Private records | [GM-only records and data handling](gm-private-records-and-data-handling.md) | Access, redaction, backup, and retention boundaries |
-| Participant guide | [Player playtest packet](player-playtest-packet.md) | Plain-language, role-by-role summary of the files above; adds no rules |
+| Packet index | [Prototype packet index](../reference/prototype/index.md#prototype-packet) | Complete reading order and materials |
+| Rules and clock | [Prototype operating procedure](../reference/prototype/operating-procedure.md) | Orders, communication, continuity, succession |
+| Map | [Town map and terrain sectors](../reference/prototype/map-and-terrain.md) | Authoritative sectors, terrain, views, and control pairs |
+| Timing | [Timing and action aids](../reference/prototype/timing.md) | Routine movement and action timing |
+| Control | [Control and victory conditions](../reference/prototype/control-and-victory.md) | Published result test |
+| Contact | [Prototype combat and contested actions](../reference/prototype/contact-and-combat.md) | Infantry-only contact resolution |
+| Roles | [Commander role sheets](../templates/commander-role-sheets.md) | Private commander instructions |
+| Briefing | [Initial scenario briefing](../templates/scenario-briefing.md) | Public and private briefing fields |
+| Rehearsal | [Communication and order dry run](communication-rehearsal.md#dry-run) | Pre-play channel and order test |
+| Go/no-go | [Final GM preflight](setup-and-readiness.md#final-preflight) | Blocking readiness gate |
+| Safety and roleplay | [Prototype roleplay layer](../reference/prototype/roleplay.md) | Bounded fictional roleplay |
+| Quick reference | [Quick reference](../reference/quick-reference.md) | Live reference aid |
+| Observer record | [Observer event ledger](../templates/observer-event-ledger.md) | Append-only event and closeout record when an observer is used |
+| Report | [Playtest report template](../templates/playtest-report.md) | Rules and human-specific results |
+| Private records | [GM-only records and data handling](private-records.md) | Access, redaction, backup, and retention boundaries |
+| Participant guide | [Player playtest packet](../learn/index.md) | Plain-language, role-by-role summary of the files above; adds no rules |
 
-The [Phase 4 AI packet](phase-4-ai-rules-operations-playtest.md) and its
+The [Phase 4 AI packet](../history/rehearsals/phase-4-ai-rules-operations-playtest.md) and its
 dry-run report are validation context only. They do not replace a human
 session or prove that external channels, notifications, or player experience
 work.
@@ -110,7 +110,7 @@ work.
 ### Packet manifest: External setup still required
 
 Before the final go/no-go, the GM and participants must complete the
-[readiness guide](human-playtest-readiness-guide.md), including:
+[readiness guide](setup-and-readiness.md#readiness-guide), including:
 
 - a shared local time zone and the Day 1 08:00–22:00 first-test window;
 - a Discord server with the documented roles, channels, permissions, and
@@ -125,7 +125,7 @@ Before the final go/no-go, the GM and participants must complete the
 - authoritative registers, backup location, and pause/hiatus procedure;
 - an observer and observer ledger only when an optional observer is actually used.
 
-Use the [collaborative setup session agenda](collaborative-setup-session-agenda.md)
+Use the [collaborative setup session agenda](collaborative-setup.md)
 to record the user-led decisions and Dev/QA checks; it does not replace the
 GM's final readiness decision.
 
@@ -160,15 +160,15 @@ in solo/AI rehearsal and later multi-day tests.
 | [Stable prototype snapshot and tag preparation](../project/snapshot-and-release-preparation.md) | Optional administration, not a first-test prerequisite or permission to release |
 
 These documents complement, and do not replace, the [prototype packet
-index](../game-design/09-prototype-packet-index.md), [readiness
-guide](human-playtest-readiness-guide.md), [communication rehearsal](human-communication-order-rehearsal.md),
-[observer ledger](observer-event-ledger-template.md), or [playtest report
-template](playtest-report-template.md).
+index](../reference/prototype/index.md#prototype-packet), [readiness
+guide](setup-and-readiness.md#readiness-guide), [communication rehearsal](communication-rehearsal.md#human-rehearsal),
+[observer ledger](../templates/observer-event-ledger.md), or [playtest report
+template](../templates/playtest-report.md).
 
 For the user-led external setup tracked in issues #14 and #15, use the
 [Discord build sheet](discord-build-sheet.md), [shared map build
 sheet](shared-map-build-sheet.md), and [collaborative setup
-agenda](collaborative-setup-session-agenda.md). They prepare checks, not
+agenda](collaborative-setup.md). They prepare checks, not
 external services or human sign-off.
 
 ### Preparation tooling: Repository versus external completion

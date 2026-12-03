@@ -1,6 +1,6 @@
 # Feedback, Issue, and Revision Framework
 
-Use the [playtest report template](playtest-report-template.md) for the
+Use the [playtest report template](../templates/playtest-report.md) for the
 complete record. This framework turns an observation into a traceable issue
 without silently changing a rule.
 

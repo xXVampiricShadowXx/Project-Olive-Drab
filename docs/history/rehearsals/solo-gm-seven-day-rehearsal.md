@@ -6,11 +6,11 @@ enjoyment, or human readiness. Do not represent it as a human test.
 
 ## Materials and setup
 
-- Use the exact snapshot commit recorded in the [stable snapshot guide](stable-prototype-snapshot-guide.md).
+- Use the exact snapshot commit recorded in the [stable snapshot guide](../../project/snapshot-and-release-preparation.md#snapshot-preparation).
 - Create fictional NATO and Russia commander identities, an observer copy, and
   the GM master record.
-- Use the [operational templates](operational-templates.md) and the [filled
-  example](filled-fictional-example-packet.md) as formatting references only.
+- Use the [operational templates](../../templates/operational-records.md) and the [filled
+  example](../examples/filled-fictional-example-packet.md) as formatting references only.
 - Prepare one master Brackenford map and two filtered views.
 - Set a clock or spreadsheet to Day 1, 08:00; use the existing timing and
   contact rules without inventing new ones.

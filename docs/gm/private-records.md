@@ -1,7 +1,7 @@
 # GM-Only Records and Data Handling
 
-Use this guide with the [readiness guide](human-playtest-readiness-guide.md)
-and [operational templates](operational-templates.md). It adds no rules. It
+Use this guide with the [readiness guide](setup-and-readiness.md#readiness-guide)
+and [operational templates](../templates/operational-records.md). It adds no rules. It
 defines where sensitive game and participant information belongs during a
 supervised test.
 

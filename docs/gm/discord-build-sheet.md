@@ -1,8 +1,8 @@
 # Discord Build Sheet (Refs #14)
 
 This is a setup script for the human GM and server owner, not evidence that a
-server exists. The [operating procedure](../game-design/06-prototype-operating-procedure.md)
-and [readiness guide](human-playtest-readiness-guide.md) govern communication and
+server exists. The [operating procedure](../reference/prototype/operating-procedure.md)
+and [readiness guide](setup-and-readiness.md#readiness-guide) govern communication and
 information release. Discord delivers messages; the GM's time-stamped registers
 remain authoritative. Use the first-test roles only: GM, NATO commander, Russia
 commander, and optional Observer. No superior or subordinate player role exists
@@ -36,7 +36,7 @@ reports, rulings, map updates, or game notifications.
    Save changes and assign each participant only their intended game role
    through the role's **Manage Members** tab. Audit all additional roles and
    application/bot principals; record role names in
-   [external setup](external-setup-and-notification-checklist.md).
+   [external setup](setup-and-readiness.md#external-checks).
 4. From the channel list's **Create Channel > Create Category**, create
    `Brackenford Game`. In **Edit Category > Permissions**, deny
    `View Channels` for `@everyone`; explicitly grant only the game roles
@@ -77,7 +77,7 @@ reports, rulings, map updates, or game notifications.
    Keep the feed even without an Observer only if useful to the GM; do not
    assign another audience to it. Store the master map and private register
    links only in GM-only locations, with a separate backup per the
-   [private-records guide](gm-private-records-and-data-handling.md).
+   [private-records guide](private-records.md).
 6. The GM posts public updates in `#group`. For an opposing contact request,
    the requesting commander writes to their own private channel; the GM
    approves or declines it there, and relays only approved text into
@@ -168,8 +168,8 @@ identity separately: **PASS** only if these privileged identities are GM-only,
 never a commander or Observer, and no other moderator/bot can expose game
 records. Role preview cannot simulate owner/administrator bypass. For every row below,
 record actual `PASS` or `FAIL`, channel name, role, and a redacted observation
-in the [readiness guide section 2](human-playtest-readiness-guide.md) dry-run
-completion fields, [communication rehearsal](human-communication-order-rehearsal.md)
+in the [readiness guide section 2](setup-and-readiness.md#readiness-guide) dry-run
+completion fields, [communication rehearsal](communication-rehearsal.md#human-rehearsal)
 step 1, or issue #14 comments; never post participant handles, contact
 addresses, tokens, invite links, private reports, or screenshots of hidden
 state. `FAIL` is a readiness blocker until corrected and retested or an
