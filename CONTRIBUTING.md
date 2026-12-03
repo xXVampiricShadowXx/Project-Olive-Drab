@@ -38,8 +38,8 @@ documentation or configuration change.
 - Use descriptive filenames and relative Markdown links.
 - Preserve the distinction between authoritative rules, provisional procedures,
   and observed playtest results.
-- Keep real-world conflict references fictionalized and respectful. Do not add
-  hateful, harassing, or celebratory depictions of violence.
+- Keep real-world conflict references respectful and based on public sources.
+  Do not add hateful, harassing, or celebratory depictions of violence.
 
 ## Playtest findings
 

@@ -1,14 +1,15 @@
 # Project Olive Drab
 
 Project Olive Drab is a **real-time, roleplaying wargame** set in a
-fictionalized present-day global conflict. It is being designed as a
-human-moderated campaign first, using maps, written orders, communication
-channels, and game-master adjudication.
+present-day World War III in the real world, where only the characters are
+fictional. It is being designed as a human-moderated campaign first, using
+maps, written orders, communication channels, and game-master adjudication.
 
-The first human test is small: one infantry company per side in the
-fictional town of Brackenford, two commanders and a GM, playing Day 1 from
-08:00 to 22:00. It hasn't been run yet. The
-[project roadmap](docs/project/roadmap.md) has the current status.
+The first human test is small: one infantry company per side in
+Brackenford, a fictional town standing in until a real one is chosen, with
+two commanders and a GM playing Day 1 from 08:00 to 22:00. It hasn't been
+run yet. The [project roadmap](docs/project/roadmap.md) has the current
+status.
 
 ## Players
 
