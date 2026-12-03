@@ -12,14 +12,14 @@ This document is the starting point for the game design. It describes what Olive
 
 ### Project brief: One-sentence pitch
 
-Project Olive Drab is a real-time, roleplaying wargame where commanders coordinate during a fictional modern conflict while dealing with incomplete information, limited resources, and competing objectives.
+Project Olive Drab is a real-time, roleplaying wargame where commanders coordinate during a World War III set in today's real world, while dealing with incomplete information, limited resources, and competing objectives.
 
 ### Project brief: What kind of game is this?
 
 - **Medium:** Human-moderated, live campaign using maps, written orders, and agreed communication methods.
 - **Players:** Multiple players, divided among opposing factions and command roles.
 - **Time model:** Real time, with a clock driving pressure and coordination.
-- **Setting:** A fictionalized present-day conflict, initially focused on Europe.
+- **Setting:** A present-day World War III in the real world, with real countries, places, and as much real public data as can be found, initially focused on Europe. Only the characters are fictional.
 - **Experience:** Leadership, communication, uncertainty, logistics, and consequential decisions.
 
 The game combines:
@@ -31,7 +31,7 @@ The game combines:
 
 ### Project brief: Setting and tone
 
-The first planned setting is a Europe-focused WW3 scenario involving NATO and Russia. The setting, factions, and events should remain playable and respectful: the game is about difficult decisions and consequences, not about celebrating real-world violence.
+The first planned setting is a Europe-focused WW3 scenario involving NATO and Russia, built on real countries, real places, and real public data. Only the characters are fictional. The setting, factions, and events should remain playable and respectful, all the more because the places and nations are real: the game is about difficult decisions and consequences, not about celebrating real-world violence.
 
 ### Project brief: Roles in the full game
 
@@ -81,8 +81,8 @@ These are working assumptions for the first complete prototype. They are deliber
 - **Minimum group:** 3 people — one commander for each opposing side and one game master.
 - **Additional players:** New commanders can be added as the scenario's scale and command structure expand. There is no fixed theoretical maximum; the practical limit is how many players the game master can support clearly.
 - **First human test:** One infantry company commander per side, one company vs. one company, representing roughly 100–200 troops per side, with one game master. This is the initial playable slice, not the ceiling of the game architecture.
-- **First map:** A small town and its surrounding terrain, rather than an entire country or theater.
-- **First scenario:** A small, fictionalized near-future NATO-Russia crisis around a town, using asymmetric company forces without attempting to simulate real national militaries in detail.
+- **First map:** A small real town and its surrounding terrain, rather than an entire country or theater. Until that town is chosen, the fictional town of Brackenford stands in for it.
+- **First scenario:** A small near-future NATO-Russia crisis around that town, using asymmetric company forces. It draws on real public data where it can, without yet simulating whole national militaries in detail.
 - **First human-test duration:** One scenario day, 08:00–22:00, ending after the Day 1 final control-state check.
 - **Broader prototype schedule:** A real-time week with daytime play active and nighttime play frozen. The broader schedule is exercised separately in solo/AI rehearsal and later multi-day tests; it is not a first-human-test requirement.
 - **Prototype participation:** Players act together during the active window under game-master supervision. Short breaks are allowed, and the absence procedure covers players who cannot attend.
