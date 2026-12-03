@@ -22,6 +22,23 @@ Project Olive Drab is a real-time, roleplaying wargame where commanders coordina
 - **Setting:** A fictionalized present-day conflict, initially focused on Europe.
 - **Experience:** Leadership, communication, uncertainty, logistics, and consequential decisions.
 
+The game combines:
+
+- Real-time decision-making instead of traditional turns.
+- Military command with civilian, diplomatic, and economic leadership.
+- Multiple map scales, from a local conflict to a Europe-wide campaign.
+- Roleplaying, where players have authority, information, and objectives that may not be shared by everyone else.
+
+### Project brief: Setting and tone
+
+The first planned setting is a Europe-focused WW3 scenario involving NATO and Russia. The setting, factions, and events should remain playable and respectful: the game is about difficult decisions and consequences, not about celebrating real-world violence.
+
+### Project brief: Roles in the full game
+
+- **Civilian government roles** — Set national priorities, make economic and diplomatic decisions, and issue strategic direction.
+- **Military command roles** — The full game supports command at every level, from theater command down to a single crew. A commander at any level directs the level immediately below. See the [full hierarchy](../reference/prototype/roles-and-command.md#full-game-hierarchical-play).
+  - **First human test:** each side has one company commander directing their company's echelons.
+
 ### Project brief: What this project is not yet
 
 - It is not a video game or software project.
@@ -38,6 +55,14 @@ The game should make players feel:
 3. Uncertain about what is happening outside their immediate knowledge.
 4. Able to succeed through different approaches, not only tactical destruction.
 5. That communication, preparation, and political choices matter as much as combat.
+
+### Project brief: Design principles
+
+1. **Human-moderated first** — Rules should work with people, maps, written orders, communication channels, and simple reference aids before any automated implementation is considered.
+2. **Roles should matter** — Each role needs meaningful authority, information, and responsibilities.
+3. **Decisions should have consequences** — The game should create difficult choices rather than reward a single obvious strategy.
+4. **Rules should be teachable** — Complexity should support the experience, not obscure it.
+5. **Test before polishing** — Playtesting is how we discover whether a rule works.
 
 ### Project brief: Success criteria for an early prototype
 
