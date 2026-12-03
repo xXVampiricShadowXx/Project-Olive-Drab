@@ -35,8 +35,8 @@ The packet is intentionally documentation-first and live-supervised. None of the
 External setup and human participation are separate readiness checks and are not implied by repository completion. They are tracked in GitHub issues:
 
 - [ ] Configure the Discord server with roles, GM-visible role-based channels, and notifications ([#14](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/14)).
-- [ ] Prepare the shared digital player-facing Brackenford map and filtered views ([#15](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/15)). The static map renderer from pull request 188 is the proposed map method; the human leak test and dry run are still pending.
-- [ ] Confirm the human playtest roster, applicable succession arrangements, and consent briefing ([#16](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/16)). The issue shows as closed only because the stale-issue bot closed it as not planned on 2026-11-17.
+- [ ] Prepare the shared digital player-facing Brackenford map and filtered views ([#15](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/15)). No map renderer is ready for use yet: the static renderer from pull request 188 is still only proposed, and a new renderer is in development. The human leak test and dry run are still pending.
+- [ ] Confirm the human playtest roster, applicable succession arrangements, and consent briefing ([#16](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/16)).
 
 Then, using the packet:
 

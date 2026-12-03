@@ -1,4 +1,5 @@
-# This workflow warns and then closes issues and PRs that have had no activity for a specified amount of time.
+# This workflow labels issues and PRs that have had no activity for a specified amount of time.
+# It never closes them (days-before-close: -1).
 #
 # You can adjust the behavior by modifying this file.
 # For more information, see:
@@ -25,3 +26,5 @@ jobs:
         stale-pr-message: 'Stale pull request message'
         stale-issue-label: 'no-issue-activity'
         stale-pr-label: 'no-pr-activity'
+        # -1 turns off automatic closing; stale items are only labeled.
+        days-before-close: -1
