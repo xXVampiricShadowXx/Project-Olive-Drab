@@ -357,6 +357,20 @@ impl Terrain {
     }
 }
 
+/// A fresh, empty folder for a test's files, in the workspace's `target`
+/// folder. Tests keep out of the system's temporary folder because its
+/// place comes from the environment, which code scanning counts as input
+/// from whoever runs the program.
+#[cfg(test)]
+pub(crate) fn scratch_dir(name: &str) -> std::path::PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-scratch")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("makes the test's folder");
+    dir
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,7 +467,7 @@ mod tests {
 
     #[test]
     fn packages_round_trip_through_files() {
-        let dir = std::env::temp_dir().join(format!("olive-drab-terrain-{}", std::process::id()));
+        let dir = scratch_dir("terrain-package");
         let mut t = terrain();
         t.ground.set(3, 4, 1_623);
         t.features.places.push(Place {

@@ -250,8 +250,7 @@ mod tests {
         assert!(url.ends_with(
             "SUBSET=x(1010,1020)&SUBSET=y(2000,2010)&SCALESIZE=x(2),y(2)&INTERPOLATION=AVERAGE"
         ));
-        let dir = std::env::temp_dir().join(format!("olive-drab-mosaic-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::scratch_dir("mapgen-mosaic");
         // Heights rise 1 m per cell eastward and 10 m per cell northward.
         for (w, so) in tile_corners(&s) {
             let base = (w - 1000) as f32 / 5.0 + (so - 2000) as f32 / 5.0 * 10.0;

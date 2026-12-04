@@ -309,8 +309,7 @@ mod tests {
 
     #[test]
     fn layers_keep_records_in_the_area() {
-        let dir = std::env::temp_dir().join(format!("olive-drab-shp-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::scratch_dir("mapgen-shapefile");
         // Named like BDOT10k's files, with dots before the layer's name.
         let stem = dir.join("PL.PZGiK.335.BDOT10k.2009__OT_T");
         std::fs::write(

@@ -129,8 +129,7 @@ mod tests {
 
     #[test]
     fn grids_round_trip_through_png() {
-        let dir = std::env::temp_dir().join(format!("olive-drab-raster-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = crate::scratch_dir("terrain-raster");
         let mut deep = Grid::filled(7, 3, 0u16);
         deep.set(6, 2, 65_535);
         deep.set(0, 1, 1_234);
