@@ -1,0 +1,49 @@
+# Sejny: a terrain package built by the map builder, olive-drab-mapgen.
+# crates/README.md explains how to build it again. Do not edit it by hand.
+#
+# It holds OpenStreetMap data, so the package is under the Open Database
+# License 1.0 (ODbL), as LICENSING.md explains.
+# © OpenStreetMap contributors, Open Database License 1.0: https://www.openstreetmap.org/copyright.
+#
+# It also holds BDOT10k, NMT and NMPT data from GUGiK, Poland's mapping
+# agency: Główny Urząd Geodezji i Kartografii (GUGiK), www.geoportal.gov.pl: free of charge and free to use for any purpose.
+
+format = 1
+name = "Sejny"
+built_by = "olive-drab-mapgen 0.1.0"
+
+[frame]
+utm_zone = 34
+west_m = 648000
+south_m = 5993000
+width_m = 10000
+height_m = 10000
+cell_m = 5
+
+[[sources]]
+name = "BDOT10k"
+used_for = "land cover (cover.png), buildings, roads and paths, water, bridges, barriers, power lines, landmarks and places"
+date = "2026-03-19"
+url = "https://opendata.geoportal.gov.pl/bdot10k/schemat2021/SHP/20/2009_SHP.zip"
+licence = "Główny Urząd Geodezji i Kartografii (GUGiK), www.geoportal.gov.pl: free of charge and free to use for any purpose"
+
+[[sources]]
+name = "NMT, the terrain model"
+used_for = "the height of the ground (ground.png), from 5 m cell averages"
+date = "downloaded 2026-12-04"
+url = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WCS/DigitalTerrainModel"
+licence = "Główny Urząd Geodezji i Kartografii (GUGiK), www.geoportal.gov.pl: free of charge and free to use for any purpose"
+
+[[sources]]
+name = "NMPT, the surface model"
+used_for = "the height of trees and buildings (surface.png) and buildings' heights, from 5 m cell averages"
+date = "downloaded 2026-12-04"
+url = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMPT/GRID1/WCS/DigitalSurfaceModel"
+licence = "Główny Urząd Geodezji i Kartografii (GUGiK), www.geoportal.gov.pl: free of charge and free to use for any purpose"
+
+[[sources]]
+name = "OpenStreetMap"
+used_for = "objectives and protected sites, and footbridges and fords BDOT10k leaves out"
+date = "2026-12-01"
+url = "https://www.openstreetmap.org"
+licence = "© OpenStreetMap contributors, Open Database License 1.0: https://www.openstreetmap.org/copyright"

@@ -1,26 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Reading an Overpass API answer, `[out:json]` with `out geom`, into
-//! points, lines and areas in grid metres.
-//!
-//! Grid metres: `x` runs east from the grid's west edge and `y` runs south
-//! from its north edge, so sector `A1` covers `0 <= x < sector_m` and
-//! `0 <= y < sector_m`.
+//! points, lines and areas in map metres.
 
 use std::collections::BTreeMap;
 
+use olive_drab_terrain::Frame;
 use serde::Deserialize;
 
-use crate::settings::Settings;
+use crate::geom::Pt;
 use crate::{Error, Result};
 
 pub type Tags = BTreeMap<String, String>;
-
-/// A point in grid metres.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pt {
-    pub x: f64,
-    pub y: f64,
-}
 
 /// A tagged OpenStreetMap node.
 #[derive(Clone, Debug)]
@@ -128,12 +118,6 @@ struct LatLon {
 /// Two points closer than this, in metres, are the same point.
 const SAME: f64 = 0.01;
 
-impl Pt {
-    pub fn dist(self, other: Pt) -> f64 {
-        (self.x - other.x).hypot(self.y - other.y)
-    }
-}
-
 /// True when the tags match a pattern such as `landuse=forest`, or `building=*`
 /// for any value except `no`.
 pub fn has(tags: &Tags, pattern: &str) -> bool {
@@ -145,24 +129,16 @@ pub fn has(tags: &Tags, pattern: &str) -> bool {
     }
 }
 
-/// True when the tags match any of the patterns.
-pub fn has_any(tags: &Tags, patterns: &[String]) -> bool {
-    patterns.iter().any(|p| has(tags, p))
-}
-
 impl Extract {
-    /// Reads an Overpass answer, placing every point on the settings' grid.
-    pub fn parse(json: &str, settings: &Settings) -> Result<Extract> {
+    /// Reads an Overpass answer, placing every point on the map.
+    pub fn parse(json: &str, frame: &Frame) -> Result<Extract> {
         let raw: RawAnswer = serde_json::from_str(json)
             .map_err(|e| Error::new(format!("not an Overpass JSON answer: {e}")))?;
-        let utm = settings.utm();
-        let (west, north) = (settings.grid.west, settings.grid.north);
+        let utm = frame.utm();
+        let (west, south) = (f64::from(frame.west_m), f64::from(frame.south_m));
         let place = |ll: LatLon| {
             let (e, n) = utm.forward(ll.lat, ll.lon);
-            Pt {
-                x: e - west,
-                y: north - n,
-            }
+            Pt::new(e - west, n - south)
         };
         let parts = |geometry: &[Option<LatLon>]| -> Vec<Vec<Pt>> {
             let mut out = vec![Vec::new()];
@@ -297,37 +273,17 @@ pub fn assemble_rings(mut pieces: Vec<Vec<Pt>>) -> Option<Vec<Vec<Pt>>> {
     Some(rings)
 }
 
-/// The area enclosed by a ring, by the shoelace formula, and its centroid.
-pub fn ring_centroid(ring: &[Pt]) -> (f64, Pt) {
-    let (mut a, mut cx, mut cy) = (0.0, 0.0, 0.0);
-    for w in ring.windows(2) {
-        let (p, q) = (w[0], w[1]);
-        let cross = p.x * q.y - q.x * p.y;
-        a += cross;
-        cx += (p.x + q.x) * cross;
-        cy += (p.y + q.y) * cross;
-    }
-    if a.abs() < 1e-9 {
-        return (0.0, ring[0]);
-    }
-    (
-        (a / 2.0).abs(),
-        Pt {
-            x: cx / (3.0 * a),
-            y: cy / (3.0 * a),
-        },
-    )
-}
-
 impl Area {
     /// A point standing for the area: the centroid of its largest ring.
     pub fn center(&self) -> Pt {
-        self.rings
-            .iter()
-            .map(|r| ring_centroid(r))
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, c)| c)
-            .unwrap_or(Pt { x: 0.0, y: 0.0 })
+        crate::geom::center(&self.rings)
+    }
+}
+
+impl Way {
+    /// True when the way closes on itself.
+    pub fn is_closed(&self) -> bool {
+        matches!(self.parts.as_slice(), [ring] if ring.len() >= 4 && ring[0].dist(ring[ring.len() - 1]) < SAME)
     }
 }
 
@@ -336,7 +292,7 @@ mod tests {
     use super::*;
 
     fn pt(x: f64, y: f64) -> Pt {
-        Pt { x, y }
+        Pt::new(x, y)
     }
 
     #[test]
@@ -358,7 +314,7 @@ mod tests {
         ];
         let rings = assemble_rings(pieces).expect("closes");
         assert_eq!(rings.len(), 1);
-        let (area, center) = ring_centroid(&rings[0]);
+        let (area, center) = crate::geom::ring_centroid(&rings[0]);
         assert!((area - 100.0).abs() < 1e-9);
         assert!(center.dist(pt(5.0, 5.0)) < 1e-9);
     }

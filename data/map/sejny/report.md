@@ -1,128 +1,230 @@
-# Sejny map: build report
+# Sejny: terrain map report
 
-Built by `olive-drab-mapgen` from OpenStreetMap data as of 2026-12-01T00:00:00Z (the Overpass database reported 2026-12-03T18:07:06Z). Map data from OpenStreetMap, (c) OpenStreetMap contributors, available under the Open Database License 1.0: https://www.openstreetmap.org/copyright. This file is derived from OpenStreetMap data, so it is under the Open Database License 1.0 (ODbL) as well: https://opendatacommons.org/licenses/odbl/1-0/. LICENSING.md explains.
+The map builder wrote this report with the terrain package in this folder. It holds OpenStreetMap data, so it is under the Open Database License 1.0 (ODbL), as LICENSING.md explains: © OpenStreetMap contributors, Open Database License 1.0: https://www.openstreetmap.org/copyright. It also holds data from Główny Urząd Geodezji i Kartografii (GUGiK), www.geoportal.gov.pl: free of charge and free to use for any purpose.
 
-Every result below is a **placeholder** from formulas M1 to M6 in `crates/README.md`, unless it says the rule owner chose it. Nothing here is decided.
+The map is a square of 10 by 10 km on UTM zone 34, from 34U FE 48 93 in the south-west corner to 34U FF 58 03 in the north-east, in 2,000 by 2,000 cells of 5 m. Built by olive-drab-mapgen 0.1.0.
 
-## Grid
+## Sources
 
-- 8 columns by 8 rows of 500 m sectors: 4.0 by 4.0 km.
-- UTM zone 34N, the grid MGRS uses. West edge at easting 651500, north edge at northing 6000000.
-- North-west corner 54.12578 N, 23.31842 E; south-east corner 54.08866 N, 23.37752 E.
+| Source | Used for | Date | Terms |
+|---|---|---|---|
+| [BDOT10k](https://opendata.geoportal.gov.pl/bdot10k/schemat2021/SHP/20/2009_SHP.zip) | land cover (cover.png), buildings, roads and paths, water, bridges, barriers, power lines, landmarks and places | 2026-03-19 | Główny Urząd Geodezji i Kartografii (GUGiK), www.geoportal.gov.pl: free of charge and free to use for any purpose |
+| [NMT, the terrain model](https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WCS/DigitalTerrainModel) | the height of the ground (ground.png), from 5 m cell averages | downloaded 2026-12-04 | Główny Urząd Geodezji i Kartografii (GUGiK), www.geoportal.gov.pl: free of charge and free to use for any purpose |
+| [NMPT, the surface model](https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMPT/GRID1/WCS/DigitalSurfaceModel) | the height of trees and buildings (surface.png) and buildings' heights, from 5 m cell averages | downloaded 2026-12-04 | Główny Urząd Geodezji i Kartografii (GUGiK), www.geoportal.gov.pl: free of charge and free to use for any purpose |
+| [OpenStreetMap](https://www.openstreetmap.org) | objectives and protected sites, and footbridges and fords BDOT10k leaves out | 2026-12-01 | © OpenStreetMap contributors, Open Database License 1.0: https://www.openstreetmap.org/copyright |
 
-## Map
+## The ground
 
-| | A | B | C | D | E | F | G | H |
-|---|---|---|---|---|---|---|---|---|
-| **1** | Złota Wieś<br>open | Sejny<br>broken | Adama Mickiewicza<br>open | Cyganowo<br>woods | Woods E1<br>woods | Woods F1<br>woods | Woods G1<br>woods | Woods H1<br>woods |
-| **2** | Kolonia Sejny<br>road | Rough ground B2<br>broken | Gorzelnia<br>broken | Adama Mickiewicza<br>road | Woods E2<br>woods | Woods F2<br>woods | Woods G2<br>woods | Fields H2<br>open |
-| **3** | Fields A3<br>open | Elektryczna<br>road | Łąkowa<br>built | Adama Mickiewicza<br>road | Wileńska<br>built | Fields F3<br>open | Kolonia<br>open | Fields H3<br>open |
-| **4** | Radziuszki<br>road | Elektryczna<br>road | Stanisława Konarskiego<br>built | Konarskiego<br>built | Bartosza Głowackiego<br>built | Bartosza Głowackiego<br>open | Fields G4<br>open | Fields H4<br>open |
-| **5** | Fields A5<br>open | Fields B5<br>open | Pogodna<br>open | Wojska Polskiego<br>built | Strażacka<br>built | Powstańców Sejneńskich<br>built | Powstańców Sejneńskich<br>road | Road H5<br>road |
-| **6** | Fields A6<br>open | Fields B6<br>open | Wacława Zawadzkiego<br>road | Wojska Polskiego<br>road | 1 Maja<br>road | Młynarska<br>open | Fields G6<br>open | Fields H6<br>open |
-| **7** | Fields A7<br>open | Marynowo-Kolonia<br>road | Fields C7<br>open | Fields D7<br>open | 1 Maja<br>open | Posejny<br>open | Fields G7<br>open | Fields H7<br>open |
-| **8** | Road A8<br>road | Fields B8<br>open | Fields C8<br>open | Road D8<br>road | Fields E8<br>open | Fields F8<br>open | Fields G8<br>open | Fields H8<br>open |
+The ground lies from 123.5 m above sea level, at 34U FE 5476 9305, to 166.3 m, at 34U FE 5771 9728, and 137.9 m on average (EVRF2007 heights).
 
-## Sectors
+| Land cover | Square km | Share |
+|---|---:|---:|
+| open | 72.01 | 72.0% |
+| orchard | 0.61 | 0.6% |
+| scrub | 0.44 | 0.4% |
+| woods | 18.99 | 19.0% |
+| built-up | 2.93 | 2.9% |
+| paved | 0.72 | 0.7% |
+| building | 0.62 | 0.6% |
+| river | 0.11 | 0.1% |
+| lake | 3.53 | 3.5% |
+| pit | 0.04 | 0.0% |
 
-Shares are of the sector's land; water is of the whole sector. "Labels" lists every terrain whose M1 threshold the sector passed, most restrictive first.
+Wet ground (marsh, bog and reeds) covers 6.60 square km under the cover above. Something at least 2 m tall, trees or buildings, stands on 27.4% of the map.
 
-| Sector | Name | Name from | Terrain | Labels | Built | Buildings | Woods | Broken | Open | Water | Main road | MGRS, south-west corner |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| A1 | Złota Wieś | place (node 3009669704) | open | none | 0% | 0% | 13% | 0% | 86% | 2% | 88 m | 34U FE 515 995 |
-| B1 | Sejny | landmark (relation 3642817) | broken | broken | 1% | 1% | 29% | 24% | 46% | 56% | 0 m | 34U FE 520 995 |
-| C1 | Adama Mickiewicza | longest street, 112 m (way 180680390) | open | none | 9% | 2% | 0% | 19% | 71% | 56% | 258 m | 34U FE 525 995 |
-| D1 | Cyganowo | place (node 3009662349) | woods | woods, broken | 29% | 2% | 55% | 0% | 16% | 0% | 275 m | 34U FE 530 995 |
-| E1 | Woods E1 | no named feature: terrain | woods | woods, broken | 0% | 0% | 88% | 0% | 12% | 0% | 0 m | 34U FE 535 995 |
-| F1 | Woods F1 | no named feature: terrain | woods | woods, broken, road | 0% | 0% | 98% | 0% | 2% | 0% | 653 m | 34U FE 540 995 |
-| G1 | Woods G1 | no named feature: terrain | woods | woods, broken | 0% | 0% | 100% | 0% | 0% | 0% | 0 m | 34U FE 545 995 |
-| H1 | Woods H1 | no named feature: terrain | woods | woods, broken | 0% | 0% | 96% | 0% | 4% | 0% | 0 m | 34U FE 550 995 |
-| A2 | Kolonia Sejny | place (node 3009664071) | road | road | 0% | 0% | 6% | 0% | 94% | 0% | 555 m | 34U FE 515 990 |
-| B2 | Rough ground B2 | no named feature: terrain | broken | broken | 2% | 2% | 1% | 64% | 33% | 59% | 0 m | 34U FE 520 990 |
-| C2 | Gorzelnia | place (node 3009663163) | broken | broken | 3% | 1% | 0% | 63% | 34% | 16% | 0 m | 34U FE 525 990 |
-| D2 | Adama Mickiewicza | longest street, 649 m (way 180680390) | road | road | 15% | 2% | 30% | 1% | 54% | 0% | 817 m | 34U FE 530 990 |
-| E2 | Woods E2 | no named feature: terrain | woods | woods, broken | 0% | 0% | 97% | 0% | 3% | 0% | 90 m | 34U FE 535 990 |
-| F2 | Woods F2 | no named feature: terrain | woods | woods, broken, road | 0% | 0% | 94% | 3% | 2% | 0% | 466 m | 34U FE 540 990 |
-| G2 | Woods G2 | no named feature: terrain | woods | woods, broken | 0% | 0% | 70% | 0% | 30% | 0% | 0 m | 34U FE 545 990 |
-| H2 | Fields H2 | no named feature: terrain | open | none | 4% | 0% | 40% | 0% | 57% | 0% | 0 m | 34U FE 550 990 |
-| A3 | Fields A3 | no named feature: terrain | open | none | 0% | 0% | 6% | 0% | 94% | 0% | 320 m | 34U FE 515 985 |
-| B3 | Elektryczna | longest street, 120 m (way 309782981) | road | road | 1% | 1% | 2% | 0% | 97% | 4% | 538 m | 34U FE 520 985 |
-| C3 | Łąkowa | longest street, 361 m (way 180680400) | built | built | 51% | 7% | 2% | 7% | 40% | 32% | 361 m | 34U FE 525 985 |
-| D3 | Adama Mickiewicza | longest street, 390 m (way 68884192) | road | road | 33% | 4% | 5% | 29% | 32% | 13% | 644 m | 34U FE 530 985 |
-| E3 | Wileńska | longest street, 394 m (way 234250934) | built | built, road | 56% | 9% | 16% | 1% | 27% | 0% | 1067 m | 34U FE 535 985 |
-| F3 | Fields F3 | no named feature: terrain | open | none | 21% | 2% | 11% | 10% | 58% | 0% | 0 m | 34U FE 540 985 |
-| G3 | Kolonia | place (node 3009664168) | open | none | 10% | 1% | 0% | 0% | 90% | 0% | 0 m | 34U FE 545 985 |
-| H3 | Fields H3 | no named feature: terrain | open | none | 5% | 1% | 0% | 0% | 95% | 0% | 0 m | 34U FE 550 985 |
-| A4 | Radziuszki | place (node 31520943) | road | road | 4% | 1% | 1% | 0% | 95% | 0% | 501 m | 34U FE 515 980 |
-| B4 | Elektryczna | longest street, 150 m (way 309782981) | road | road | 1% | 1% | 0% | 19% | 81% | 0% | 651 m | 34U FE 520 980 |
-| C4 | Stanisława Konarskiego | longest street, 688 m (way 309782982) | built | built, road | 74% | 7% | 0% | 0% | 26% | 0% | 1484 m | 34U FE 525 980 |
-| D4 | Konarskiego | longest street, 323 m (way 254161697) | built | built, road | 100% | 7% | 0% | 0% | 0% | 0% | 1511 m | 34U FE 530 980 |
-| E4 | Bartosza Głowackiego | longest street, 506 m (way 173998397) | built | built, road | 90% | 9% | 1% | 4% | 5% | 0% | 480 m | 34U FE 535 980 |
-| F4 | Bartosza Głowackiego | longest street, 932 m (way 180680403) | open | none | 33% | 2% | 1% | 10% | 56% | 1% | 0 m | 34U FE 540 980 |
-| G4 | Fields G4 | no named feature: terrain | open | none | 3% | 1% | 4% | 0% | 94% | 0% | 0 m | 34U FE 545 980 |
-| H4 | Fields H4 | no named feature: terrain | open | none | 0% | 0% | 0% | 0% | 100% | 0% | 0 m | 34U FE 550 980 |
-| A5 | Fields A5 | no named feature: terrain | open | none | 1% | 0% | 2% | 0% | 98% | 0% | 0 m | 34U FE 515 975 |
-| B5 | Fields B5 | no named feature: terrain | open | none | 3% | 0% | 1% | 0% | 96% | 0% | 0 m | 34U FE 520 975 |
-| C5 | Pogodna | longest street, 350 m (way 902590120) | open | none | 32% | 5% | 1% | 0% | 66% | 0% | 0 m | 34U FE 525 975 |
-| D5 | Wojska Polskiego | longest street, 652 m (way 173999447) | built | built, road | 92% | 14% | 0% | 0% | 8% | 0% | 1481 m | 34U FE 530 975 |
-| E5 | Strażacka | longest street, 457 m (way 173998413) | built | built, road | 99% | 13% | 0% | 1% | 0% | 0% | 1155 m | 34U FE 535 975 |
-| F5 | Powstańców Sejneńskich | longest street, 509 m (way 180680405) | built | built, road | 64% | 6% | 9% | 0% | 27% | 2% | 509 m | 34U FE 540 975 |
-| G5 | Powstańców Sejneńskich | longest street, 230 m (way 180680405) | road | road | 2% | 0% | 4% | 0% | 95% | 4% | 506 m | 34U FE 545 975 |
-| H5 | Road H5 | no named feature: terrain | road | road | 1% | 1% | 3% | 0% | 96% | 0% | 512 m | 34U FE 550 975 |
-| A6 | Fields A6 | no named feature: terrain | open | none | 1% | 0% | 3% | 0% | 97% | 0% | 0 m | 34U FE 515 970 |
-| B6 | Fields B6 | no named feature: terrain | open | none | 7% | 0% | 1% | 0% | 92% | 0% | 109 m | 34U FE 520 970 |
-| C6 | Wacława Zawadzkiego | longest street, 499 m (way 986793963) | road | road | 8% | 1% | 0% | 0% | 92% | 0% | 608 m | 34U FE 525 970 |
-| D6 | Wojska Polskiego | longest street, 560 m (way 178771965) | road | road | 38% | 4% | 0% | 0% | 62% | 0% | 906 m | 34U FE 530 970 |
-| E6 | 1 Maja | longest street, 514 m (way 173998831) | road | road | 39% | 5% | 22% | 5% | 33% | 1% | 640 m | 34U FE 535 970 |
-| F6 | Młynarska | longest street, 453 m (way 178797853) | open | none | 17% | 1% | 2% | 0% | 81% | 0% | 0 m | 34U FE 540 970 |
-| G6 | Fields G6 | no named feature: terrain | open | none | 3% | 0% | 2% | 0% | 95% | 1% | 0 m | 34U FE 545 970 |
-| H6 | Fields H6 | no named feature: terrain | open | none | 9% | 2% | 1% | 0% | 91% | 0% | 0 m | 34U FE 550 970 |
-| A7 | Fields A7 | no named feature: terrain | open | none | 5% | 1% | 7% | 0% | 89% | 0% | 143 m | 34U FE 515 965 |
-| B7 | Marynowo-Kolonia | place (node 3009665054) | road | road | 10% | 1% | 0% | 0% | 90% | 0% | 582 m | 34U FE 520 965 |
-| C7 | Fields C7 | no named feature: terrain | open | none | 1% | 0% | 0% | 0% | 99% | 2% | 0 m | 34U FE 525 965 |
-| D7 | Fields D7 | no named feature: terrain | open | none | 17% | 1% | 5% | 0% | 78% | 0% | 255 m | 34U FE 530 965 |
-| E7 | 1 Maja | longest street, 223 m (way 921063614) | open | none | 24% | 3% | 7% | 0% | 69% | 0% | 256 m | 34U FE 535 965 |
-| F7 | Posejny | place (node 31521213) | open | none | 0% | 0% | 4% | 0% | 96% | 0% | 0 m | 34U FE 540 965 |
-| G7 | Fields G7 | no named feature: terrain | open | none | 0% | 0% | 0% | 0% | 100% | 0% | 0 m | 34U FE 545 965 |
-| H7 | Fields H7 | no named feature: terrain | open | none | 0% | 0% | 2% | 0% | 97% | 0% | 0 m | 34U FE 550 965 |
-| A8 | Road A8 | no named feature: terrain | road | road | 6% | 1% | 0% | 0% | 94% | 0% | 531 m | 34U FE 515 960 |
-| B8 | Fields B8 | no named feature: terrain | open | none | 2% | 0% | 0% | 0% | 98% | 0% | 0 m | 34U FE 520 960 |
-| C8 | Fields C8 | no named feature: terrain | open | none | 7% | 1% | 0% | 0% | 93% | 1% | 0 m | 34U FE 525 960 |
-| D8 | Road D8 | no named feature: terrain | road | road | 8% | 0% | 0% | 0% | 91% | 0% | 501 m | 34U FE 530 960 |
-| E8 | Fields E8 | no named feature: terrain | open | none | 10% | 0% | 22% | 0% | 68% | 0% | 0 m | 34U FE 535 960 |
-| F8 | Fields F8 | no named feature: terrain | open | none | 1% | 1% | 8% | 0% | 91% | 0% | 0 m | 34U FE 540 960 |
-| G8 | Fields G8 | no named feature: terrain | open | none | 1% | 1% | 2% | 0% | 97% | 0% | 0 m | 34U FE 545 960 |
-| H8 | Fields H8 | no named feature: terrain | open | none | 0% | 0% | 2% | 0% | 98% | 0% | 0 m | 34U FE 550 960 |
+## Features
 
-## River and crossings
+**Buildings:** 4,455, of which 4,186 have their height from the surface model and the rest from their floors (placeholder T1).
 
-- River: Marycha, 1 line parts. River edges (PLACEHOLDER from formula M2): B1-C1, B1-B2, A2-B2, B2-B3, C2-C3, D2-D3, D3-E3, D4-E4, E4-E5, E5-F5, E6-F6, E7-F7, E8-F8.
-- Crossings (PLACEHOLDER from formula M3): D2-D3, D4-E4, E4-E5, E5-F5.
-  - D2-D3: bridge on Łąkowa (tertiary, way 195180279)
-  - D4-E4: bridge on Wileńska (tertiary, way 260514517)
-  - D4-E4: bridge on an unnamed way (footway, way 1295811986)
-  - D4-E4: bridge on an unnamed way (footway, way 911333808)
-  - E4-E5: bridge on an unnamed way (footway, way 260758245)
-  - E5-F5: bridge on Powstańców Sejneńskich (secondary, way 260603924)
-  - E5-F5: bridge on an unnamed way (footway, way 1295811991)
-  - E5-F5: bridge on an unnamed way (footway, way 1295811995)
+| Use | Buildings |
+|---|---:|
+| commercial | 75 |
+| education | 28 |
+| farm | 2,246 |
+| health | 11 |
+| industrial | 34 |
+| office | 29 |
+| other | 26 |
+| residential | 1,705 |
+| storage | 29 |
+| transport | 272 |
 
-## Approaches
+The tallest buildings:
 
-- Tertiary road (N) (PLACEHOLDER from formula M5): north edge, entry sectors C1, F1.
-- Road 653 (E) (PLACEHOLDER from formula M5): east edge, entry sectors H5.
-- Road 663 (S) (PLACEHOLDER from formula M5): south edge, entry sectors D8.
-- Road 651 (W) (PLACEHOLDER from formula M5): west edge, entry sectors A1, A4, A8.
+- 32.9 m, other at 34U FE 5333 9817, Sanktuarium Matki Bożej Sejeńskiej
+- 24.5 m, farm at 34U FE 4897 9889
+- 22.7 m, farm at 34U FF 5345 0273
+- 22.5 m, farm at 34U FF 5054 0100
+- 21.5 m, farm at 34U FE 5405 9863
 
-## Control pairs and objectives
+| Lines | Kind | Pieces | Km |
+|---|---|---:|---:|
+| Barriers | cutting | 105 | 5.3 |
+| Barriers | embankment | 191 | 12.1 |
+| Barriers | escarpment | 421 | 16.9 |
+| Barriers | hedge | 93 | 9.8 |
+| Barriers | levee | 20 | 2.5 |
+| Barriers | tree row | 544 | 52.0 |
+| Barriers | wall | 62 | 1.8 |
+| Power lines | high voltage | 1 | 5.0 |
+| Power lines | medium voltage | 216 | 103.4 |
+| Rivers, streams and ditches | ditch | 1,639 | 246.4 |
+| Rivers, streams and ditches | ditch (underground) | 2 | 0.2 |
+| Rivers, streams and ditches | river | 6 | 16.7 |
+| Rivers, streams and ditches | stream | 17 | 41.6 |
+| Roads and paths | access | 10 | 2.2 |
+| Roads and paths | alley | 98 | 6.5 |
+| Roads and paths | collector | 244 | 36.9 |
+| Roads and paths | cycleway | 39 | 8.1 |
+| Roads and paths | internal | 901 | 167.6 |
+| Roads and paths | local | 515 | 107.3 |
+| Roads and paths | main | 100 | 10.3 |
+| Roads and paths | path | 38 | 4.4 |
+| Roads and paths | ride | 77 | 17.8 |
+| Roads and paths | trunk | 37 | 6.8 |
 
-- Town centre (PLACEHOLDER from formula M6): D5 and E5.
-- Town hall (PLACEHOLDER from formula M6): C4 and D4.
-- Objective Town centre: central control, D5 and E5.
-- Objective Town hall: civic control, C4 and D4.
+9 pieces of road and path run on bridges.
 
-## For the rule owner to check
+| Crossings | From | Count |
+|---|---|---:|
+| bridge | BDOT10k | 8 |
+| footbridge | BDOT10k | 1 |
+| footbridge | OpenStreetMap | 1 |
+| ford | OpenStreetMap | 2 |
 
-- B1 is 56% water. The rules have no water terrain, so it is broken from its land; units can walk into it.
-- C1 is 56% water. The rules have no water terrain, so it is open from its land; units can walk into it.
-- B2 is 59% water. The rules have no water terrain, so it is broken from its land; units can walk into it.
+| Landmarks | Count |
+|---|---:|
+| chimney | 9 |
+| fountain | 2 |
+| mast | 6 |
+| monument | 4 |
+| pylon | 19 |
+| shrine | 85 |
+| tower | 1 |
+| well | 13 |
+
+**Places:** 54.
+
+- colony: Kolonia, Marynowo-Kolonia
+- settlement: Klejwy
+- town: Sejny
+- town part: Cyganowo, Gorzelnia
+- village: Babańce, Bosse, Daniłowce, Degucie, Gawiniańce, Grudziewszczyzna, Gryszkańce, Iwanówka, Kolonia Sejny, Konstantynówka, Lasanka, Marynowo, Michnowce, Olszanka, Pomorze, Posejanka, Posejny, Poćkuny, Radziuszki, Skustele, Stabieńszczyzna, Sumowo, Sztabinki, Zaleskie, Zaruby, Łopuchowo, Łumbie, Świackie, Żegary
+- village part: Bierżynie, Budziewizna (2), Cyganowo, Lasanka-Morgi, Lasanka-Orzechowo, Maciejowizna, Marcinkańce, Nikolsk, Olszanka, Orzechowo, Osada-Łumbie, Podgawiniańce, Pomorzanka, Wakanty, Zagówiec, Zielonka, Złota Wieś, Łejmelowizna
+
+**Named water:**
+
+- Gaładuś, lake, 60 ha on the map, labelled at 34U FF 5772 0240
+- Dmitrowo, lake, 59 ha on the map, labelled at 34U FE 4899 9584
+- Sejny, lake, 33 ha on the map, labelled at 34U FE 5241 9986
+- Jezioro Płaskie, lake, 29 ha on the map, labelled at 34U FF 4874 0203
+- Sztabinki, lake, 24 ha on the map, labelled at 34U FF 5786 0002
+- Jezioro Białe Sejneńskie, lake, 21 ha on the map, labelled at 34U FE 4926 9993
+- Jezioro Pyre, lake, 16 ha on the map, labelled at 34U FE 5781 9883
+- Sumowo, lake, 13 ha on the map, labelled at 34U FE 4951 9561
+- Marycha, river, 10 ha on the map, labelled at 34U FE 5373 9617
+- Iłgiel, lake, 8.1 ha on the map, labelled at 34U FE 4944 9752
+- Białowierśnie, lake, 7.5 ha on the map, labelled at 34U FE 5061 9313
+- Rajście, lake, 6.5 ha on the map, labelled at 34U FF 5666 0093
+- Druć, lake, 4.5 ha on the map, labelled at 34U FF 5596 0268
+- Jezioro Gawiniańskie, lake, 4.2 ha on the map, labelled at 34U FF 5453 0068
+- Budziewizna, lake, 3.1 ha on the map, labelled at 34U FE 5525 9406
+- Samanis, lake, 0.6 ha on the map, labelled at 34U FE 5798 9816
+- Klejwy, lake, 0.1 ha on the map, labelled at 34U FF 4873 0299
+
+## Objectives and protected sites
+
+These are the sites in `sites.toml`, which the builder left as it was. The numbers match the preview. How the builder's own list differs is at the end of this section.
+
+### Primary objectives (11)
+
+| # | Site | Kind | Grid reference | From |
+|---:|---|---|---|---|
+| 1 | Starostwo Powiatowe w Sejnach | county office | 34U FE 5374 9773 | OpenStreetMap way 260509800 |
+| 2 | Komenda Powiatowa Policji w Sejnach | county police headquarters | 34U FE 5371 9758 | OpenStreetMap way 500657653 |
+| 3 | Jednostka Ratowniczo-Gaśnicza Państwowej Straży Pożarnej w Sejnach and Komenda Powiatowa Państwowej Straży Pożarnej | fire service headquarters | 34U FE 5373 9800 | OpenStreetMap node 1870563327; OpenStreetMap node 1870563355 |
+| 4 | Bridge on DK16 | main road bridge over the Marycha | 34U FE 5460 9367 | OpenStreetMap way 195183887 |
+| 5 | Bridge on Powstańców Sejneńskich (road 653) | road bridge over the Marycha | 34U FE 5384 9767 | OpenStreetMap way 260603924 |
+| 6 | Bridge on Wileńska | road bridge over the Marycha | 34U FE 5350 9818 | OpenStreetMap way 260514517 |
+| 7 | Bridge on road 651 | road bridge over the Marycha | 34U FF 4987 0107 | OpenStreetMap way 195201868 |
+| 8 | Bridge on Łąkowa | road bridge over the Marycha | 34U FE 5301 9884 | OpenStreetMap way 195180279 |
+| 9 | Urząd Gminy Sejny | rural commune office | 34U FE 5363 9754 | OpenStreetMap way 261144180 |
+| 10 | Stacja elektroenergetyczna "Sejny" 110/20kV | substation | 34U FE 5261 9812 | OpenStreetMap way 309784413 |
+| 11 | Urząd Miasta Sejny | town hall | 34U FE 5359 9834 | OpenStreetMap node 14377759243 |
+
+### Secondary objectives (16)
+
+| # | Site | Kind | Grid reference | From |
+|---:|---|---|---|---|
+| 12 | Fuel station | fuel station | 34U FE 4888 9797 | OpenStreetMap node 4854208341 |
+| 13 | Fuel station | fuel station | 34U FE 5284 9857 | OpenStreetMap node 2671866821 |
+| 14 | Full Tank | fuel station | 34U FE 5446 9779 | OpenStreetMap node 2958986786 |
+| 15 | MOL | fuel station | 34U FE 5437 9781 | OpenStreetMap node 2958986787 |
+| 16 | Orlen | fuel station | 34U FE 5277 9820 | OpenStreetMap node 2671385941 |
+| 17 | Mobile phone mast | mobile phone mast | 34U FE 5132 9855 | OpenStreetMap node 4828511433 |
+| 18 | Poczta | post office | 34U FE 5358 9788 | OpenStreetMap way 260509319 |
+| 19 | Bridge on a farm track | road bridge over the Marycha | 34U FF 4875 0104 | OpenStreetMap way 490656482 |
+| 20 | Bridge on a minor road | road bridge over the Marycha | 34U FE 5378 9528 | OpenStreetMap way 1447097204 |
+| 21 | Bridge on a residential street | road bridge over the Marycha | 34U FF 5053 0081 | OpenStreetMap way 316174593 |
+| 22 | Junction of DK16 and road 663 | road junction | 34U FE 5437 9326 | BDOT10k roads |
+| 23 | Junction of DK16, road 653 and road 1176B | road junction | 34U FE 5757 9805 | BDOT10k roads |
+| 24 | Junction of road 651 and road 653 | road junction | 34U FE 5266 9820 | BDOT10k roads |
+| 25 | Junction of road 653, road 663 and 4 county roads | road junction | 34U FE 5372 9769 | BDOT10k roads |
+| 26 | Powiatowy Zarząd Dróg w Sejnach | roads authority | 34U FE 5416 9779 | OpenStreetMap node 12007480191 |
+| 27 | Telecom mast | telecom mast | 34U FE 5022 9471 | OpenStreetMap node 4950715062 |
+
+### Tertiary objectives (18)
+
+| # | Site | Kind | Grid reference | From |
+|---:|---|---|---|---|
+| 28 | Footbridge | footbridge over the Marycha | 34U FE 5359 9808 | OpenStreetMap way 260758245 |
+| 29 | Ford | ford | 34U FE 5172 9378 | OpenStreetMap way 178771957 |
+| 30 | Ford | ford | 34U FE 5503 9442 | OpenStreetMap way 1559304442 |
+| 31 | Hill 150 | high ground | 34U FE 5281 9574 | GUGiK NMT: 149.7 m above sea level, 16 m above the saddle to higher ground |
+| 32 | Hill 155 | high ground | 34U FF 5722 0291 | GUGiK NMT: 154.5 m above sea level, 15 m above the saddle to higher ground |
+| 33 | Hill 156 | high ground | 34U FF 4887 0290 | GUGiK NMT: 155.6 m above sea level, 21 m above the saddle to higher ground |
+| 34 | Hill 157 | high ground | 34U FF 5511 0263 | GUGiK NMT: 157.3 m above sea level, 18 m above the saddle to higher ground |
+| 35 | Hill 159 | high ground | 34U FE 5001 9560 | GUGiK NMT: 159.4 m above sea level, 26 m above the saddle to higher ground |
+| 36 | Hill 159 | high ground | 34U FF 5774 0036 | GUGiK NMT: 159.2 m above sea level, 18 m above the saddle to higher ground |
+| 37 | Hill 160 | high ground | 34U FE 5653 9394 | GUGiK NMT: 160.5 m above sea level, 25 m above the saddle to higher ground |
+| 38 | Hill 166 | high ground | 34U FE 5771 9728 | GUGiK NMT: 166.3 m above sea level, 43 m above the saddle to higher ground |
+| 39 | Junction of DK16 and road 1175B | road junction | 34U FE 5592 9582 | BDOT10k roads |
+| 40 | Junction of road 653 and road 2580B | road junction | 34U FE 5404 9774 | BDOT10k roads |
+| 41 | Junction of road 653 and road 2584B | road junction | 34U FE 5302 9808 | BDOT10k roads |
+| 42 | Junction of road 653 and road 2587B | road junction | 34U FE 5352 9798 | BDOT10k roads |
+| 43 | Junction of road 653 and road 2589B | road junction | 34U FE 5338 9812 | BDOT10k roads |
+| 44 | Ochotnicza Straż Pożarna w Sejnach | volunteer fire station | 34U FE 5371 9800 | OpenStreetMap node 7663354668 |
+| 45 | Ochotnicza Straż Pożarna w Żegarach | volunteer fire station | 34U FF 5758 0126 | OpenStreetMap way 820864452 |
+
+### Protected sites (19)
+
+| # | Site | Kind | Grid reference | From |
+|---:|---|---|---|---|
+| 46 | Cemetery | cemetery | 34U FE 5414 9834 | OpenStreetMap way 260785925 |
+| 47 | Cmentarz staroobrzdowy w Olszance gm. Sejny | cemetery | 34U FE 5727 9756 | OpenStreetMap way 309899198 |
+| 48 | Cmentarz staroobrzedowy w Iwanówce gm. Giby | cemetery | 34U FE 5251 9380 | OpenStreetMap way 309917518 |
+| 49 | Cmentarz staroobrzędowy w Posejance gm. Sejny | cemetery | 34U FE 5367 9521 | OpenStreetMap way 309905511 |
+| 50 | Dawny cmentarz żydowski | cemetery | 34U FE 5338 9673 | OpenStreetMap way 1454560329 |
+| 51 | Cemetery and Kaplica cmentarna | cemetery and chapel | 34U FE 5401 9843 | OpenStreetMap way 260785921; OpenStreetMap way 493885005 |
+| 52 | Church | church | 34U FF 5759 0137 | OpenStreetMap way 452150000 |
+| 53 | Kościół pw. Matki Boskiej Częstochowskiej | church | 34U FE 5329 9799 | OpenStreetMap way 260845722 |
+| 54 | Szpital Powiatowy im. Doktora Edwarda Rittlera w Sejnach | hospital | 34U FE 5369 9883 | OpenStreetMap way 1199998347 |
+| 55 | Żłobek Miejski w Sejnach | kindergarten | 34U FE 5335 9794 | OpenStreetMap node 10852898728 |
+| 56 | Memorial, Bazylika Kolegiacka Nawiedzenia Najświętszej Maryi Panny and Klasztor podominikański | memorial, church and monastery | 34U FE 5331 9819 | OpenStreetMap node 9001720543; OpenStreetMap way 177368638; OpenStreetMap relation 11043762 |
+| 57 | Pomnik Powstania Sejneńskiego | monument | 34U FE 5372 9776 | OpenStreetMap node 2660084687 |
+| 58 | Antoni Baranowski, Bóg Honor Ojczyzna and Pamięci Ofiar Katastrofy Lotniczej Pod Smoleńskiem | monument and memorial | 34U FE 5340 9815 | OpenStreetMap node 7775375886; OpenStreetMap node 14377845932; OpenStreetMap node 14377846888 |
+| 59 | Muzeum Ziemi Sejneńskiej im. Romualda Jałbrzykowskiego, Biała Synagoga w Sejnach, Dom Talmudyczny and Dawna szkoła hebrajska | museum, synagogue and historic building | 34U FE 5365 9785 | OpenStreetMap node 8010920099; OpenStreetMap way 260509303; OpenStreetMap way 260509312; OpenStreetMap way 260509316 |
+| 60 | School | school | 34U FE 5757 9792 | OpenStreetMap way 452091246 |
+| 61 | Szkoła Podstawowa im. Majora Henryka Dobrzańskiego "Hubala" w Sejnach | school | 34U FE 5356 9877 | OpenStreetMap way 452095769 |
+| 62 | Zespół Szkół Centrum Kształcenia Rolniczego im. Stanisława Staszica w Sejnach | school | 34U FE 5291 9804 | OpenStreetMap way 261430435 |
+| 63 | Zespół Szkół Ogólnokształcących | school | 34U FE 5290 9826 | OpenStreetMap way 261588333 |
+| 64 | Szkoła Podstawowa im. Majora Henryka Dobrzańskiego "Hubala" w Sejnach, Przedszkole Miejskie im. Marszałka Józefa Piłsudskiego w Sejnach and School | school and kindergarten | 34U FE 5309 9795 | OpenStreetMap node 9295745065; OpenStreetMap node 9295745066; OpenStreetMap way 261447219 |
+
+The builder's own list is the same as `sites.toml`.
+
+## Placeholders
+
+- **T1, buildings' heights.** Where the middle of at least one 5 m cell lies inside a building and the surface model rises at least 2.5 m there, the highest such cell gives the height. Otherwise each floor counts 3 m and the roof 1.5 m.
+- **T2, tiers by kind of site.** County, town and commune offices, the county police and fire service headquarters, the 110 kV substation, bridges on main roads and road bridges over a river on secondary and tertiary roads are primary. Road bridges over a river on lesser roads, masts, fuel stations, the post office and the roads authority are secondary. Volunteer fire stations, footbridges over a river and fords are tertiary. Hospitals, places of worship, schools, kindergartens, museums, cemeteries, memorials, monuments, monasteries and historic buildings are protected. Sites of one tier within 60 m of each other are one site.
+- **T3, high ground.** The 8 hills that rise most above the lowest ground joining them to higher ground, if they rise at least 15 m, are tertiary objectives.
+- **T4, road junctions.** Where a national or voivodeship road meets another national, voivodeship or county road is an objective: secondary when both are national or voivodeship roads, else tertiary. Meeting points within 150 m are one junction.

@@ -1,14 +1,16 @@
 # The game code
 
 This folder holds the Olive Drab game code, written in Rust. Right now it
-is two pieces:
+is three pieces:
 
 - The **rules engine** plays today's prototype rules the way a game master
   would. It keeps the true state of the world, runs every timer, opens and
   resolves contacts, and tells each side only what that side could know.
-- The **map builder** makes a sector map for the engine from
-  OpenStreetMap data. It is how the Sejny map will be made. See
-  [Build a map from OpenStreetMap](#build-a-map-from-openstreetmap).
+- The **terrain format** stores a real place's map: the height of the
+  ground and of whatever stands on it, the land cover every 5 m, and every
+  building, road, river and bridge. The engine will move units over it.
+- The **map builder** makes a terrain map of a real place from open data.
+  It made the Sejny map. See [Build a terrain map](#build-a-terrain-map).
 
 All game logic lives here. The plan is for the future Godot client to
 show what the engine says and send orders back, and nothing more, so the
@@ -25,7 +27,7 @@ in one list under [Open questions](#open-questions).
 ## What's in here
 
 A Rust project is split into **crates**, which are packages of code. This
-workspace has three:
+workspace has four:
 
 ```text
 Cargo.toml                 the workspace: lists the crates and shared settings
@@ -48,20 +50,31 @@ crates/
       scenario.rs          reading a scenario file
     tests/day1.rs          runs the whole Day 1 script
   cli/                     olive-drab: a command-line runner (a program)
+  terrain/                 olive-drab-terrain: the terrain format (a library)
+    src/
+      lib.rs               the package's files, and loading and checking them
+      raster.rs            the height and cover grids, stored as PNG images
+      cover.rs             the land cover classes
+      features.rs          buildings, roads, water, bridges and the rest
+      sites.rs             objectives and protected sites
+      geo.rs               latitude and longitude, the UTM grid and MGRS
+    tests/sejny.rs         loads the committed Sejny map
   mapgen/                  olive-drab-mapgen: the map builder (a program)
     src/
-      lib.rs               overview and the formula-to-module table
+      lib.rs               overview, the build, and buildings' heights (T1)
       settings.rs          reading a settings file
-      geo.rs               latitude and longitude to the UTM grid and MGRS
+      topo.rs              the topographic database: cover, buildings, roads, water
+      shp.rs               reading its shapefiles
+      elevation.rs         the terrain and surface models
+      asc.rs               reading their tiles
       osm.rs               reading OpenStreetMap data from an Overpass answer
-      cover.rs             ground cover per sector, and terrain (M1)
-      river.rs             river edges and crossings (M2, M3)
-      design.rs            names, approaches, control pairs (M4 to M6)
-      write.rs             writing the map, the report and the preview
-    tests/toy_town.rs      builds a made-up town from start to finish
+      sites.rs             objectives and protected sites (T2 to T4)
+      geom.rs              points, lines and areas
+      report.rs            the report
+      preview.rs           the preview picture
 data/
   map/base.toml            the Brackenford test map
-  map/sejny/settings.toml  settings for building the Sejny map
+  map/sejny/               the Sejny terrain map, its settings, report and preview
   rules/timing.toml        numbers taken from the rules, such as move times
   rules/judgment.toml      numbers for the placeholder formulas
   scenarios/brackenford-day1.toml   the Day 1 engine test script
@@ -167,67 +180,84 @@ example. Paths in it are relative to the file. It has:
 | `purpose` | The commander's intent, in words. |
 | `id` | Optional. Without it, orders are numbered per unit: `N1-1`, `N1-2`. |
 
-## Build a map from OpenStreetMap
+## Build a terrain map
 
-The map builder turns [OpenStreetMap](https://www.openstreetmap.org) data
-into a map in the same format as [data/map/base.toml](../data/map/base.toml).
-It reads a **settings file**: where the grid lies, which date's data to
-use, the numbers of the [map formulas](#map-formulas), and the rule
-owner's own choices. [data/map/sejny/settings.toml](../data/map/sejny/settings.toml)
-is the commented example, for Sejny.
+The map builder makes a **terrain package**: one folder that holds a real
+place's map for the engine, in six files.
+
+| File | What it holds |
+|---|---|
+| `terrain.toml` | Where the map lies on the UTM grid, how it was built, and its sources. |
+| `ground.png` | The height of the ground above sea level, every 5 m. |
+| `surface.png` | The height of whatever stands on the ground, such as trees and roofs, every 5 m. |
+| `cover.png` | The land cover every 5 m, such as open, woods, built-up or lake, and where the ground is wet. |
+| `features.json` | Every building, road, path, watercourse, bridge, ford, hedge, wall, power line, landmark and place name, to the decimetre. |
+| `sites.toml` | The objectives and protected sites, each with its tier and MGRS grid reference. |
+
+The engine and the builder share one definition of these files, in
+[crates/terrain](terrain/src/lib.rs), and a test loads the committed
+Sejny map on every change, so neither can drift from the other.
+
+`sites.toml` is the rule owner's to edit: change a tier, remove a site, or
+add one with a grid reference read off the preview. The builder writes it
+only when the folder has none, so a rebuild keeps those edits.
+
+The builder reads a **settings file**.
+[data/map/sejny/settings.toml](../data/map/sejny/settings.toml) is the
+commented example. It gives the map's square on the UTM grid, and where to
+download each source:
+
+- **BDOT10k**, Poland's 1:10,000 topographic database, for the land cover,
+  buildings, roads, water, bridges and the rest;
+- **NMT and NMPT**, Poland's terrain and surface models from airborne laser
+  scanning, for the heights;
+- **OpenStreetMap**, for the objectives and protected sites, and the
+  footbridges and fords the topographic database leaves out.
 
 It works in two steps, so the download happens only once.
 
-1. Fetch the data. This needs internet access to the Overpass API
-   (overpass-api.de), a free service for OpenStreetMap data, and curl,
+1. Fetch the data into a folder. This needs internet access and curl,
    which comes with Windows 10 and later, macOS and most Linux systems.
 
    ```sh
-   cargo run -p olive-drab-mapgen -- fetch data/map/sejny/settings.toml target/sejny/osm.json
+   cargo run -p olive-drab-mapgen -- fetch data/map/sejny/settings.toml target/sejny
    ```
 
-   The settings name a moment in time, so every fetch gets the data as it
-   stood then, even after people edit OpenStreetMap.
+   It downloads about 250 MB, which unpacks to about 900 MB, and takes
+   up to an hour, mostly for the height models, which Poland's geoportal
+   sends in 128 tiles. Files already there are kept, so if a download
+   fails, run the same command again later. As the servers' rules ask, the
+   fetch names itself, `olive-drab-mapgen`.
 
-   The Overpass API is free and often busy. As its rules ask, the fetch
-   sends the program's own name, `olive-drab-mapgen`, and when the server
-   is busy it waits and tries again, longer each time, for about 4
-   minutes. If it still fails, try again later.
+   The OpenStreetMap data is taken as it stood on the date in the
+   settings, so every fetch gets the same. The topographic database is
+   updated a few times a year, so a later fetch can differ a little.
 
-2. Build the map from the saved data:
+2. Build the map:
 
    ```sh
-   cargo run -p olive-drab-mapgen -- build data/map/sejny/settings.toml target/sejny/osm.json
+   cargo run --release -p olive-drab-mapgen -- build data/map/sejny/settings.toml target/sejny
    ```
 
-   This writes three files next to the settings file, in
-   `data/map/sejny/`:
+   It takes about 15 seconds and writes, next to the settings file:
 
-   - `map.toml`, the map, for a scenario's `map` line;
-   - `report.md`, how each result was reached, sector by sector, and
-     anything worth checking;
-   - `preview.svg`, a picture of the map that opens in a web browser.
+   - the package, and `sites.toml` if there is none yet;
+   - `report.md`: the sources, the ground, the land cover, every kind of
+     feature, and the sites with their grid references;
+   - `preview.svg`: a picture of the map that opens in a web browser, with
+     the 1 km grid, the sites numbered as in the report, and an inset of
+     the town at twice the scale.
 
-   To write them somewhere else, add `--out` and a folder.
+   To write them somewhere else, add `--out` and a folder. To see the
+   OpenStreetMap query without sending it, run `query` with the settings
+   file.
 
-To set a result yourself, such as a sector's name or where the river can
-be crossed, add it under `[choices]` in the settings file and build again.
-A choice replaces that formula's result, and the report marks it as
-chosen. To see the Overpass query without sending it, run `query` with the
-settings file.
-
-A built map lists its river as `river_edges`: every pair of neighboring
-sectors the river runs between, such as `"C3-D3"`. A real river winds, so
-it rarely follows one line between two rows, as `river_boundary` does in
-the Brackenford map. The engine reads either.
-
-The built `map.toml` and `report.md` are OpenStreetMap data, so they are
-under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
-(ODbL), not CC BY-SA, and each one says so at its top. The preview is a
-picture, under CC BY-SA 4.0 with the OpenStreetMap credit.
-[LICENSING.md](../LICENSING.md) explains. Commit all three with the
-settings file. Leave the fetched answer in `target/`, which git ignores:
-it is large, and the same snapshot can be fetched again.
+The package and the report hold OpenStreetMap data, so they are under the
+[Open Database License](https://opendatacommons.org/licenses/odbl/1-0/)
+(ODbL), not CC BY-SA. The preview is a picture, under CC BY-SA 4.0 with
+the OpenStreetMap credit. [LICENSING.md](../LICENSING.md) explains.
+Commit them all with the settings file. Leave the downloads in `target/`,
+which git ignores: they are large, and can be fetched again.
 
 ## Where each rule lives
 
@@ -259,24 +289,22 @@ The numbers are in [data/rules/judgment.toml](../data/rules/judgment.toml)
 and the logic is in [judgment.rs](sim/src/judgment.rs) (J1 is in
 [contact.rs](sim/src/contact.rs)).
 
-### Map formulas
+### Map placeholders
 
-Building a map from real data takes calls of the same kind: what counts
-as woods, where a winding river meets the grid, what to call a sector.
-None of these has been decided either. The numbers are in the settings
-file, and the rule owner can replace any result under `[choices]`.
+Building a map from real data takes calls of the same kind: how tall a
+building is when the height model misses it, and which places matter
+most. None of these has been decided either. The rule owner can change any
+site's tier in `sites.toml`, which the builder then keeps.
 
-| | The call | Placeholder formula |
+| | The call | Placeholder |
 |---|---|---|
-| M1 | Each sector's terrain | Ground cover is measured every 5 m. A sector gets every label whose threshold it passes, then takes the most restrictive one, as the map rules say for a sector with more than one: built (built-up land on 40% of its land, or buildings on 10%), then woods (trees on 50%), then broken (trees and rough ground such as scrub, orchards or wetland on 40% together), then road (400 m of main road), then open. |
-| M2 | Where the river runs between sectors | Two neighboring sectors are on opposite banks when the straight line between their centres crosses the river an odd number of times. The edge between them is then a river edge. |
-| M3 | Where the river can be crossed | Every road or path that crosses the river, bridge or ford, makes the river edge it falls on a crossing. |
-| M4 | Sector names | The first kind of named feature in the sector: a square; a neighbourhood, village or other named place; a lake, hill, wood or park; or else the street that runs longest through it. A sector with none is named by its terrain, such as "Fields H8". Names are OpenStreetMap's, in the local language. Places of worship, memorials, cemeteries, schools and hospitals are never used. |
-| M5 | Approaches | One per map edge. It enters through the edge sectors that main roads leave by, and is named after the most important of those roads. An edge with no main road is entered anywhere along it. |
-| M6 | Control pairs and objectives | The town centre pair is the sector with the town's point on the map and its most built-up neighbor on the same bank. The town hall pair is the sector with the town hall and its most built-up neighbor on the same bank, outside the first pair. Both are objectives. |
+| T1 | A building's height | The highest reading of the surface model inside the building, if it stands at least 2.5 m above the ground. Otherwise 3 m for each floor the topographic database gives, plus 1.5 m for the roof. |
+| T2 | The tier of each kind of site | Primary: county, town and commune offices, the county police and fire service headquarters, the 110 kV substation, bridges on main roads, and road bridges over a river on secondary and tertiary roads. Secondary: road bridges over a river on lesser roads, masts, fuel stations, the post office and the roads authority. Tertiary: volunteer fire stations, footbridges over a river, and fords. Protected, marked but never objectives: hospitals, places of worship, schools, kindergartens, museums, cemeteries, memorials, monuments, monasteries and historic buildings. Sites of one tier within 60 m of each other are one site. |
+| T3 | High ground | The 8 hills that rise most above the lowest ground joining them to higher ground, if they rise at least 15 m, are tertiary objectives. |
+| T4 | Road junctions | Where a national or voivodeship road meets another national, voivodeship or county road: secondary when two national or voivodeship roads meet, otherwise tertiary. Meeting points within 150 m are one junction. |
 
-The logic is in [crates/mapgen](mapgen/src/lib.rs), one module per
-formula.
+The logic is in [crates/mapgen](mapgen/src/lib.rs): T1 in
+[lib.rs](mapgen/src/lib.rs), T2 to T4 in [sites.rs](mapgen/src/sites.rs).
 
 ## Open questions
 
@@ -340,34 +368,33 @@ owner to decide.
 
 **The Sejny map**
 
-19. The grid is 8 by 8 sectors of 500 m, so 4 by 4 km around the town.
-    With the timing aid's 30 minutes to enter an open sector, that is
-    about 1 km an hour on open ground. Is that the right size and scale?
-20. Are the M1 thresholds right? For example, a sector counts as built
-    when buildings cover a tenth of its land.
-21. The engine lets units cross a river only at its crossings. Should
-    every other stretch of the Marycha be impassable, or only slow? And
-    should footbridges and paths count as crossings, or only roads?
-22. The rules have no water terrain. A sector that is mostly lake takes
-    the terrain of its land, and units can walk into it. Should water be
-    impassable? That needs an engine change.
-23. Names come from OpenStreetMap, in Polish. Keep them, or use English?
-24. M4 and M6 never use places of worship, memorials, cemeteries, schools
-    or hospitals, so Sejny's basilica and the White Synagogue can be
-    neither a sector's name nor an objective. Is that the right line?
-25. M6 makes two control pairs, the town centre and the town hall, which
-    are also the only objectives. Brackenford also has two approach
-    objectives. Should Sejny have some, and where?
-26. Where does each side start? Starting zones belong to the scenario,
-    not the map. Lithuania lies east of Sejny and Belarus to the
-    south-east.
-27. The data is taken as it stood on 1 December 2026. Is that date right?
+The rule owner answered the first questions about the Sejny map on
+4 December 2026, and the map follows those answers: a 10 by 10 km square,
+Polish names, the data as it stood on 1 December 2026, protected sites
+marked, and objectives in tiers that NATO holds at the start. Units will
+move freely, located by real MGRS grid references, at speeds set by their
+own stats, the ground and what stands on it. The next step teaches the
+engine that, together with these crossing rules: footbridges and paths
+carry infantry but not vehicles, the river can be crossed away from a
+crossing with a boat or a river-crossing vehicle, and lakes only by
+amphibious and naval units. Russia attacks from the south-east; NATO's
+reinforcements and its way out run east into Lithuania or west, deeper
+into Poland.
+
+19. Are T1 to T4 a good starting point? Any tier can be changed in
+    `sites.toml`.
+20. T2 makes every road bridge over the Marycha on a secondary or
+    tertiary road primary, so the bridge on road 651 north-west of the
+    town is primary, like the three in the town and the one on DK16 south
+    of it.
+21. The map holds 8 hills (T3) and 9 road junctions (T4) as tertiary and
+    secondary objectives. Are those worth holding, or should some go?
 
 ## Not built yet
 
-- **The Sejny map itself.** The [map builder](#build-a-map-from-openstreetmap)
-  is ready, but the cloud environment it was written in cannot reach the
-  Overpass API.
+- **Moving on the Sejny map.** The engine still plays on the Brackenford
+  sector map. Exact positions, MGRS grid references in orders and reports,
+  time in seconds, and movement over the terrain are the next step.
 - Leaving the map by a formal withdrawal, secondary conditions,
   reorganizing, holding to win, night as a condition, and standing orders
   richer than one response.
