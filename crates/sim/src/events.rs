@@ -17,7 +17,7 @@
 
 use serde::{Serialize, Serializer};
 
-use crate::clock::Minute;
+use crate::clock::Time;
 use crate::contact::ContactId;
 use crate::control::ControlState;
 use crate::dice::{Category, Relationship};
@@ -66,8 +66,8 @@ impl Serialize for Visibility {
 pub struct Logged {
     /// Position in the log, from 1.
     pub seq: u64,
-    /// Scenario minute.
-    pub at: Minute,
+    /// The moment, in seconds since 00:00 on Day 1.
+    pub at: Time,
     /// The same moment as text, such as `D1 08:30`.
     pub time: String,
     pub to: Visibility,
@@ -168,7 +168,7 @@ pub enum Event {
         observed: Vec<String>,
         /// When the next exchange resolves: the response deadline.
         next_exchange: String,
-        /// The next exchange resolves this minute.
+        /// The next exchange resolves at once.
         immediate: bool,
         /// Own units with no standing instruction yet. Each needs one by
         /// the deadline, or it gets the default response (J5).

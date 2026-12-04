@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
-use crate::clock::Minute;
+use crate::clock::{SECONDS_PER_MINUTE, Time};
 use crate::map::SectorId;
 use crate::units::{Strength, UnitId};
 
@@ -162,11 +162,11 @@ pub enum Timer {
     /// No step is running: the order is done and the unit holds.
     Idle,
     Running {
-        ends_at: Minute,
+        ends_at: Time,
     },
-    /// Paused by contact, with the time the step still needs.
+    /// Paused by contact, with the seconds the step still needs.
     Paused {
-        remaining: u32,
+        remaining_s: u32,
     },
 }
 
@@ -192,16 +192,17 @@ impl ActiveOrder {
         }
     }
 
-    /// Minutes left in the whole order, counting the current step's
+    /// Seconds left in the whole order, counting the current step's
     /// remaining time if it is running or paused.
-    pub fn remaining_minutes(&self, now: Minute) -> u32 {
+    pub fn remaining_seconds(&self, now: Time) -> u32 {
         let current = match (self.timer, self.steps.front()) {
-            (Timer::Running { ends_at }, Some(_)) => ends_at.saturating_sub(now),
-            (Timer::Paused { remaining }, Some(_)) => remaining,
-            (Timer::Idle, Some(step)) => step.minutes(),
+            (Timer::Running { ends_at }, Some(_)) => ends_at.seconds_since(now),
+            (Timer::Paused { remaining_s }, Some(_)) => remaining_s,
+            (Timer::Idle, Some(step)) => step.minutes() * SECONDS_PER_MINUTE,
             (_, None) => 0,
         };
-        current + self.steps.iter().skip(1).map(Step::minutes).sum::<u32>()
+        let later: u32 = self.steps.iter().skip(1).map(Step::minutes).sum();
+        current + later * SECONDS_PER_MINUTE
     }
 
     /// The sector the current leg is heading into, if the unit is moving or
@@ -221,8 +222,8 @@ impl ActiveOrder {
     /// Adds minutes to the current step, such as a time consequence.
     pub fn delay(&mut self, minutes: u32) {
         match &mut self.timer {
-            Timer::Paused { remaining } => *remaining += minutes,
-            Timer::Running { ends_at } => *ends_at += minutes,
+            Timer::Paused { remaining_s } => *remaining_s += minutes * SECONDS_PER_MINUTE,
+            Timer::Running { ends_at } => *ends_at = ends_at.plus_minutes(minutes),
             Timer::Idle => {
                 if let Some(step) = self.steps.front_mut() {
                     let m = step.minutes() + minutes;

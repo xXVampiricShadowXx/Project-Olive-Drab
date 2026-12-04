@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use olive_drab_terrain::query::{EYE_M, Obstacle, Thing};
 use olive_drab_terrain::{Cover, CrossingKind, PlaceKind, Terrain, Tier};
 
 fn sejny() -> Terrain {
@@ -66,4 +67,60 @@ fn the_sejny_map_loads_and_reads_true() {
         let p = f.point_of(&s.grid_ref).expect("checked by load");
         assert!(f.contains(p), "{} is off the map", s.name);
     }
+}
+
+#[test]
+fn the_sejny_ground_answers_questions() {
+    let t = sejny();
+    let f = *t.frame();
+    let point = |reference: &str| f.point_of(reference).expect("a reference on the map");
+
+    // A point in Lake Sejny is in the lake of that name.
+    let lake = t
+        .features
+        .waters
+        .iter()
+        .find(|w| w.name == "Sejny")
+        .expect("Lake Sejny is named");
+    let here = t.here(lake.at).expect("on the map");
+    assert_eq!(here.cover, Cover::Lake);
+    assert_eq!(here.water.map(|w| w.name.as_str()), Some("Sejny"));
+
+    // The county office is a building, and a primary objective.
+    let office = t.here(point("FE 5374 9773")).expect("on the map");
+    assert!(office.building.is_some());
+    let site = office.sites.first().expect("a site is near");
+    assert!(site.distance_m < 10.0, "{}", site.distance_m);
+    assert!(
+        matches!(site.thing, Thing::Site(s) if s.tier == Tier::Primary && s.kind == "county office")
+    );
+
+    // From the hill east of town to the hill south-west of it, the line
+    // crosses trunk road 16 and the Marycha, and each hill sees the other
+    // across the valley.
+    let (hill_166, hill_150) = (point("FE 5771 9728"), point("FE 5281 9574"));
+    let line = t.between(hill_166, hill_150).expect("on the map");
+    assert!((line.profile.length_m - 5_136.0).abs() < 1.0);
+    assert!(
+        line.crossed
+            .iter()
+            .any(|c| matches!(c.thing, Thing::Road(r) if r.number.as_deref() == Some("16")))
+    );
+    assert!(
+        line.crossed.iter().any(
+            |c| matches!(c.thing, Thing::Watercourse(w) if w.name.as_deref() == Some("Marycha"))
+        )
+    );
+    assert!(line.profile.sight(EYE_M, EYE_M).is_clear());
+    let back = t
+        .sight(hill_150, hill_166, EYE_M, EYE_M)
+        .expect("on the map");
+    assert!(back.is_clear());
+
+    // From the hill into the middle of town, houses are in the way.
+    let town = t
+        .sight(hill_150, point("FE 5374 9773"), EYE_M, EYE_M)
+        .expect("on the map");
+    assert!(!town.is_clear());
+    assert!(town.blocked.iter().any(|o| o.what == Obstacle::Building));
 }

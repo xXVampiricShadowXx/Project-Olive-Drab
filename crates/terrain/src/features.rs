@@ -74,6 +74,25 @@ pub enum BuildingUse {
     Other,
 }
 
+impl BuildingUse {
+    /// A short name for reports, such as `farm building`.
+    pub fn label(self) -> &'static str {
+        match self {
+            BuildingUse::Residential => "residential building",
+            BuildingUse::Farm => "farm building",
+            BuildingUse::Transport => "transport building",
+            BuildingUse::Commercial => "shop or service building",
+            BuildingUse::Industrial => "industrial building",
+            BuildingUse::Office => "office building",
+            BuildingUse::Storage => "storage building",
+            BuildingUse::Education => "school, culture or sport building",
+            BuildingUse::Health => "health building",
+            BuildingUse::Hotel => "hotel",
+            BuildingUse::Other => "building",
+        }
+    }
+}
+
 /// Where a building's height came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,6 +158,22 @@ impl RoadKind {
     pub fn is_foot_only(self) -> bool {
         matches!(self, RoadKind::Alley | RoadKind::Cycleway | RoadKind::Path)
     }
+
+    /// A short name for reports, such as `local road`.
+    pub fn label(self) -> &'static str {
+        match self {
+            RoadKind::Trunk => "trunk road",
+            RoadKind::Main => "main road",
+            RoadKind::Collector => "collector road",
+            RoadKind::Local => "local road",
+            RoadKind::Access => "access road",
+            RoadKind::Internal => "track",
+            RoadKind::Ride => "forest ride",
+            RoadKind::Alley => "alley",
+            RoadKind::Cycleway => "cycle path",
+            RoadKind::Path => "footpath",
+        }
+    }
 }
 
 /// A road's surface.
@@ -152,6 +187,17 @@ pub enum Surface {
     /// Bare earth.
     Dirt,
     Unknown,
+}
+
+impl Surface {
+    pub fn label(self) -> &'static str {
+        match self {
+            Surface::Paved => "paved",
+            Surface::Gravel => "gravel",
+            Surface::Dirt => "dirt",
+            Surface::Unknown => "unknown surface",
+        }
+    }
 }
 
 /// A river, stream or ditch, as one line along its middle.
@@ -177,6 +223,16 @@ pub enum WatercourseKind {
     Stream,
     /// A drainage ditch.
     Ditch,
+}
+
+impl WatercourseKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            WatercourseKind::River => "river",
+            WatercourseKind::Stream => "stream",
+            WatercourseKind::Ditch => "ditch",
+        }
+    }
 }
 
 /// A place where a way crosses water: a bridge, a footbridge or a ford.
@@ -209,6 +265,16 @@ pub enum CrossingKind {
     Ford,
 }
 
+impl CrossingKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            CrossingKind::Bridge => "bridge",
+            CrossingKind::Footbridge => "footbridge",
+            CrossingKind::Ford => "ford",
+        }
+    }
+}
+
 /// A line on the ground that hinders movement or blocks the view.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -239,6 +305,20 @@ pub enum BarrierKind {
     Levee,
 }
 
+impl BarrierKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            BarrierKind::Hedge => "hedge",
+            BarrierKind::TreeRow => "row of trees",
+            BarrierKind::Wall => "retaining wall",
+            BarrierKind::Escarpment => "escarpment",
+            BarrierKind::Embankment => "embankment",
+            BarrierKind::Cutting => "cutting",
+            BarrierKind::Levee => "levee",
+        }
+    }
+}
+
 /// An overhead power line.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -252,6 +332,16 @@ pub struct PowerLine {
 pub enum Voltage {
     High,
     Medium,
+}
+
+impl Voltage {
+    /// A short name for reports, such as `high-voltage power line`.
+    pub fn label(self) -> &'static str {
+        match self {
+            Voltage::High => "high-voltage power line",
+            Voltage::Medium => "medium-voltage power line",
+        }
+    }
 }
 
 /// A point that stands out: a mast, a chimney, a wayside shrine.
@@ -287,6 +377,22 @@ pub enum LandmarkKind {
     Fountain,
 }
 
+impl LandmarkKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            LandmarkKind::Mast => "mast",
+            LandmarkKind::Chimney => "chimney",
+            LandmarkKind::Pylon => "pylon",
+            LandmarkKind::Tower => "observation tower",
+            LandmarkKind::Shrine => "wayside shrine",
+            LandmarkKind::Monument => "monument",
+            LandmarkKind::Grave => "grave",
+            LandmarkKind::Well => "well",
+            LandmarkKind::Fountain => "fountain",
+        }
+    }
+}
+
 /// A named town, village or part of one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -314,6 +420,19 @@ pub enum PlaceKind {
     Settlement,
 }
 
+impl PlaceKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            PlaceKind::Town => "town",
+            PlaceKind::TownPart => "part of town",
+            PlaceKind::Village => "village",
+            PlaceKind::VillagePart => "part of village",
+            PlaceKind::Colony => "colony",
+            PlaceKind::Settlement => "settlement",
+        }
+    }
+}
+
 /// A named lake or river, with a point to label it at. Its shape is in
 /// the cover raster.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -331,6 +450,15 @@ pub struct Water {
 pub enum WaterKind {
     Lake,
     River,
+}
+
+impl WaterKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            WaterKind::Lake => "lake",
+            WaterKind::River => "river",
+        }
+    }
 }
 
 impl Features {

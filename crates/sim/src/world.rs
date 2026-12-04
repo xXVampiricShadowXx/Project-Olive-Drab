@@ -18,9 +18,9 @@
 //!   position order, so its contact instruction keeps applying.
 //! - A new order for a unit in contact waits until the contact ends, but
 //!   its contact instruction applies at once.
-//! - Everything due at the same minute happens together, before the
+//! - Everything due at the same second happens together, before the
 //!   engine checks for contact.
-//! - The day ends at the end time exactly. Anything due at that minute,
+//! - The day ends at the end time exactly. Anything due at that second,
 //!   such as a move finishing, does not count: "completed before the exact
 //!   deadline".
 
@@ -28,7 +28,7 @@ use std::collections::{BTreeMap, VecDeque};
 
 use serde::Serialize;
 
-use crate::clock::{self, Minute};
+use crate::clock::{self, SECONDS_PER_MINUTE, Time};
 use crate::contact::{Contact, ContactId};
 use crate::control::{self, ControlState, TownControl};
 use crate::dice::Dice;
@@ -80,7 +80,7 @@ pub enum GameResult {
 /// How the scenario ended.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Outcome {
-    pub ended_at: Minute,
+    pub ended_at: Time,
     /// True when an immediate victory ended the scenario early.
     pub early: bool,
     pub town: ControlState,
@@ -99,8 +99,8 @@ pub struct World {
     pub(crate) judgment: Judgment,
     pub(crate) seed: u64,
     pub(crate) dice: Dice,
-    pub(crate) end: Minute,
-    pub(crate) now: Minute,
+    pub(crate) end: Time,
+    pub(crate) now: Time,
     pub(crate) units: BTreeMap<UnitId, Unit>,
     pub(crate) sides: BTreeMap<Side, SideState>,
     pub(crate) contacts: BTreeMap<ContactId, Contact>,
@@ -108,7 +108,7 @@ pub struct World {
     pub(crate) conditions: Vec<ConditionWindow>,
     pub(crate) stats: Stats,
     script: Vec<ScriptedOrder>,
-    queue: BTreeMap<(Minute, u64), Wake>,
+    queue: BTreeMap<(Time, u64), Wake>,
     queue_seq: u64,
     next_token: u64,
     engine_orders: u32,
@@ -164,7 +164,7 @@ impl World {
             outcome: None,
         };
 
-        // The end comes first at its minute, then conditions, then orders.
+        // The end comes first at its moment, then conditions, then orders.
         world.schedule(world.end, Wake::End);
         let start = world.now;
         for c in world.conditions.clone() {
@@ -233,12 +233,12 @@ impl World {
             .expect("the end of the day always ends the scenario")
     }
 
-    /// Processes everything scheduled up to and including minute `t`.
+    /// Processes everything scheduled up to and including the moment `t`.
     ///
-    /// Everything due at one minute happens together: a step that finishes
+    /// Everything due at one second happens together: a step that finishes
     /// at 10:15 is finished before a contact that opens at 10:15 can pause
     /// it. Then the engine checks for contact, sight and control.
-    pub fn advance_to(&mut self, t: Minute) {
+    pub fn advance_to(&mut self, t: Time) {
         while self.outcome.is_none() {
             let Some((&(at, _), _)) = self.queue.first_key_value() else {
                 break;
@@ -277,11 +277,11 @@ impl World {
         self.seed
     }
 
-    pub fn now(&self) -> Minute {
+    pub fn now(&self) -> Time {
         self.now
     }
 
-    pub fn end(&self) -> Minute {
+    pub fn end(&self) -> Time {
         self.end
     }
 
@@ -333,7 +333,7 @@ impl World {
 
     // --- The loop -----------------------------------------------------
 
-    pub(crate) fn schedule(&mut self, at: Minute, wake: Wake) {
+    pub(crate) fn schedule(&mut self, at: Time, wake: Wake) {
         self.queue.insert((at, self.queue_seq), wake);
         self.queue_seq += 1;
     }
@@ -456,7 +456,7 @@ impl World {
             && ends_at > now
         {
             steps.push_front(Step::Busy {
-                minutes: ends_at - now,
+                minutes: ends_at.seconds_since(now).div_ceil(SECONDS_PER_MINUTE),
                 why: why.clone(),
             });
         }
@@ -469,7 +469,7 @@ impl World {
         active.token = token;
         if in_contact && let Some(first) = active.steps.front() {
             active.timer = Timer::Paused {
-                remaining: first.minutes(),
+                remaining_s: first.minutes() * SECONDS_PER_MINUTE,
             };
         }
         let unit = self.units.get_mut(&order.unit).expect("checked above");
@@ -480,7 +480,7 @@ impl World {
                 order: order.id.clone(),
                 unit: order.unit.clone(),
                 task,
-                done_at: (total > 0).then(|| clock::format(now + total)),
+                done_at: (total > 0).then(|| clock::format(now.plus_minutes(total))),
                 timing,
                 replaces,
                 waits_for_contact: in_contact,
@@ -590,7 +590,7 @@ impl World {
                     None
                 }
                 Some(step) => {
-                    let ends_at = now + step.minutes();
+                    let ends_at = now.plus_minutes(step.minutes());
                     unit.posture = step_posture(step, active.order.withdrawal);
                     active.timer = Timer::Running { ends_at };
                     active.token = token;
@@ -688,7 +688,7 @@ impl World {
             && let Timer::Running { ends_at } = active.timer
         {
             active.timer = Timer::Paused {
-                remaining: ends_at.saturating_sub(now),
+                remaining_s: ends_at.seconds_since(now),
             };
             active.token = token;
         }
@@ -706,17 +706,17 @@ impl World {
             let Some(active) = unit.order.as_mut() else {
                 return;
             };
-            let Timer::Paused { remaining } = active.timer else {
+            let Timer::Paused { remaining_s } = active.timer else {
                 return;
             };
-            let ends_at = now + remaining;
+            let ends_at = now.plus_seconds(remaining_s);
             active.timer = Timer::Running { ends_at };
             active.token = token;
             let posture = active
                 .steps
                 .front()
                 .map(|s| step_posture(s, active.order.withdrawal));
-            let done_at = now + active.remaining_minutes(now);
+            let done_at = now.plus_seconds(active.remaining_seconds(now));
             let order = active.order.id.clone();
             unit.posture = posture.unwrap_or(Posture::Holding);
             (side, ends_at, order, done_at)
@@ -832,7 +832,7 @@ impl World {
                 order: order_id,
                 unit: id.to_string(),
                 task,
-                done_at: Some(clock::format(now + total)),
+                done_at: Some(clock::format(now.plus_minutes(total))),
                 timing: Some(format!("{total} min")),
                 replaces,
                 waits_for_contact: false,

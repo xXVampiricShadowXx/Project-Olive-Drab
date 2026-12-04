@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::clock::{self, Minute};
+use crate::clock::{self, Time};
 use crate::error::read_file;
 use crate::judgment::Judgment;
 use crate::map::{Map, SectorId};
@@ -33,8 +33,8 @@ pub struct Scenario {
     pub map: Map,
     pub timing: Timing,
     pub judgment: Judgment,
-    pub start: Minute,
-    pub end: Minute,
+    pub start: Time,
+    pub end: Time,
     pub seed: u64,
     pub sides: BTreeMap<Side, SideSetup>,
     pub units: Vec<Unit>,
@@ -55,12 +55,12 @@ pub struct SideSetup {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConditionWindow {
     pub kind: ConditionKind,
-    pub from: Minute,
-    pub until: Minute,
+    pub from: Time,
+    pub until: Time,
 }
 
 impl ConditionWindow {
-    pub fn active_at(&self, t: Minute) -> bool {
+    pub fn active_at(&self, t: Time) -> bool {
         self.from <= t && t < self.until
     }
 }
@@ -68,7 +68,7 @@ impl ConditionWindow {
 /// An order a commander submits at a set time.
 #[derive(Clone, Debug)]
 pub struct ScriptedOrder {
-    pub at: Minute,
+    pub at: Time,
     pub order: Order,
 }
 
@@ -335,7 +335,7 @@ impl Scenario {
                 },
             });
         }
-        // Earliest first; orders at the same minute keep their file order.
+        // Earliest first; orders at the same moment keep their file order.
         orders.sort_by_key(|o| o.at);
 
         Ok(Scenario {
@@ -408,7 +408,7 @@ on_contact = { response = "hold", withdraw_at = "depleted" }
         .unwrap();
         assert_eq!(s.units.len(), 2);
         assert_eq!(s.orders[0].order.id, "N1-1");
-        assert_eq!(s.orders[0].at, 480);
+        assert_eq!(s.orders[0].at, clock::parse("08:00").unwrap());
     }
 
     #[test]

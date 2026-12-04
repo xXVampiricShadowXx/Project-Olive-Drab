@@ -12,11 +12,10 @@
 //! 1. A [`Scenario`] file names the map, the rule tables, the sides, the
 //!    units and a script of timed orders.
 //! 2. [`World::from_scenario`] places the units and schedules the script.
-//! 3. [`World::run`] jumps from one scheduled moment to the next: an order
-//!    arrives, a unit enters a sector, a response window closes. It never
-//!    ticks through empty minutes, because every duration in the rules is
-//!    a whole number of minutes.
-//! 4. Once everything due at a minute has happened, the engine checks for
+//! 3. [`World::run`] jumps from one scheduled moment to the next, to the
+//!    second: an order arrives, a unit enters a sector, a response window
+//!    closes. It never ticks through the time in between.
+//! 4. Once everything due at a moment has happened, the engine checks for
 //!    contact, updates what each side can see, and recomputes control.
 //! 5. At the scenario's end time it makes the final control check.
 //!
