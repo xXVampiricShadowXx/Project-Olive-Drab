@@ -161,14 +161,20 @@ impl Utm {
     /// Digits are cut, not rounded, as MGRS requires: a reference names
     /// the square the point lies in.
     pub fn mgrs(self, easting: f64, northing: f64, digits: u32) -> String {
-        let (lat, _) = self.inverse(easting, northing);
-        let band = BANDS[(((lat + 80.0) / 8.0).floor() as usize).min(BANDS.len() - 1)] as char;
+        let band = self.band(easting, northing);
         let (column, row) = self.square_letters(easting, northing);
         let scale = 10f64.powi(5 - digits as i32);
         let e = ((easting.rem_euclid(100_000.0)) / scale).floor();
         let n = ((northing.rem_euclid(100_000.0)) / scale).floor();
         let w = digits as usize;
         format!("{}{band} {column}{row} {e:0w$} {n:0w$}", self.zone)
+    }
+
+    /// The letter of the 8-degree latitude band a point lies in, such as
+    /// `U` for 48 to 56 degrees north.
+    pub fn band(self, easting: f64, northing: f64) -> char {
+        let (lat, _) = self.inverse(easting, northing);
+        BANDS[(((lat + 80.0) / 8.0).floor().max(0.0) as usize).min(BANDS.len() - 1)] as char
     }
 
     /// The two letters of the 100 km square a point lies in, such as
@@ -188,12 +194,28 @@ impl Utm {
     /// Reads an MGRS reference in this zone, such as `34U FE 5361 9783`,
     /// with or without spaces, and gives the square it names.
     pub fn parse_mgrs(self, reference: &str) -> Result<GridSquare> {
+        self.read_mgrs(reference, None)
+    }
+
+    /// Reads an MGRS reference as [`Utm::parse_mgrs`] does, but also one
+    /// that leaves out the zone and band, as people do inside one map:
+    /// `FE 5361 9783` is read in this zone and in `band`.
+    pub fn parse_mgrs_in_band(self, reference: &str, band: char) -> Result<GridSquare> {
+        self.read_mgrs(reference, Some(band))
+    }
+
+    fn read_mgrs(self, reference: &str, band: Option<char>) -> Result<GridSquare> {
         let bad = |why: &str| Error::new(format!("\"{reference}\" is not a grid reference: {why}"));
-        let s: String = reference
+        let mut s: String = reference
             .chars()
             .filter(|c| !c.is_whitespace())
             .collect::<String>()
             .to_ascii_uppercase();
+        if let Some(band) = band
+            && s.starts_with(|c: char| c.is_ascii_alphabetic())
+        {
+            s = format!("{}{band}{s}", self.zone);
+        }
         if !s.is_ascii() {
             return Err(bad("it has letters MGRS does not use"));
         }
@@ -273,6 +295,12 @@ pub struct GridSquare {
 }
 
 impl GridSquare {
+    /// How many digits each way the reference had: 5 for a 1 m square,
+    /// 4 for 10 m, 3 for 100 m.
+    pub fn digits(self) -> u32 {
+        5 - self.side.log10().round() as u32
+    }
+
     /// The middle of the square.
     pub fn center(self) -> (f64, f64) {
         (
@@ -354,6 +382,7 @@ mod tests {
             (649_870.0, 6_001_070.0, 10.0)
         );
         assert_eq!(square.center(), (649_875.0, 6_001_075.0));
+        assert_eq!(square.digits(), 4);
         let square = utm
             .parse_mgrs("34ufe5470699129")
             .expect("spaces and case do not matter");
@@ -366,6 +395,8 @@ mod tests {
             (square.easting, square.northing, square.side),
             (600_000.0, 5_900_000.0, 100_000.0)
         );
+        assert_eq!(square.digits(), 0);
+        assert_eq!(utm.band(653_615.6, 5_997_837.1), 'U');
         for (e, n) in [
             (648_000.0, 5_993_000.0),
             (657_999.9, 6_002_999.9),

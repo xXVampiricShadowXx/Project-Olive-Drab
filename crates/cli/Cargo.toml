@@ -1,6 +1,6 @@
 [package]
 name = "olive-drab"
-description = "Runs an Olive Drab scenario headless and prints its event log."
+description = "Runs an Olive Drab scenario headless and prints its event log, and answers questions about a map's ground."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 olive-drab-sim = { path = "../sim" }
+olive-drab-terrain = { path = "../terrain" }
 serde_json.workspace = true
 
 [lints]

@@ -33,3 +33,8 @@ jobs:
 
       - name: Run the Day 1 engine test script
         run: cargo run --locked -p olive-drab -- run data/scenarios/brackenford-day1.toml
+
+      - name: Ask the Sejny map about a point and a line of sight
+        run: |
+          cargo run --locked -p olive-drab -- at FE 5374 9773
+          cargo run --locked -p olive-drab -- between FE 5281 9574 to FE 5374 9773

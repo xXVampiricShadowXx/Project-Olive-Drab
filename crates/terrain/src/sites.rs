@@ -103,9 +103,11 @@ fn tier_heading(tier: Tier) -> &'static str {
 }
 
 impl Frame {
-    /// The point in the middle of the square a grid reference names.
+    /// The point in the middle of the square a grid reference names. The
+    /// reference may leave out the zone and band: see
+    /// [`Frame::grid_square`].
     pub fn point_of(&self, grid_ref: &str) -> Result<Point> {
-        let (e, n) = self.utm().parse_mgrs(grid_ref)?.center();
+        let (e, n) = self.grid_square(grid_ref)?.center();
         Ok(self.from_utm(e, n))
     }
 }

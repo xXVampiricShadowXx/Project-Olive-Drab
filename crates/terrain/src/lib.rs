@@ -25,10 +25,14 @@
 //! south-west corner ([`Point`]). The three rasters share one grid of
 //! square cells: row 0 is the north edge, column 0 the west edge, and
 //! each cell's value is the average over the cell.
+//!
+//! [`query`] answers questions about the ground: what is at a point, what
+//! lies between two points, and whether one can see the other.
 
 pub mod cover;
 pub mod features;
 pub mod geo;
+pub mod query;
 pub mod raster;
 pub mod sites;
 
@@ -38,6 +42,7 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::cover::{Cover, WET};
 pub use crate::features::*;
+pub use crate::geo::GridSquare;
 use crate::geo::Utm;
 pub use crate::raster::Grid;
 pub use crate::sites::{Site, Tier};
@@ -131,10 +136,26 @@ impl Frame {
         ]
     }
 
-    /// A point's MGRS reference, to `digits` digits per axis.
+    /// A point's MGRS reference, to `digits` digits per axis: 5 gives the
+    /// 1 m square the point lies in, 4 the 10 m square, 3 the 100 m one.
     pub fn grid_ref(&self, p: Point, digits: u32) -> String {
         let (e, n) = self.to_utm(p);
         self.utm().mgrs(e, n, digits)
+    }
+
+    /// The letter of the latitude band the map's middle lies in.
+    pub fn band(&self) -> char {
+        let (w, h) = self.size_dm();
+        let (e, n) = self.to_utm([w / 2, h / 2]);
+        self.utm().band(e, n)
+    }
+
+    /// Reads a grid reference on this map's grid, such as
+    /// `34U FE 5361 9783` or `34UFE53619783`, or, leaving out the zone and
+    /// band as people do inside one map, `FE 5361 9783`. It may have 0 to
+    /// 5 digits each way, and gives the square it names.
+    pub fn grid_square(&self, reference: &str) -> Result<GridSquare> {
+        self.utm().parse_mgrs_in_band(reference, self.band())
     }
 
     /// True when the point lies on the map.
@@ -349,6 +370,36 @@ impl Terrain {
         Some(f64::from(self.ground.get(c, r)) / f64::from(DM_PER_M))
     }
 
+    /// The ground's height above sea level at a point, in metres,
+    /// interpolated between the middles of the four nearest cells, so that
+    /// it changes smoothly across cell edges. A point on a cell's corner,
+    /// such as the middle of a 10 m grid square, gets the four cells'
+    /// average.
+    pub fn interpolated_ground_m(&self, p: Point) -> Option<f64> {
+        let f = self.frame();
+        if !f.contains(p) {
+            return None;
+        }
+        let side = f64::from(f.cell_m as i32 * DM_PER_M);
+        let (columns, rows) = (f.columns(), f.rows());
+        // Cells from the middle of the south-west cell, and the two cells
+        // either side along one axis, with the weight of the second.
+        let axis = |dm: i32, cells: usize| {
+            let g = f64::from(dm) / side - 0.5;
+            let low = g.floor().clamp(0.0, (cells - 1) as f64);
+            let weight = (g - low).clamp(0.0, 1.0);
+            let low = low as usize;
+            (low, (low + 1).min(cells - 1), weight)
+        };
+        let (west, east, tx) = axis(p[0], columns);
+        let (south, north, ty) = axis(p[1], rows);
+        let h =
+            |c: usize, s: usize| f64::from(self.ground.get(c, rows - 1 - s)) / f64::from(DM_PER_M);
+        let low = h(west, south) * (1.0 - tx) + h(east, south) * tx;
+        let high = h(west, north) * (1.0 - tx) + h(east, north) * tx;
+        Some(low * (1.0 - ty) + high * ty)
+    }
+
     /// The height of trees, buildings and the like above the ground at a
     /// point, in metres: its cell's average.
     pub fn surface_m(&self, p: Point) -> Option<f64> {
@@ -427,6 +478,49 @@ mod tests {
         assert_eq!(f.grid_ref([0, 0], 4), "34U FE 4800 9300");
         assert_eq!(f.to_utm([15, 25]), (648_001.5, 5_993_002.5));
         assert_eq!(f.from_utm(648_001.54, 5_993_002.46), [15, 25]);
+    }
+
+    #[test]
+    fn short_references_read_in_the_map_zone_and_band() {
+        let f = frame();
+        assert_eq!(f.band(), 'U');
+        let full = f.grid_square("34U FE 4800 9300").expect("reads");
+        assert_eq!(f.grid_square("FE 4800 9300").expect("reads"), full);
+        assert_eq!(f.grid_square(" fe48009300 ").expect("reads"), full);
+        assert_eq!(full.digits(), 4);
+        assert_eq!(f.point_of("FE 48000 93000").expect("reads"), [5, 5]);
+        assert_eq!(f.grid_square("FE 48 93").expect("reads").side, 1_000.0);
+        let e = f.grid_square("FE 480 9300").unwrap_err();
+        assert!(
+            e.0.starts_with("\"FE 480 9300\" is not a grid reference"),
+            "{e}"
+        );
+        assert!(f.grid_square("35U FE 4800 9300").is_err(), "another zone");
+    }
+
+    #[test]
+    fn ground_between_cells_changes_smoothly() {
+        let mut t = terrain();
+        // The south-west cell is 2 m higher than its neighbours.
+        t.ground.set(0, 9, 1_520);
+        assert_eq!(t.interpolated_ground_m([25, 25]), Some(152.0), "its middle");
+        assert_eq!(
+            t.interpolated_ground_m([10, 10]),
+            Some(152.0),
+            "its outer corner"
+        );
+        assert_eq!(
+            t.interpolated_ground_m([50, 50]),
+            Some(150.5),
+            "four cells' corner"
+        );
+        assert_eq!(
+            t.interpolated_ground_m([50, 25]),
+            Some(151.0),
+            "two cells' edge"
+        );
+        assert_eq!(t.interpolated_ground_m([75, 75]), Some(150.0));
+        assert_eq!(t.interpolated_ground_m([1_000, 0]), None, "off the map");
     }
 
     #[test]

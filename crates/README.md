@@ -8,7 +8,9 @@ is three pieces:
   resolves contacts, and tells each side only what that side could know.
 - The **terrain format** stores a real place's map: the height of the
   ground and of whatever stands on it, the land cover every 5 m, and every
-  building, road, river and bridge. The engine will move units over it.
+  building, road, river and bridge. It answers questions about the
+  ground at any MGRS grid reference: see [Ask the map](#ask-the-map). The
+  engine will move units over it.
 - The **map builder** makes a terrain map of a real place from open data.
   It made the Sejny map. See [Build a terrain map](#build-a-terrain-map).
 
@@ -36,7 +38,7 @@ crates/
     src/
       lib.rs               overview and the rule-to-module table
       world.rs             the running scenario and the loop that advances it
-      clock.rs             scenario time ("D1 08:30")
+      clock.rs             scenario time, in seconds ("D1 08:30", "D1 08:30:15")
       map.rs               sectors, terrain, links, river crossings, control pairs
       movement.rs          the movement aid: routes and their times
       orders.rs            orders, timed steps and contact instructions
@@ -49,7 +51,7 @@ crates/
       events.rs            the event log
       scenario.rs          reading a scenario file
     tests/day1.rs          runs the whole Day 1 script
-  cli/                     olive-drab: a command-line runner (a program)
+  cli/                     olive-drab: runs scenarios and asks the map (a program)
   terrain/                 olive-drab-terrain: the terrain format (a library)
     src/
       lib.rs               the package's files, and loading and checking them
@@ -58,7 +60,8 @@ crates/
       features.rs          buildings, roads, water, bridges and the rest
       sites.rs             objectives and protected sites
       geo.rs               latitude and longitude, the UTM grid and MGRS
-    tests/sejny.rs         loads the committed Sejny map
+      query.rs             what is at a point, what lies between two, line of sight
+    tests/sejny.rs         loads the committed Sejny map and asks it questions
   mapgen/                  olive-drab-mapgen: the map builder (a program)
     src/
       lib.rs               overview, the build, and buildings' heights (T1)
@@ -107,6 +110,75 @@ Options go after the scenario file:
 
 To run the tests: `cargo test`.
 
+## Ask the map
+
+Two commands answer questions about the Sejny map's ground. Give places
+as MGRS grid references. Inside one map the zone and band can be left
+out, so `FE 5374 9773` is the same as `34U FE 5374 9773`, and no quotes
+are needed. A reference with fewer digits names a bigger square, and the
+question is asked at its middle: 4 digits each way name a 10 m square,
+5 digits a 1 m square.
+
+**What is at a point:**
+
+```sh
+cargo run -p olive-drab -- at FE 5374 9773
+```
+
+```text
+34U FE 53745 97735, the middle of the 10 m square 34U FE 5374 9773
+on the Sejny map, at 54.10477° N, 23.35159° E
+
+Ground    135.4 m above sea level, sloping 3.2% down to the W
+Cover     building
+Standing  9.0 m high: a building
+Building  office building, 2 storeys, 10.7 m high (measured)
+Nearby    11 m N      track, paved, 4.0 m wide
+          23 m W      main road 653 "Józefa Piłsudskiego", paved, 8.3 m wide
+Sites     here        Starostwo Powiatowe w Sejnach (county office), primary objective
+          36 m NW     Pomnik Powstania Sejneńskiego (monument), protected site
+          ...
+Place     788 m NW    Sejny (town)
+```
+
+It gives the ground's height and slope, the land cover, how high trees
+or a roof stand there, the building or named lake it is in, the roads,
+water, barriers and landmarks within 25 m, the objectives and protected
+sites within 250 m (or the nearest one), and the nearest town or
+village.
+
+**What lies between two points, and whether one sees the other:**
+
+```sh
+cargo run -p olive-drab -- between FE 5281 9574 to FE 5374 9773
+```
+
+It gives the straight line's length and grid bearing, in degrees and
+NATO mils (6400 to the circle); how much it climbs and falls, and its
+highest and lowest points; the land cover along it; every road,
+watercourse, bridge, barrier and power line it crosses, and every
+building and named lake it enters; and the line of sight from the first
+point to the second.
+
+The line of sight runs from an eye 1.7 m above the ground at the first
+point, a standing person, to a point 1.7 m above the ground at the
+second. `--eye` and `--target` change those heights, such as
+`--eye 12` for a lookout on a roof. The ground, trees and buildings
+block it, and so does anything else the surface model shows standing in
+the way. It allows for the curve of the earth, and for the air bending
+the line of sight back down a little (the usual refraction coefficient,
+0.13). Nothing within one 5 m cell of either end blocks it, and neither
+does a building either end is in: a unit in a building looks out of its
+windows. The answer says the lowest height at the far end that the eye
+sees, and what limits it: a crest, a roof or a treetop.
+
+These are facts about the ground. What a unit actually makes out, such
+as a glimpse of a vehicle through the edge of a wood, is a rule, and
+comes with sight and contact on the map.
+
+Both commands read `data/map/sejny` from the repository's top folder.
+To read another terrain package, add `--map` and its folder.
+
 ## Read a run
 
 Each log line has a time, who may see it, and what happened:
@@ -142,10 +214,12 @@ owner may replace it.
   units, the weather windows, and a script of orders, each with the time
   it arrives. See [Write a scenario](#write-a-scenario).
 - The engine keeps a list of **scheduled moments**: an order arriving, a
-  unit entering a sector, a response window closing. It jumps from one
-  moment to the next instead of ticking through empty minutes. Every
-  duration in the rules is a whole number of minutes, so nothing is lost.
-- Once everything due at a minute has happened, the engine checks for
+  unit entering a sector, a response window closing. Its clock counts
+  seconds, and it jumps from one moment to the next instead of ticking
+  through the time in between. Every duration in today's rules is a whole
+  number of minutes, so for now everything happens on a whole minute, and
+  the log shows seconds only when a moment falls between them.
+- Once everything due at a moment has happened, the engine checks for
   **contact**, updates what each side **sees**, and recomputes
   **control**.
 - At the end time it makes the final control check and the run stops.
@@ -345,7 +419,7 @@ owner to decide.
     its contact instruction applies at once.
 11. A unit that joins a running contact gets that contact's next
     deadline, not a fresh response window.
-12. Everything due at the same minute happens together, before contact
+12. Everything due at the same moment happens together, before contact
     is checked. The day ends at the end time exactly: a move finishing at
     22:00 does not count.
 13. Giving ground or withdrawing moves the unit at once, and the move's
@@ -373,11 +447,12 @@ The rule owner answered the first questions about the Sejny map on
 Polish names, the data as it stood on 1 December 2026, protected sites
 marked, and objectives in tiers that NATO holds at the start. Units will
 move freely, located by real MGRS grid references, at speeds set by their
-own stats, the ground and what stands on it. The next step teaches the
-engine that, together with these crossing rules: footbridges and paths
-carry infantry but not vehicles, the river can be crossed away from a
-crossing with a boat or a river-crossing vehicle, and lakes only by
-amphibious and naval units. Russia attacks from the south-east; NATO's
+own stats, the ground and what stands on it. The map already answers
+questions at any grid reference (see [Ask the map](#ask-the-map)). The
+next step teaches the engine to move units over it, together with these
+crossing rules: footbridges and paths carry infantry but not vehicles,
+the river can be crossed away from a crossing with a boat or a
+river-crossing vehicle, and lakes only by amphibious and naval units. Russia attacks from the south-east; NATO's
 reinforcements and its way out run east into Lithuania or west, deeper
 into Poland.
 
@@ -393,8 +468,10 @@ into Poland.
 ## Not built yet
 
 - **Moving on the Sejny map.** The engine still plays on the Brackenford
-  sector map. Exact positions, MGRS grid references in orders and reports,
-  time in seconds, and movement over the terrain are the next step.
+  sector map. Its clock counts seconds, and the Sejny map answers
+  questions at any grid reference, but units, orders and reports do not
+  use the map yet. Movement over the terrain is the next step, then sight
+  and contact on it.
 - Leaving the map by a formal withdrawal, secondary conditions,
   reorganizing, holding to win, night as a condition, and standing orders
   richer than one response.
