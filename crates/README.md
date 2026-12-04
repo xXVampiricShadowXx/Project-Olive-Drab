@@ -6,11 +6,13 @@ is three pieces:
 - The **rules engine** plays today's prototype rules the way a game master
   would. It keeps the true state of the world, runs every timer, opens and
   resolves contacts, and tells each side only what that side could know.
+  On a real terrain map it moves units freely, located by MGRS grid
+  reference: see [Move on the map](#move-on-the-map). Sight and contact on
+  the terrain map come next.
 - The **terrain format** stores a real place's map: the height of the
   ground and of whatever stands on it, the land cover every 5 m, and every
   building, road, river and bridge. It answers questions about the
-  ground at any MGRS grid reference: see [Ask the map](#ask-the-map). The
-  engine will move units over it.
+  ground at any MGRS grid reference: see [Ask the map](#ask-the-map).
 - The **map builder** makes a terrain map of a real place from open data.
   It made the Sejny map. See [Build a terrain map](#build-a-terrain-map).
 
@@ -50,8 +52,21 @@ crates/
       judgment.rs          the placeholder formulas (J2 to J6)
       events.rs            the event log
       scenario.rs          reading a scenario file
+      field/               free movement on a terrain map
+        mod.rs             overview and the rule-to-module table
+        stats.rs           the unit and terrain stats (S1 to S6)
+        costmap.rs         the 5 m cost map and the crossing rules
+        route.rs           finding a route, and how long it takes
+        scenario.rs        reading a scenario on a terrain map
+        world.rs           orders, moving units and the event log
     tests/day1.rs          runs the whole Day 1 script
-  cli/                     olive-drab: runs scenarios and asks the map (a program)
+    tests/sejny_movement.rs  runs the Sejny movement script
+  cli/                     olive-drab: runs scenarios, asks the map, finds routes (a program)
+    src/
+      main.rs              the command line
+      ground.rs            at and between
+      field.rs             runs on a terrain map, and route
+      replay.rs            the replay page, filled into replay.html
   terrain/                 olive-drab-terrain: the terrain format (a library)
     src/
       lib.rs               the package's files, and loading and checking them
@@ -80,12 +95,15 @@ data/
   map/sejny/               the Sejny terrain map, its settings, report and preview
   rules/timing.toml        numbers taken from the rules, such as move times
   rules/judgment.toml      numbers for the placeholder formulas
+  rules/stats.toml         unit and terrain stats for moving on a terrain map
   scenarios/brackenford-day1.toml   the Day 1 engine test script
+  scenarios/sejny-movement.toml     the Sejny movement test script
 ```
 
 `data/rules/timing.toml` holds only numbers written in the rules.
-`data/rules/judgment.toml` holds only placeholder numbers. Changing a
-number there changes the game without touching the code.
+`data/rules/judgment.toml` and `data/rules/stats.toml` hold only
+placeholder numbers. Changing a number there changes the game without
+touching the code.
 
 ## Run it
 
@@ -107,6 +125,7 @@ Options go after the scenario file:
 | `--side nato` or `--side russia` | Show only what that commander sees. |
 | `--seed 7` | Use another seed for the dice. |
 | `--json day1.jsonl` | Also write the log as JSON Lines, one event per line, for other tools. |
+| `--replay replay.html` | For a scenario on a terrain map: also write a web page that plays the run back on the map. See [Move on the map](#move-on-the-map). |
 
 To run the tests: `cargo test`.
 
@@ -179,6 +198,92 @@ comes with sight and contact on the map.
 Both commands read `data/map/sejny` from the repository's top folder.
 To read another terrain package, add `--map` and its folder.
 
+## Move on the map
+
+On a terrain map, units stand anywhere, located by grid reference, and
+move continuously over the real ground. They do not see or fight each
+other yet: that comes with sight and contact, the next step.
+
+**Watch a run.** The Sejny movement script is an engine test that sends
+eight units around Sejny for a morning: infantry on foot and with boats,
+trucks, tanks, amphibious carriers and a patrol boat. Run it and write
+its replay with:
+
+```sh
+cargo run --release -p olive-drab -- run data/scenarios/sejny-movement.toml --replay sejny-replay.html
+```
+
+`--release` builds the fast version of the program, which takes a minute
+the first time. The run itself takes about two seconds. It prints the
+log and where each unit ended, and writes `sejny-replay.html`, a web page
+that opens in any browser with no internet connection.
+
+The replay plays the run back on the map. Press play, or drag the yellow
+marker along the timeline, to see every unit where it was at that
+second, with the trail of where it has been and the dashed line of where
+its order takes it. Hatched stretches of the timeline are the weather.
+Click a unit to follow it, or a log line to jump to its moment. Drag to
+pan and scroll or pinch to zoom; the corner shows the grid reference
+under the pointer. With `--side nato` or `--side russia`, the replay
+holds only what that commander sees.
+
+**Ask for a route.** `route` finds the way a type of unit would take
+between two points, and how long it takes:
+
+```sh
+cargo run --release -p olive-drab -- route FE 5370 9770 to FE 5359 9834
+```
+
+```text
+An infantry platoon on foot (infantry) from FE 5370 9770 to FE 5359 9834, in clear weather, on the Sejny map:
+760 m in 13 min 12 s, 3 km/h on average.
+
+Crossings:
+  after 8 min 48 s  at FE 5349 9818: crossed the Marycha by the bridge on Wileńska
+
+The way, stretch by stretch:
+  After        From          Going                     Distance  Takes
+  0 s          FE 5370 9770  across paved ground       70 m      1 min 07 s
+  1 min 07 s   FE 5370 9777  on road 653               320 m     5 min
+  6 min 07 s   FE 5350 9802  on Józefa Piłsudskiego    110 m     1 min 41 s
+  7 min 48 s   FE 5348 9812  on Wileńska               60 m      1 min
+  8 min 48 s   FE 5349 9818  over a bridge             10 m      5 s
+  8 min 53 s   FE 5350 9819  on Wileńska               150 m     2 min 50 s
+  11 min 42 s  FE 5356 9833  across yards and gardens  40 m      1 min 29 s
+```
+
+| Option | What it does |
+|---|---|
+| `--as truck` | The type of unit, from the stats file: `infantry` (the default), `infantry-with-boats`, `truck`, `wheeled-carrier`, `tracked-carrier`, `tank` or `patrol-boat`. |
+| `--via FE 5460 9367` | Pass this point on the way. Give it more than once to pass several, in order. |
+| `--weather heavy_rain` | Move in heavy rain, or in poor visibility with `poor_visibility`. |
+| `--map DIR`, `--stats FILE` | Use another terrain map or another stats file. |
+
+**How a unit moves:**
+
+- Its speed comes from its type's stats: a speed on each kind of road,
+  and off the roads on each kind of land cover, slowed by the slope, by
+  ditches, streams and barriers, and by the weather. The numbers are
+  placeholders, S1 to S6 under
+  [Movement placeholders](#movement-placeholders).
+- The engine keeps a cost map with a cell every 5 m and finds routes on
+  it the way a navigation app does: the quickest chain of cells, then
+  straightened into a natural line. Players never see the cells, and
+  units stand and stop anywhere.
+- The rule owner's crossing rules hold. A road bridge carries everyone,
+  and a footbridge or a path carries people on foot only. Away from a
+  bridge, a river can be crossed only by a boat or a river-crossing
+  vehicle, and a lake only by amphibious and naval units. A ford carries
+  every ground unit. Ditches and streams only slow units down.
+- An order sends a unit to a grid reference, passing any `via` points in
+  turn. A new order stops a moving unit where it is and starts from
+  there. A unit sent where it cannot stand, such as a truck into a
+  building, goes to the nearest place it can. Sent where it cannot get,
+  it goes as near as it can and the log says how far short it stopped.
+- For each move the log gives its length and time, when the unit will
+  arrive, the ground it mostly covers and each river or lake it crosses.
+  Each crossing and each arrival is logged to the second.
+
 ## Read a run
 
 Each log line has a time, who may see it, and what happened:
@@ -216,9 +321,11 @@ owner may replace it.
 - The engine keeps a list of **scheduled moments**: an order arriving, a
   unit entering a sector, a response window closing. Its clock counts
   seconds, and it jumps from one moment to the next instead of ticking
-  through the time in between. Every duration in today's rules is a whole
-  number of minutes, so for now everything happens on a whole minute, and
-  the log shows seconds only when a moment falls between them.
+  through the time in between. On the sector map every duration in
+  today's rules is a whole number of minutes, so everything happens on a
+  whole minute. On a terrain map, units cross rivers and arrive at any
+  second. The log shows seconds only when a moment falls between
+  minutes.
 - Once everything due at a moment has happened, the engine checks for
   **contact**, updates what each side **sees**, and recomputes
   **control**.
@@ -239,6 +346,15 @@ example. Paths in it are relative to the file. It has:
   `from` and `until`;
 - `[[orders]]`, each arriving at its time as if the commander sent it
   then. A new order replaces the unit's last one.
+
+A scenario on a terrain map is a little different. The
+[Sejny movement script](../data/scenarios/sejny-movement.toml) is a
+commented example. It names a `terrain` folder and a `stats` file
+instead of a `map`, `timing` and `judgment`, and has no seed, since
+nothing is rolled yet. Each unit has a `type` from the stats file and
+stands `at` a grid reference. An order's `action` is `move`, with `to`,
+optional `via` points and `at_least_minutes`, or `hold`, which stops the
+unit where it is.
 
 | Order field | Meaning |
 |---|---|
@@ -380,6 +496,29 @@ site's tier in `sites.toml`, which the builder then keeps.
 The logic is in [crates/mapgen](mapgen/src/lib.rs): T1 in
 [lib.rs](mapgen/src/lib.rs), T2 to T4 in [sites.rs](mapgen/src/sites.rs).
 
+### Movement placeholders
+
+Moving freely on a real map needs stats for every type of unit and kind
+of ground. The rule owner decided the crossing rules; none of these
+numbers has been decided. They were proposed with free movement, and
+every one of them is in
+[data/rules/stats.toml](../data/rules/stats.toml), with a comment on how
+the engine uses it.
+
+| | The call | Placeholder |
+|---|---|---|
+| S1 | Speed | On foot: 4 km/h on roads and paths, 3 on open ground, 2 in woods, 1.5 in scrub, 0.5 through buildings. Wheeled: from 60 km/h on national road 16 down to 15 on forest rides, 15 on open ground, 5 in scrub, never in woods or buildings, and never on paths or alleys. Tracked: 40 km/h on main roads, 20 on open ground, 4 in woods. Marsh and other wet ground halves the speed on foot, and cuts it to a quarter wheeled and to 0.3 tracked. |
+| S2 | Slope | Each 1% of climb adds 4% to the time on foot, 3% wheeled and 2% tracked. Going down, each 1% beyond 10% adds 2%. Wheeled vehicles cannot cross ground steeper than 40%, tracked ones 60%, and people on foot 100%. |
+| S3 | Small water | A ditch takes 20 seconds to cross on foot, 30 tracked and 2 minutes wheeled; a stream 1, 1.5 and 5 minutes; a ford 1, 1 and 2 minutes. Roads cross ditches and streams on culverts. |
+| S4 | Barriers | Hedges, walls and steep banks stop wheeled vehicles, and walls stop tracked ones. Crossing a hedge takes 30 seconds on foot and 20 tracked; a wall or a steep bank 1 minute on foot. Roads cross them all. |
+| S5 | Weather | Heavy rain makes moving take 1.1 times as long on roads and 1.3 times off them; poor visibility 1.2 and 1.3 times. |
+| S6 | Unit types | Infantry on foot; infantry with assault boats, 3 km/h on the water and 10 minutes to launch; trucks; amphibious wheeled carriers, 9 km/h on the water, and tracked carriers, 7 km/h, each 5 minutes to go in; tanks; and a patrol boat, 20 km/h. Each covers ground from 30 m wide for the boat to 200 m for tanks. |
+
+The logic is in [crates/sim/src/field](sim/src/field/mod.rs): the stats
+in [stats.rs](sim/src/field/stats.rs), the crossing rules in
+[costmap.rs](sim/src/field/costmap.rs), and slope and routes in
+[route.rs](sim/src/field/route.rs).
+
 ## Open questions
 
 Each item says what the engine does now. All of them are for the rule
@@ -448,13 +587,13 @@ Polish names, the data as it stood on 1 December 2026, protected sites
 marked, and objectives in tiers that NATO holds at the start. Units will
 move freely, located by real MGRS grid references, at speeds set by their
 own stats, the ground and what stands on it. The map already answers
-questions at any grid reference (see [Ask the map](#ask-the-map)). The
-next step teaches the engine to move units over it, together with these
-crossing rules: footbridges and paths carry infantry but not vehicles,
-the river can be crossed away from a crossing with a boat or a
-river-crossing vehicle, and lakes only by amphibious and naval units. Russia attacks from the south-east; NATO's
-reinforcements and its way out run east into Lithuania or west, deeper
-into Poland.
+questions at any grid reference (see [Ask the map](#ask-the-map)), and
+units move over it by the rule owner's crossing rules (see
+[Move on the map](#move-on-the-map)): footbridges and paths carry
+infantry but not vehicles, the river can be crossed away from a crossing
+with a boat or a river-crossing vehicle, and lakes only by amphibious and
+naval units. Russia attacks from the south-east; NATO's reinforcements
+and its way out run east into Lithuania or west, deeper into Poland.
 
 19. Are T1 to T4 a good starting point? Any tier can be changed in
     `sites.toml`.
@@ -465,13 +604,43 @@ into Poland.
 21. The map holds 8 hills (T3) and 9 road junctions (T4) as tertiary and
     secondary objectives. Are those worth holding, or should some go?
 
+**Moving on the map**
+
+22. Are S1 to S6 a good starting point? Any number can change in
+    `data/rules/stats.toml`.
+23. Bridges have no weight limit yet. The map knows the capacity of some
+    bridges, from 8 to 80 tonnes, but every road bridge carries every
+    vehicle.
+24. A boat or an amphibious vehicle can use any river or lake water,
+    however narrow. In the test script the patrol boat goes from the lake
+    along the Marycha into the town. Should boats keep to wider water?
+25. Slope is judged along the way a unit moves. Crossing a slope on a
+    slant is gentler than climbing it head-on, so a unit can cross on a
+    slant ground it could not climb, and nothing limits how steeply a
+    vehicle may lean sideways.
+26. A road or track over a river or lake needs a mapped bridge or ford.
+    The Sejny map has five 5 m cells where a forest ride runs over water
+    with neither, and no vehicle crosses there.
+27. A unit is a point. Its footprint is drawn on the replay but does not
+    change how it moves: a tank platoon goes wherever one tank can.
+28. A unit takes the quickest route. Nothing yet makes it prefer cover,
+    keep to known roads or keep away from the enemy.
+29. The weather when an order starts holds for the whole move, as in the
+    sector rules. A new order for a moving unit stops it where it is and
+    starts from there at once.
+30. A unit within 10 m of where it was sent is there. A place it cannot
+    stand on becomes the nearest place within 300 m that it can.
+31. A ford's time counts once, on the way in, however wide the river.
+    The seconds for a ditch, stream or barrier are spread over its 5 m
+    cell. A unit never cuts diagonally past the corner of a cell it
+    cannot enter.
+
 ## Not built yet
 
-- **Moving on the Sejny map.** The engine still plays on the Brackenford
-  sector map. Its clock counts seconds, and the Sejny map answers
-  questions at any grid reference, but units, orders and reports do not
-  use the map yet. Movement over the terrain is the next step, then sight
-  and contact on it.
+- **Sight and contact on the Sejny map.** Units move on the map, but do
+  not see, block or fight each other, and nobody holds or takes an
+  objective there yet. Sight and contact are the next step, then
+  objectives and a whole Sejny day.
 - Leaving the map by a formal withdrawal, secondary conditions,
   reorganizing, holding to win, night as a condition, and standing orders
   richer than one response.
