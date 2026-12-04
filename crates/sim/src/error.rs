@@ -22,6 +22,12 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl From<olive_drab_terrain::Error> for Error {
+    fn from(e: olive_drab_terrain::Error) -> Self {
+        Error(e.to_string())
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Reads a whole text file, naming the file if it fails.

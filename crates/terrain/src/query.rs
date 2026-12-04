@@ -16,8 +16,8 @@
 //! lies about 2 degrees east of true north.
 
 use crate::{
-    Barrier, BarrierKind, Building, Cover, Crossing, DM_PER_M, Frame, HeightFrom, Landmark, Place,
-    Point, PowerLine, Road, Site, Surface, Terrain, Tier, WET, Water, Watercourse,
+    Barrier, BarrierKind, Building, Cover, Crossing, DM_PER_M, HeightFrom, Landmark, Place, Point,
+    PowerLine, Road, Site, Surface, Terrain, Tier, WET, Water, Watercourse,
 };
 
 /// The earth's mean radius, in metres.
@@ -567,7 +567,8 @@ impl Terrain {
         let from_ground_m = self.interpolated_ground_m(from)?;
         let to_ground_m = self.interpolated_ground_m(to)?;
         let length_m = distance_m(from, to);
-        let samples = cells_along(f, from, to)
+        let samples = f
+            .cells_along(from, to)
             .into_iter()
             .map(|(column, row, enter, leave)| {
                 let code = self.cover.get(column, row);
@@ -907,57 +908,6 @@ fn bulge_m(x: f64, d: f64) -> f64 {
     x * (d - x) / (2.0 * SIGHT_RADIUS_M)
 }
 
-/// The raster cells a straight line passes through, in order, as
-/// (column, row) with the fractions of the way along the line where it
-/// enters and leaves each. A line that runs exactly through a corner
-/// passes from one cell to the diagonal one.
-fn cells_along(frame: &Frame, a: Point, b: Point) -> Vec<(usize, usize, f64, f64)> {
-    let side = frame.cell_m as i32 * DM_PER_M;
-    let (columns, rows) = (frame.columns() as i32, frame.rows() as i32);
-    let cell_of = |p: Point| (p[0].div_euclid(side), p[1].div_euclid(side));
-    let (mut cx, mut cy) = cell_of(a);
-    let end = cell_of(b);
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let (sx, sy) = (dx.signum(), dy.signum());
-    // How far along the line it meets the cell's next edge across one
-    // axis, worked out afresh from whole decimetres each time, so that a
-    // line through a corner meets both edges at exactly the same place.
-    let next_edge = |cell: i32, step: i32, from: i32, delta: i32| {
-        if step == 0 {
-            f64::INFINITY
-        } else {
-            let edge = if step > 0 {
-                (cell + 1) * side
-            } else {
-                cell * side
-            };
-            f64::from(edge - from) / f64::from(delta)
-        }
-    };
-    let mut out = Vec::new();
-    let mut enter = 0.0;
-    for _ in 0..(columns + rows) * 2 + 4 {
-        let tx = next_edge(cx, sx, a[0], dx);
-        let ty = next_edge(cy, sy, a[1], dy);
-        let done = (cx, cy) == end || tx.min(ty) >= 1.0;
-        let leave = if done { 1.0 } else { tx.min(ty) };
-        if leave - enter > 1e-9 && (0..columns).contains(&cx) && (0..rows).contains(&cy) {
-            out.push((cx as usize, (rows - 1 - cy) as usize, enter, leave));
-        }
-        if done {
-            break;
-        }
-        if tx <= ty {
-            cx += sx;
-        }
-        if ty <= tx {
-            cy += sy;
-        }
-        enter = leave;
-    }
-    out
-}
-
 /// Calls `found` with the fraction of the way from `a` to `b` at which
 /// the segment crosses the line, once for each place it does. A crossing
 /// exactly at a corner of the line counts once.
@@ -1088,7 +1038,7 @@ fn lerp(a: Point, b: Point, t: f64) -> Point {
 mod tests {
     use super::*;
     use crate::{
-        BuildingUse, FORMAT, Features, Grid, Manifest, PlaceKind, RoadKind, WaterKind,
+        BuildingUse, FORMAT, Features, Frame, Grid, Manifest, PlaceKind, RoadKind, WaterKind,
         WatercourseKind,
     };
 
@@ -1232,12 +1182,12 @@ mod tests {
         let f = t.frame();
         // Along the south row, from the middle of one end cell to the
         // other.
-        let row = cells_along(f, [25, 25], [1_975, 25]);
+        let row = f.cells_along([25, 25], [1_975, 25]);
         assert_eq!(row.len(), 40);
         assert!(row.iter().enumerate().all(|(i, c)| c.0 == i && c.1 == 19));
 
         // Exactly through cell corners: from one cell to the diagonal one.
-        let diagonal = cells_along(f, m(0, 0), m(50, 50));
+        let diagonal = f.cells_along(m(0, 0), m(50, 50));
         assert_eq!(diagonal.len(), 10);
         for (i, &(column, row, ..)) in diagonal.iter().enumerate() {
             assert_eq!((column, row), (i, 19 - i));
@@ -1245,7 +1195,7 @@ mod tests {
 
         // Any other line: each cell touches the last along an edge, the
         // pieces join up, and they run from 0 to 1.
-        let line = cells_along(f, [123, 456], [1_877, 789]);
+        let line = f.cells_along([123, 456], [1_877, 789]);
         assert_eq!(line.first().map(|c| c.2), Some(0.0));
         assert_eq!(line.last().map(|c| c.3), Some(1.0));
         for w in line.windows(2) {

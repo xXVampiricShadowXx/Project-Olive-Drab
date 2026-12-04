@@ -183,6 +183,57 @@ impl Frame {
         Some((column, row))
     }
 
+    /// The raster cells a straight line passes through, in order, as
+    /// (column, row) with the fractions of the way along the line where it
+    /// enters and leaves each. A line that runs exactly through a corner
+    /// passes from one cell to the diagonal one.
+    pub fn cells_along(&self, a: Point, b: Point) -> Vec<(usize, usize, f64, f64)> {
+        let side = self.cell_m as i32 * DM_PER_M;
+        let (columns, rows) = (self.columns() as i32, self.rows() as i32);
+        let cell_of = |p: Point| (p[0].div_euclid(side), p[1].div_euclid(side));
+        let (mut cx, mut cy) = cell_of(a);
+        let end = cell_of(b);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let (sx, sy) = (dx.signum(), dy.signum());
+        // How far along the line it meets the cell's next edge across one
+        // axis, worked out afresh from whole decimetres each time, so that a
+        // line through a corner meets both edges at exactly the same place.
+        let next_edge = |cell: i32, step: i32, from: i32, delta: i32| {
+            if step == 0 {
+                f64::INFINITY
+            } else {
+                let edge = if step > 0 {
+                    (cell + 1) * side
+                } else {
+                    cell * side
+                };
+                f64::from(edge - from) / f64::from(delta)
+            }
+        };
+        let mut out = Vec::new();
+        let mut enter = 0.0;
+        for _ in 0..(columns + rows) * 2 + 4 {
+            let tx = next_edge(cx, sx, a[0], dx);
+            let ty = next_edge(cy, sy, a[1], dy);
+            let done = (cx, cy) == end || tx.min(ty) >= 1.0;
+            let leave = if done { 1.0 } else { tx.min(ty) };
+            if leave - enter > 1e-9 && (0..columns).contains(&cx) && (0..rows).contains(&cy) {
+                out.push((cx as usize, (rows - 1 - cy) as usize, enter, leave));
+            }
+            if done {
+                break;
+            }
+            if tx <= ty {
+                cx += sx;
+            }
+            if ty <= tx {
+                cy += sy;
+            }
+            enter = leave;
+        }
+        out
+    }
+
     /// The centre of a raster cell.
     pub fn cell_center(&self, column: usize, row: usize) -> Point {
         let side = self.cell_m as i32 * DM_PER_M;

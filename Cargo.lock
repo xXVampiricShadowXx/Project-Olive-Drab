@@ -127,6 +127,7 @@ dependencies = [
 name = "olive-drab-sim"
 version = "0.1.0"
 dependencies = [
+ "olive-drab-terrain",
  "serde",
  "serde_json",
  "toml",
