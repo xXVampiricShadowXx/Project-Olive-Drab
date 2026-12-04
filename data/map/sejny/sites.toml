@@ -1,0 +1,475 @@
+# Objectives and protected sites on the Sejny map.
+#
+# This file is yours to edit: change a tier, remove a site, or add one
+# with its grid reference read off preview.svg. The map builder wrote
+# the first list and never overwrites this file.
+#
+# tier: primary, secondary or tertiary for objectives, which NATO holds
+# at the start; protected for sites that are marked but never
+# objectives.
+# grid_ref: the site's MGRS reference, to 10 m. The site stands in the
+# middle of that 10 m square.
+#
+# EVERY TIER IS A PLACEHOLDER from the builder's rules T2 to T4, which
+# crates/README.md describes, until the rule owner sets it.
+#
+# Most sites come from OpenStreetMap, so this file is under the ODbL,
+# as LICENSING.md explains.
+# © OpenStreetMap contributors, Open Database License 1.0: https://www.openstreetmap.org/copyright.
+# High ground and road junctions come from GUGiK's NMT and BDOT10k.
+
+# Primary objectives (11)
+
+[[site]]
+name = "Starostwo Powiatowe w Sejnach"
+kind = "county office"
+tier = "primary"
+grid_ref = "34U FE 5374 9773"
+sources = ["OpenStreetMap way 260509800"]
+
+[[site]]
+name = "Komenda Powiatowa Policji w Sejnach"
+kind = "county police headquarters"
+tier = "primary"
+grid_ref = "34U FE 5371 9758"
+sources = ["OpenStreetMap way 500657653"]
+
+[[site]]
+name = "Jednostka Ratowniczo-Gaśnicza Państwowej Straży Pożarnej w Sejnach and Komenda Powiatowa Państwowej Straży Pożarnej"
+kind = "fire service headquarters"
+tier = "primary"
+grid_ref = "34U FE 5373 9800"
+sources = ["OpenStreetMap node 1870563327", "OpenStreetMap node 1870563355"]
+
+[[site]]
+name = "Bridge on DK16"
+kind = "main road bridge over the Marycha"
+tier = "primary"
+grid_ref = "34U FE 5460 9367"
+sources = ["OpenStreetMap way 195183887"]
+
+[[site]]
+name = "Bridge on Powstańców Sejneńskich (road 653)"
+kind = "road bridge over the Marycha"
+tier = "primary"
+grid_ref = "34U FE 5384 9767"
+sources = ["OpenStreetMap way 260603924"]
+
+[[site]]
+name = "Bridge on Wileńska"
+kind = "road bridge over the Marycha"
+tier = "primary"
+grid_ref = "34U FE 5350 9818"
+sources = ["OpenStreetMap way 260514517"]
+
+[[site]]
+name = "Bridge on road 651"
+kind = "road bridge over the Marycha"
+tier = "primary"
+grid_ref = "34U FF 4987 0107"
+sources = ["OpenStreetMap way 195201868"]
+
+[[site]]
+name = "Bridge on Łąkowa"
+kind = "road bridge over the Marycha"
+tier = "primary"
+grid_ref = "34U FE 5301 9884"
+sources = ["OpenStreetMap way 195180279"]
+
+[[site]]
+name = "Urząd Gminy Sejny"
+kind = "rural commune office"
+tier = "primary"
+grid_ref = "34U FE 5363 9754"
+sources = ["OpenStreetMap way 261144180"]
+
+[[site]]
+name = 'Stacja elektroenergetyczna "Sejny" 110/20kV'
+kind = "substation"
+tier = "primary"
+grid_ref = "34U FE 5261 9812"
+sources = ["OpenStreetMap way 309784413"]
+
+[[site]]
+name = "Urząd Miasta Sejny"
+kind = "town hall"
+tier = "primary"
+grid_ref = "34U FE 5359 9834"
+sources = ["OpenStreetMap node 14377759243"]
+
+# Secondary objectives (16)
+
+[[site]]
+name = "Fuel station"
+kind = "fuel station"
+tier = "secondary"
+grid_ref = "34U FE 4888 9797"
+sources = ["OpenStreetMap node 4854208341"]
+
+[[site]]
+name = "Fuel station"
+kind = "fuel station"
+tier = "secondary"
+grid_ref = "34U FE 5284 9857"
+sources = ["OpenStreetMap node 2671866821"]
+
+[[site]]
+name = "Full Tank"
+kind = "fuel station"
+tier = "secondary"
+grid_ref = "34U FE 5446 9779"
+sources = ["OpenStreetMap node 2958986786"]
+
+[[site]]
+name = "MOL"
+kind = "fuel station"
+tier = "secondary"
+grid_ref = "34U FE 5437 9781"
+sources = ["OpenStreetMap node 2958986787"]
+
+[[site]]
+name = "Orlen"
+kind = "fuel station"
+tier = "secondary"
+grid_ref = "34U FE 5277 9820"
+sources = ["OpenStreetMap node 2671385941"]
+
+[[site]]
+name = "Mobile phone mast"
+kind = "mobile phone mast"
+tier = "secondary"
+grid_ref = "34U FE 5132 9855"
+sources = ["OpenStreetMap node 4828511433"]
+
+[[site]]
+name = "Poczta"
+kind = "post office"
+tier = "secondary"
+grid_ref = "34U FE 5358 9788"
+sources = ["OpenStreetMap way 260509319"]
+
+[[site]]
+name = "Bridge on a farm track"
+kind = "road bridge over the Marycha"
+tier = "secondary"
+grid_ref = "34U FF 4875 0104"
+sources = ["OpenStreetMap way 490656482"]
+
+[[site]]
+name = "Bridge on a minor road"
+kind = "road bridge over the Marycha"
+tier = "secondary"
+grid_ref = "34U FE 5378 9528"
+sources = ["OpenStreetMap way 1447097204"]
+
+[[site]]
+name = "Bridge on a residential street"
+kind = "road bridge over the Marycha"
+tier = "secondary"
+grid_ref = "34U FF 5053 0081"
+sources = ["OpenStreetMap way 316174593"]
+
+[[site]]
+name = "Junction of DK16 and road 663"
+kind = "road junction"
+tier = "secondary"
+grid_ref = "34U FE 5437 9326"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Junction of DK16, road 653 and road 1176B"
+kind = "road junction"
+tier = "secondary"
+grid_ref = "34U FE 5757 9805"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Junction of road 651 and road 653"
+kind = "road junction"
+tier = "secondary"
+grid_ref = "34U FE 5266 9820"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Junction of road 653, road 663 and 4 county roads"
+kind = "road junction"
+tier = "secondary"
+grid_ref = "34U FE 5372 9769"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Powiatowy Zarząd Dróg w Sejnach"
+kind = "roads authority"
+tier = "secondary"
+grid_ref = "34U FE 5416 9779"
+sources = ["OpenStreetMap node 12007480191"]
+
+[[site]]
+name = "Telecom mast"
+kind = "telecom mast"
+tier = "secondary"
+grid_ref = "34U FE 5022 9471"
+sources = ["OpenStreetMap node 4950715062"]
+
+# Tertiary objectives (18)
+
+[[site]]
+name = "Footbridge"
+kind = "footbridge over the Marycha"
+tier = "tertiary"
+grid_ref = "34U FE 5359 9808"
+sources = ["OpenStreetMap way 260758245"]
+
+[[site]]
+name = "Ford"
+kind = "ford"
+tier = "tertiary"
+grid_ref = "34U FE 5172 9378"
+sources = ["OpenStreetMap way 178771957"]
+
+[[site]]
+name = "Ford"
+kind = "ford"
+tier = "tertiary"
+grid_ref = "34U FE 5503 9442"
+sources = ["OpenStreetMap way 1559304442"]
+
+[[site]]
+name = "Hill 150"
+kind = "high ground"
+tier = "tertiary"
+grid_ref = "34U FE 5281 9574"
+sources = ["GUGiK NMT: 149.7 m above sea level, 16 m above the saddle to higher ground"]
+
+[[site]]
+name = "Hill 155"
+kind = "high ground"
+tier = "tertiary"
+grid_ref = "34U FF 5722 0291"
+sources = ["GUGiK NMT: 154.5 m above sea level, 15 m above the saddle to higher ground"]
+
+[[site]]
+name = "Hill 156"
+kind = "high ground"
+tier = "tertiary"
+grid_ref = "34U FF 4887 0290"
+sources = ["GUGiK NMT: 155.6 m above sea level, 21 m above the saddle to higher ground"]
+
+[[site]]
+name = "Hill 157"
+kind = "high ground"
+tier = "tertiary"
+grid_ref = "34U FF 5511 0263"
+sources = ["GUGiK NMT: 157.3 m above sea level, 18 m above the saddle to higher ground"]
+
+[[site]]
+name = "Hill 159"
+kind = "high ground"
+tier = "tertiary"
+grid_ref = "34U FE 5001 9560"
+sources = ["GUGiK NMT: 159.4 m above sea level, 26 m above the saddle to higher ground"]
+
+[[site]]
+name = "Hill 159"
+kind = "high ground"
+tier = "tertiary"
+grid_ref = "34U FF 5774 0036"
+sources = ["GUGiK NMT: 159.2 m above sea level, 18 m above the saddle to higher ground"]
+
+[[site]]
+name = "Hill 160"
+kind = "high ground"
+tier = "tertiary"
+grid_ref = "34U FE 5653 9394"
+sources = ["GUGiK NMT: 160.5 m above sea level, 25 m above the saddle to higher ground"]
+
+[[site]]
+name = "Hill 166"
+kind = "high ground"
+tier = "tertiary"
+grid_ref = "34U FE 5771 9728"
+sources = ["GUGiK NMT: 166.3 m above sea level, 43 m above the saddle to higher ground"]
+
+[[site]]
+name = "Junction of DK16 and road 1175B"
+kind = "road junction"
+tier = "tertiary"
+grid_ref = "34U FE 5592 9582"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Junction of road 653 and road 2580B"
+kind = "road junction"
+tier = "tertiary"
+grid_ref = "34U FE 5404 9774"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Junction of road 653 and road 2584B"
+kind = "road junction"
+tier = "tertiary"
+grid_ref = "34U FE 5302 9808"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Junction of road 653 and road 2587B"
+kind = "road junction"
+tier = "tertiary"
+grid_ref = "34U FE 5352 9798"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Junction of road 653 and road 2589B"
+kind = "road junction"
+tier = "tertiary"
+grid_ref = "34U FE 5338 9812"
+sources = ["BDOT10k roads"]
+
+[[site]]
+name = "Ochotnicza Straż Pożarna w Sejnach"
+kind = "volunteer fire station"
+tier = "tertiary"
+grid_ref = "34U FE 5371 9800"
+sources = ["OpenStreetMap node 7663354668"]
+
+[[site]]
+name = "Ochotnicza Straż Pożarna w Żegarach"
+kind = "volunteer fire station"
+tier = "tertiary"
+grid_ref = "34U FF 5758 0126"
+sources = ["OpenStreetMap way 820864452"]
+
+# Protected sites: marked, never objectives (19)
+
+[[site]]
+name = "Cemetery"
+kind = "cemetery"
+tier = "protected"
+grid_ref = "34U FE 5414 9834"
+sources = ["OpenStreetMap way 260785925"]
+
+[[site]]
+name = "Cmentarz staroobrzdowy w Olszance gm. Sejny"
+kind = "cemetery"
+tier = "protected"
+grid_ref = "34U FE 5727 9756"
+sources = ["OpenStreetMap way 309899198"]
+
+[[site]]
+name = "Cmentarz staroobrzedowy w Iwanówce gm. Giby"
+kind = "cemetery"
+tier = "protected"
+grid_ref = "34U FE 5251 9380"
+sources = ["OpenStreetMap way 309917518"]
+
+[[site]]
+name = "Cmentarz staroobrzędowy w Posejance gm. Sejny"
+kind = "cemetery"
+tier = "protected"
+grid_ref = "34U FE 5367 9521"
+sources = ["OpenStreetMap way 309905511"]
+
+[[site]]
+name = "Dawny cmentarz żydowski"
+kind = "cemetery"
+tier = "protected"
+grid_ref = "34U FE 5338 9673"
+sources = ["OpenStreetMap way 1454560329"]
+
+[[site]]
+name = "Cemetery and Kaplica cmentarna"
+kind = "cemetery and chapel"
+tier = "protected"
+grid_ref = "34U FE 5401 9843"
+sources = ["OpenStreetMap way 260785921", "OpenStreetMap way 493885005"]
+
+[[site]]
+name = "Church"
+kind = "church"
+tier = "protected"
+grid_ref = "34U FF 5759 0137"
+sources = ["OpenStreetMap way 452150000"]
+
+[[site]]
+name = "Kościół pw. Matki Boskiej Częstochowskiej"
+kind = "church"
+tier = "protected"
+grid_ref = "34U FE 5329 9799"
+sources = ["OpenStreetMap way 260845722"]
+
+[[site]]
+name = "Szpital Powiatowy im. Doktora Edwarda Rittlera w Sejnach"
+kind = "hospital"
+tier = "protected"
+grid_ref = "34U FE 5369 9883"
+sources = ["OpenStreetMap way 1199998347"]
+
+[[site]]
+name = "Żłobek Miejski w Sejnach"
+kind = "kindergarten"
+tier = "protected"
+grid_ref = "34U FE 5335 9794"
+sources = ["OpenStreetMap node 10852898728"]
+
+[[site]]
+name = "Memorial, Bazylika Kolegiacka Nawiedzenia Najświętszej Maryi Panny and Klasztor podominikański"
+kind = "memorial, church and monastery"
+tier = "protected"
+grid_ref = "34U FE 5331 9819"
+sources = ["OpenStreetMap node 9001720543", "OpenStreetMap way 177368638", "OpenStreetMap relation 11043762"]
+
+[[site]]
+name = "Pomnik Powstania Sejneńskiego"
+kind = "monument"
+tier = "protected"
+grid_ref = "34U FE 5372 9776"
+sources = ["OpenStreetMap node 2660084687"]
+
+[[site]]
+name = "Antoni Baranowski, Bóg Honor Ojczyzna and Pamięci Ofiar Katastrofy Lotniczej Pod Smoleńskiem"
+kind = "monument and memorial"
+tier = "protected"
+grid_ref = "34U FE 5340 9815"
+sources = ["OpenStreetMap node 7775375886", "OpenStreetMap node 14377845932", "OpenStreetMap node 14377846888"]
+
+[[site]]
+name = "Muzeum Ziemi Sejneńskiej im. Romualda Jałbrzykowskiego, Biała Synagoga w Sejnach, Dom Talmudyczny and Dawna szkoła hebrajska"
+kind = "museum, synagogue and historic building"
+tier = "protected"
+grid_ref = "34U FE 5365 9785"
+sources = ["OpenStreetMap node 8010920099", "OpenStreetMap way 260509303", "OpenStreetMap way 260509312", "OpenStreetMap way 260509316"]
+
+[[site]]
+name = "School"
+kind = "school"
+tier = "protected"
+grid_ref = "34U FE 5757 9792"
+sources = ["OpenStreetMap way 452091246"]
+
+[[site]]
+name = 'Szkoła Podstawowa im. Majora Henryka Dobrzańskiego "Hubala" w Sejnach'
+kind = "school"
+tier = "protected"
+grid_ref = "34U FE 5356 9877"
+sources = ["OpenStreetMap way 452095769"]
+
+[[site]]
+name = "Zespół Szkół Centrum Kształcenia Rolniczego im. Stanisława Staszica w Sejnach"
+kind = "school"
+tier = "protected"
+grid_ref = "34U FE 5291 9804"
+sources = ["OpenStreetMap way 261430435"]
+
+[[site]]
+name = "Zespół Szkół Ogólnokształcących"
+kind = "school"
+tier = "protected"
+grid_ref = "34U FE 5290 9826"
+sources = ["OpenStreetMap way 261588333"]
+
+[[site]]
+name = 'Szkoła Podstawowa im. Majora Henryka Dobrzańskiego "Hubala" w Sejnach, Przedszkole Miejskie im. Marszałka Józefa Piłsudskiego w Sejnach and School'
+kind = "school and kindergarten"
+tier = "protected"
+grid_ref = "34U FE 5309 9795"
+sources = ["OpenStreetMap node 9295745065", "OpenStreetMap node 9295745066", "OpenStreetMap way 261447219"]

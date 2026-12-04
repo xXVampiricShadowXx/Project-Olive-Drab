@@ -16,13 +16,19 @@ third for map data taken from OpenStreetMap:
   in [LICENSE.md](LICENSE.md).
 - **Map data from OpenStreetMap** is under the Open Database License 1.0
   (ODbL), because [OpenStreetMap](https://www.openstreetmap.org/copyright)'s
-  data is. It means OpenStreetMap data and the files the map builder in
-  `crates/mapgen` builds from it, such as a town's `map.toml` and
-  `report.md` under `data/map/`. Each built file credits OpenStreetMap and
-  names the ODbL at its top. Pictures drawn from that data, such as the
-  builder's `preview.svg`, are art under CC BY-SA 4.0, and they keep the
-  OpenStreetMap credit. The full text of the ODbL is at
-  <https://opendatacommons.org/licenses/odbl/1-0/>.
+  data is. It means OpenStreetMap data and the terrain maps the map
+  builder in `crates/mapgen` builds from it: every file in a map's folder
+  under `data/map/`, such as `data/map/sejny/`, except its `settings.toml`
+  and its picture. A map's `terrain.toml`, `sites.toml` and `report.md`
+  credit OpenStreetMap and name the ODbL at their top. Pictures drawn from
+  that data, such as the builder's `preview.svg`, are art under CC BY-SA
+  4.0, and they keep the OpenStreetMap credit. The full text of the ODbL
+  is at <https://opendatacommons.org/licenses/odbl/1-0/>.
+
+  These maps also hold data from GUGiK, Poland's mapping agency: its
+  topographic database and height models, which are free of charge and
+  free to use for any purpose. Each map credits GUGiK beside
+  OpenStreetMap.
 
 All three licenses let anyone use, change and share the work, as long as
 they keep its credits and anything they pass on stays under the same
