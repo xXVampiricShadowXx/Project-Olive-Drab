@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::clock::{self, Minute};
+use crate::clock::{self, Time};
 use crate::events::{Event, Visibility};
 use crate::judgment::{Look, Sight};
 use crate::map::SectorId;
@@ -34,7 +34,7 @@ pub struct Sighting {
     pub sector: SectorId,
     pub sight: Sight,
     /// When the enemy was seen at this confidence.
-    pub at: Minute,
+    pub at: Time,
     pub moving: bool,
     /// Whether any of the side's units can see the enemy now.
     pub in_view: bool,
@@ -157,7 +157,7 @@ impl World {
         let existing = self.sides[&side].picture.entries.get(enemy).cloned();
         let aged = existing
             .as_ref()
-            .map(|e| self.judgment.aged(e.sight, now.saturating_sub(e.at)));
+            .map(|e| self.judgment.aged(e.sight, now.minutes_since(e.at)));
         let picture = &mut self.sides.get_mut(&side).expect("both sides exist").picture;
 
         if sight == Sight::Nothing {
@@ -188,7 +188,7 @@ impl World {
                     confidence: aged,
                     moving,
                     source: source.to_string(),
-                    stale_after: clock::format(now + stale_after),
+                    stale_after: clock::format(now.plus_minutes(stale_after)),
                 };
                 self.log(Visibility::Side(side), report);
             }
@@ -218,7 +218,7 @@ impl World {
                 confidence: sight,
                 moving,
                 source: source.to_string(),
-                stale_after: clock::format(now + stale_after),
+                stale_after: clock::format(now.plus_minutes(stale_after)),
             };
             self.log(Visibility::Side(side), report);
         }
@@ -284,7 +284,7 @@ impl World {
     pub(crate) fn side_knows_enemy_in(&self, side: Side, sector: &str, at_least: Sight) -> bool {
         self.sides[&side].picture.entries().any(|(_, s)| {
             s.sector == sector
-                && self.judgment.aged(s.sight, self.now.saturating_sub(s.at)) >= at_least
+                && self.judgment.aged(s.sight, self.now.minutes_since(s.at)) >= at_least
         })
     }
 
@@ -295,7 +295,7 @@ impl World {
         let truth = &self.units[enemy].sector;
         self.sides[&side].picture.entry(enemy).is_some_and(|s| {
             (s.sector == *truth || self.map.are_neighbors(&s.sector, truth))
-                && self.judgment.aged(s.sight, self.now.saturating_sub(s.at)) >= Sight::Suspected
+                && self.judgment.aged(s.sight, self.now.minutes_since(s.at)) >= Sight::Suspected
         })
     }
 }

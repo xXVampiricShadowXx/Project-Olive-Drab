@@ -37,7 +37,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::Serialize;
 
-use crate::clock::{self, Minute};
+use crate::clock::{self, Time};
 use crate::dice::{Category, Relationship};
 use crate::events::{Event, Visibility};
 use crate::judgment::{self, BandSide, Class, ConsequenceCase, Effect, Sight};
@@ -56,13 +56,13 @@ pub struct Contact {
     pub id: ContactId,
     pub units: BTreeSet<UnitId>,
     pub sectors: BTreeSet<SectorId>,
-    pub opened_at: Minute,
+    pub opened_at: Time,
     /// The response window: 15 minutes for close contact, 30 otherwise.
     pub window: u32,
     /// Exchanges resolved so far.
     pub exchanges: u32,
     /// When the next exchange resolves.
-    pub next_exchange: Minute,
+    pub next_exchange: Time,
     /// Sides caught by surprise. Counts in the first exchange only.
     pub surprised: BTreeSet<Side>,
 }
@@ -268,7 +268,11 @@ impl World {
         }
 
         let all_planned = t.units.iter().all(|u| self.plan_for(u).is_some());
-        let first = if all_planned { now } else { now + window };
+        let first = if all_planned {
+            now
+        } else {
+            now.plus_minutes(window)
+        };
         self.contacts.insert(
             id,
             Contact {
@@ -697,7 +701,7 @@ impl World {
         match self.contact_holds(id) {
             Some(_) => {
                 let c = self.contacts.get_mut(&id).expect("open contact");
-                c.next_exchange = now + c.window;
+                c.next_exchange = now.plus_minutes(c.window);
                 let (at, next) = (c.next_exchange, c.exchanges + 1);
                 self.schedule(
                     at,
@@ -834,7 +838,7 @@ impl World {
                 .picture
                 .entries()
                 .filter(|(_, s)| {
-                    self.judgment.aged(s.sight, self.now.saturating_sub(s.at)) >= Sight::Suspected
+                    self.judgment.aged(s.sight, self.now.minutes_since(s.at)) >= Sight::Suspected
                 })
                 .map(|(_, s)| s.sector.clone()),
         );
