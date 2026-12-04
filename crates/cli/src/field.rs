@@ -1,0 +1,424 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Runs a scenario on a terrain map, and answers `route`: the way a type
+//! of unit would take from one point to another, and how long it takes.
+
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::Path;
+
+use olive_drab_sim::clock;
+use olive_drab_sim::field::costmap::CostMap;
+use olive_drab_sim::field::route::{Going, Mover, Stretch, distance, duration};
+use olive_drab_sim::field::scenario::short_ref;
+use olive_drab_sim::field::stats::{Stats, Weather};
+use olive_drab_sim::field::{Scenario, World};
+use olive_drab_sim::rules::ConditionKind;
+use olive_drab_terrain::Terrain;
+
+use crate::{Failure, RunArgs, replay};
+
+fn other(e: impl std::fmt::Display) -> Failure {
+    Failure::Other(e.to_string())
+}
+
+/// Runs a scenario on a terrain map and prints its log and where each
+/// unit ended up.
+pub fn run(args: &RunArgs, out: &mut impl Write) -> Result<(), Failure> {
+    let scenario = Scenario::load(&args.scenario).map_err(other)?;
+    let mut world = World::from_scenario(scenario);
+    world.run();
+    report(&world, args, out)
+}
+
+/// Prints a finished run's log and where each unit ended up, and writes
+/// the JSON log and the replay if they were asked for.
+fn report(world: &World, args: &RunArgs, out: &mut impl Write) -> Result<(), Failure> {
+    let view = world.view(args.side);
+
+    let whose = match args.side {
+        Some(side) => format!("what the {side} commander sees"),
+        None => "the master record".to_string(),
+    };
+    writeln!(out, "{}: {whose}", world.name())?;
+    if args.seed.is_some() {
+        writeln!(
+            out,
+            "No dice are rolled on a terrain map yet, so --seed changes nothing."
+        )?;
+    }
+    writeln!(out)?;
+    for entry in &view {
+        writeln!(
+            out,
+            "{}  {:<7} {}",
+            entry.time,
+            entry.to.label(),
+            entry.text
+        )?;
+    }
+
+    writeln!(out)?;
+    writeln!(out, "Units at {}:", clock::format(world.now()))?;
+    let stats = &world.scenario().stats;
+    let kinds: Vec<String> = world
+        .units()
+        .map(|u| {
+            stats
+                .unit_type(&u.kind)
+                .map_or(u.kind.clone(), |k| k.name.clone())
+        })
+        .collect();
+    let width = kinds
+        .iter()
+        .map(|k| k.chars().count())
+        .max()
+        .unwrap_or(4)
+        .max(4);
+    writeln!(
+        out,
+        "  Unit  Side    {:<width$}  Position      Moved",
+        "Type"
+    )?;
+    for (unit, kind) in world.units().zip(&kinds) {
+        if args.side.is_some_and(|s| unit.side != s) {
+            continue;
+        }
+        writeln!(
+            out,
+            "  {:<5} {:<7} {kind:<width$}  {:<13} {}",
+            unit.id,
+            unit.side.label(),
+            world.grid(unit.at),
+            distance(unit.moved_m(world.now()))
+        )?;
+    }
+
+    if let Some(path) = &args.json {
+        let file = File::create(path)
+            .map_err(|e| Failure::Other(format!("could not create {}: {e}", path.display())))?;
+        let mut file = BufWriter::new(file);
+        for entry in &view {
+            let line = serde_json::to_string(entry).map_err(other)?;
+            writeln!(file, "{line}")?;
+        }
+        file.flush()?;
+    }
+    if let Some(path) = &args.replay {
+        replay::write(world, args.side, path)?;
+        writeln!(out)?;
+        writeln!(
+            out,
+            "Replay written to {}. Open it in a web browser.",
+            path.display()
+        )?;
+    }
+    Ok(())
+}
+
+/// What `route` asks for.
+#[derive(Debug, PartialEq)]
+pub struct RouteArgs {
+    pub map: std::path::PathBuf,
+    pub stats: std::path::PathBuf,
+    pub from: String,
+    pub via: Vec<String>,
+    pub to: String,
+    /// A unit type in the stats, such as `truck`.
+    pub kind: String,
+    pub weather: Option<ConditionKind>,
+}
+
+/// Prints the way a type of unit would take from one point to another.
+pub fn route(args: &RouteArgs, out: &mut impl Write) -> Result<(), Failure> {
+    let terrain = Terrain::load(&args.map).map_err(other)?;
+    let stats = Stats::load(&args.stats).map_err(other)?;
+    let unit = stats.unit_type(&args.kind).ok_or_else(|| {
+        Failure::Other(format!(
+            "\"{}\" is not a unit type in {}; it has {}",
+            args.kind,
+            args.stats.display(),
+            stats.types.keys().cloned().collect::<Vec<_>>().join(", ")
+        ))
+    })?;
+    let frame = *terrain.frame();
+    let point = |reference: &str| {
+        let p = frame.point_of(reference).map_err(other)?;
+        if frame.contains(p) {
+            Ok(p)
+        } else {
+            Err(Failure::Other(format!(
+                "{reference} is off the {} map",
+                terrain.manifest.name
+            )))
+        }
+    };
+    let (from, to) = (point(&args.from)?, point(&args.to)?);
+    let via = args
+        .via
+        .iter()
+        .map(|v| point(v))
+        .collect::<Result<Vec<_>, _>>()?;
+    let weather = args
+        .weather
+        .map_or(Weather::CLEAR, |w| stats.weather_of([w]));
+    let map = CostMap::new(&terrain, &stats);
+    let mover = Mover::new(&map, &stats, unit, weather);
+    let route = mover.route(from, &via, to).map_err(other)?;
+    let description = mover.describe(&route, &terrain);
+    let grid = |p| short_ref(&terrain, p);
+
+    let conditions = match args.weather {
+        Some(w) => w.label().to_string(),
+        None => "clear weather".to_string(),
+    };
+    let mut asked = format!("from {}", grid(from));
+    for v in &via {
+        asked += &format!(" by way of {}", grid(*v));
+    }
+    let article = match unit.name.chars().next() {
+        Some('a' | 'e' | 'i' | 'o' | 'u' | 'A' | 'E' | 'I' | 'O' | 'U') => "An",
+        _ => "A",
+    };
+    writeln!(
+        out,
+        "{article} {} ({}) {asked} to {}, in {conditions}, on the {} map:",
+        unit.name,
+        args.kind,
+        grid(to),
+        terrain.manifest.name
+    )?;
+    if route.points.len() < 2 || route.seconds() <= 0.0 {
+        writeln!(out, "It is already there.")?;
+        return Ok(());
+    }
+    writeln!(
+        out,
+        "{} in {}, {:.0} km/h on average.",
+        distance(route.length_m()),
+        duration(route.seconds()),
+        route.length_m() / route.seconds() * 3.6
+    )?;
+    if !route.reached {
+        let end = route.end();
+        // The last point asked for is the destination.
+        let short = route
+            .asked
+            .last()
+            .map_or(0.0, |a| olive_drab_terrain::query::distance_m(end, *a));
+        writeln!(
+            out,
+            "It can get no nearer than {} to {}, so it stops at {}.",
+            distance(short),
+            grid(to),
+            grid(end)
+        )?;
+    }
+
+    if !description.crossings.is_empty() {
+        writeln!(out)?;
+        writeln!(out, "Crossings:")?;
+        for c in &description.crossings {
+            writeln!(
+                out,
+                "  after {:<11} at {}: {}",
+                duration(c.at_s),
+                grid(c.point),
+                c.done()
+            )?;
+        }
+    }
+
+    writeln!(out)?;
+    writeln!(out, "The way, stretch by stretch:")?;
+    let stretches = smoothed(&description.stretches);
+    let labels: Vec<String> = stretches
+        .iter()
+        .map(|s| format!("{} {}", s.going.preposition(), s.going.label()))
+        .collect();
+    let width = labels
+        .iter()
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(5)
+        .max(5);
+    writeln!(
+        out,
+        "  After        From          {:<width$}  Distance  Takes",
+        "Going"
+    )?;
+    for (s, label) in stretches.iter().zip(&labels) {
+        writeln!(
+            out,
+            "  {:<12} {:<13} {label:<width$}  {:<9} {}",
+            duration(s.at_s),
+            grid(s.from),
+            distance(s.length_m),
+            duration(s.seconds)
+        )?;
+    }
+    Ok(())
+}
+
+/// The stretches of a route for reading: a stretch of road or ground
+/// shorter than 15 m, such as a yard between two fields, joins the one
+/// before it. Bridges, fords and water always show.
+fn smoothed(stretches: &[Stretch]) -> Vec<Stretch> {
+    let land = |s: &Stretch| matches!(s.going, Going::Road(_) | Going::Ground { .. });
+    let mut out: Vec<Stretch> = Vec::new();
+    for s in stretches {
+        match out.last_mut() {
+            Some(last) if last.going == s.going || (s.length_m < 15.0 && land(s) && land(last)) => {
+                last.length_m += s.length_m;
+                last.seconds += s.seconds;
+            }
+            _ => out.push(s.clone()),
+        }
+    }
+    out
+}
+
+/// True when a scenario file is on a terrain map.
+pub fn is_terrain_scenario(path: &Path) -> Result<bool, Failure> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| Failure::Other(format!("could not read {}: {e}", path.display())))?;
+    Ok(olive_drab_sim::field::scenario::is_terrain_scenario(&text))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    use olive_drab_sim::units::Side;
+    use serde_json::Value;
+
+    use super::*;
+
+    /// A path from the repository's top folder.
+    fn repo(path: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(path)
+    }
+
+    fn text(f: impl FnOnce(&mut Vec<u8>) -> Result<(), Failure>) -> String {
+        let mut out = Vec::new();
+        if let Err(e) = f(&mut out) {
+            panic!("{e}");
+        }
+        String::from_utf8(out).expect("text")
+    }
+
+    /// The Sejny movement test script, run once for all the tests: it
+    /// takes a few seconds.
+    fn sejny_run() -> &'static World {
+        static WORLD: OnceLock<World> = OnceLock::new();
+        WORLD.get_or_init(|| {
+            let path = repo("data/scenarios/sejny-movement.toml");
+            let scenario = Scenario::load(&path).expect("the Sejny movement script loads");
+            let mut world = World::from_scenario(scenario);
+            world.run();
+            world
+        })
+    }
+
+    #[test]
+    fn route_tells_the_way_and_where_it_crosses_water() {
+        let args = RouteArgs {
+            map: repo("data/map/sejny"),
+            stats: repo("data/rules/stats.toml"),
+            from: "FE 5370 9770".into(),
+            via: vec![],
+            to: "FE 5359 9834".into(),
+            kind: "infantry".into(),
+            weather: None,
+        };
+        let out = text(|out| route(&args, out));
+        assert!(
+            out.starts_with(
+                "An infantry platoon on foot (infantry) from FE 5370 9770 to FE 5359 9834, in \
+                 clear weather, on the Sejny map:\n"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(": crossed the Marycha by the bridge on Wileńska\n"),
+            "{out}"
+        );
+        assert!(out.contains(" over a bridge "), "{out}");
+
+        let truck = RouteArgs {
+            kind: "lorry".into(),
+            ..args
+        };
+        let mut out = Vec::new();
+        let Err(e) = route(&truck, &mut out) else {
+            panic!("there is no lorry type");
+        };
+        assert!(
+            e.to_string().contains("\"lorry\" is not a unit type"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_run_prints_what_one_side_sees() {
+        let args = RunArgs {
+            scenario: repo("data/scenarios/sejny-movement.toml"),
+            seed: None,
+            side: Some(Side::Nato),
+            json: None,
+            replay: None,
+        };
+        let out = text(|out| report(sejny_run(), &args, out));
+        assert!(
+            out.starts_with("Sejny, movement test: what the NATO commander sees\n"),
+            "{out}"
+        );
+        assert!(
+            out.contains("  nato    N3 crossed the Marycha in its boats"),
+            "{out}"
+        );
+        assert!(out.contains("\n  N4    NATO    patrol boat"), "{out}");
+        assert!(!out.contains("Russia"), "NATO sees no Russian unit: {out}");
+    }
+
+    /// The JSON data inside a replay page.
+    fn replay_data(page: &str) -> Value {
+        let start = page
+            .find(r#"<script id="data" type="application/json">"#)
+            .expect("data");
+        let data = &page[start..];
+        let data =
+            &data[data.find('>').expect("a tag") + 1..data.find("</script>").expect("an end")];
+        serde_json::from_str(data).expect("the data is JSON")
+    }
+
+    #[test]
+    fn the_replay_holds_the_map_the_units_and_the_credits() {
+        let world = sejny_run();
+        let page = replay::page(world, None).unwrap_or_else(|e| panic!("{e}"));
+        assert!(page.contains("<title>Sejny, movement test replay</title>"));
+        assert!(page.contains(r#"<g id="land">"#), "the map is missing");
+        let data = replay_data(&page);
+        assert_eq!(data["view"], "master");
+        assert_eq!(data["units"].as_array().expect("units").len(), 8);
+        assert_eq!(data["frame"]["m_per_px"], 5.0);
+        let credits = data["credits"].to_string();
+        assert!(credits.contains("GUGiK"), "{credits}");
+        assert!(
+            credits.contains("© OpenStreetMap contributors"),
+            "{credits}"
+        );
+
+        // Russia's replay holds only Russia's units and what its
+        // commander sees.
+        let data =
+            replay_data(&replay::page(world, Some(Side::Russia)).unwrap_or_else(|e| panic!("{e}")));
+        assert_eq!(data["view"], "russia");
+        let units = data["units"].as_array().expect("units");
+        assert_eq!(units.len(), 4);
+        assert!(units.iter().all(|u| u["side"] == "russia"));
+        assert!(!data["events"].to_string().contains("N3"));
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "olive-drab"
-description = "Runs an Olive Drab scenario headless and prints its event log, and answers questions about a map's ground."
+description = "Runs an Olive Drab scenario headless and prints its event log, answers questions about a map's ground and the routes over it, and writes replays."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

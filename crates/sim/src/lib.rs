@@ -37,12 +37,16 @@
 //! | Dice | [`dice`] |
 //! | Every GM judgment call, as a placeholder formula | [`judgment`] |
 //! | The event log | [`events`] |
+//!
+//! Free movement on a real terrain map, located by grid reference instead
+//! of sectors, lives in [`field`].
 
 pub mod clock;
 pub mod contact;
 pub mod control;
 pub mod dice;
 pub mod events;
+pub mod field;
 pub mod judgment;
 pub mod map;
 pub mod movement;

@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The replay: a run on a terrain map as one web page that plays it back
+//! on the map.
+//!
+//! The page is a single file with everything in it, so it opens from a
+//! folder with no server and no network. Its map is the `land` drawing of
+//! the terrain package's `preview.svg`, which `olive-drab-mapgen` draws
+//! at 5 m to a pixel; the units, their tracks and the log come from the
+//! run. The template is `replay.html`, beside this file.
+
+use std::path::Path;
+
+use olive_drab_sim::field::World;
+use olive_drab_sim::field::world::Unit;
+use olive_drab_sim::units::Side;
+use olive_drab_terrain::{DM_PER_M, Point};
+use serde_json::{Value, json};
+
+use crate::Failure;
+
+const TEMPLATE: &str = include_str!("replay.html");
+
+/// Writes the replay of a finished run. With a side, it holds only what
+/// that side's commander may see: their own units and their own view of
+/// the log.
+pub fn write(world: &World, side: Option<Side>, path: &Path) -> Result<(), Failure> {
+    let page = page(world, side)?;
+    std::fs::write(path, page)
+        .map_err(|e| Failure::Other(format!("could not write {}: {e}", path.display())))
+}
+
+/// The replay page's HTML.
+pub fn page(world: &World, side: Option<Side>) -> Result<String, Failure> {
+    let preview = world.scenario().terrain_dir.join("preview.svg");
+    let land = std::fs::read_to_string(&preview)
+        .ok()
+        .and_then(|svg| land_group(&svg));
+    let (land, px) = match land {
+        Some((group, width_px)) => (group, Some(width_px)),
+        None => (String::new(), None),
+    };
+    let data = data(world, side, px);
+    // Inside a script element, "</" must not appear as it is.
+    let data = serde_json::to_string(&data)
+        .map_err(|e| Failure::Other(e.to_string()))?
+        .replace("</", "<\\/");
+    let title = format!("{} replay", world.name());
+    Ok(TEMPLATE
+        .replace("{{TITLE}}", &escape(&title))
+        .replace("{{LAND}}", &land)
+        .replace("{{DATA}}", &data))
+}
+
+/// The `land` group of a map preview, and its width in pixels.
+fn land_group(svg: &str) -> Option<(String, f64)> {
+    let start = svg.find(r#"<g id="land">"#)?;
+    let end = start + svg[start..].find("</g></defs>")? + "</g>".len();
+    let group = &svg[start..end];
+    let image = &group[group.find("<image ")?..];
+    let width = image
+        .split_once(r#"width=""#)?
+        .1
+        .split_once('"')?
+        .0
+        .parse()
+        .ok()?;
+    Some((group.to_string(), width))
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Metres east and north of the map's south-west corner, to the
+/// decimetre.
+fn metres(p: Point) -> [f64; 2] {
+    let d = f64::from(DM_PER_M);
+    [f64::from(p[0]) / d, f64::from(p[1]) / d]
+}
+
+fn tenths(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+
+fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
+    let scenario = world.scenario();
+    let terrain = &scenario.terrain;
+    let frame = *terrain.frame();
+    let shown = |s: Side| side.is_none_or(|v| v == s);
+
+    let units: Vec<Value> = world
+        .units()
+        .filter(|u| shown(u.side))
+        .map(|u| unit(world, u))
+        .collect();
+    let events: Vec<Value> = world
+        .view(side)
+        .iter()
+        .map(|e| {
+            json!({
+                "t": e.at.seconds(),
+                "time": e.time,
+                "to": e.to.label(),
+                "text": e.text,
+                "unit": e.event.unit(),
+            })
+        })
+        .collect();
+    let sites: Vec<Value> = terrain
+        .sites
+        .iter()
+        .filter_map(|s| {
+            let p = frame.point_of(&s.grid_ref).ok()?;
+            let [x, y] = metres(p);
+            Some(json!({
+                "name": s.name,
+                "kind": s.kind,
+                "tier": s.tier,
+                "ref": world.grid(p),
+                "x": tenths(x),
+                "y": tenths(y),
+            }))
+        })
+        .collect();
+    let places: Vec<Value> = terrain
+        .features
+        .places
+        .iter()
+        .filter(|p| frame.contains(p.at))
+        .map(|p| {
+            let [x, y] = metres(p.at);
+            json!({ "name": p.name, "kind": p.kind, "x": tenths(x), "y": tenths(y) })
+        })
+        .collect();
+    let conditions: Vec<Value> = scenario
+        .conditions
+        .iter()
+        .filter(|c| c.until > scenario.start && c.from < scenario.end)
+        .map(|c| {
+            json!({
+                "kind": c.kind.label(),
+                "from": c.from.max(scenario.start).seconds(),
+                "until": c.until.min(scenario.end).seconds(),
+            })
+        })
+        .collect();
+    let sides: serde_json::Map<String, Value> = scenario
+        .sides
+        .iter()
+        .filter(|(s, _)| shown(**s))
+        .map(|(s, name)| (s.label().to_lowercase(), json!(name)))
+        .collect();
+
+    json!({
+        "name": world.name(),
+        "map": terrain.manifest.name,
+        "view": side.map_or("master".to_string(), |s| s.label().to_lowercase()),
+        "start": scenario.start.seconds(),
+        "end": scenario.end.seconds(),
+        "frame": grid_frame(world, width_px),
+        "sides": sides,
+        "units": units,
+        "events": events,
+        "sites": sites,
+        "places": places,
+        "conditions": conditions,
+        "credits": credits(&terrain.manifest.sources),
+    })
+}
+
+/// The credits the map's sources ask for, one for each set of terms: the
+/// sources it covers, then the terms, such as `BDOT10k, NMT and NMPT:
+/// Główny Urząd Geodezji i Kartografii (GUGiK), ...`. The page shows
+/// them beside the map, as the preview does.
+fn credits(sources: &[olive_drab_terrain::Source]) -> Vec<String> {
+    let mut terms: Vec<(&str, Vec<&str>)> = Vec::new();
+    for s in sources {
+        // "NMT, the terrain model" is NMT.
+        let name = s.name.split(',').next().unwrap_or(&s.name).trim();
+        match terms.iter_mut().find(|(t, _)| *t == s.licence) {
+            Some((_, names)) => names.push(name),
+            None => terms.push((&s.licence, vec![name])),
+        }
+    }
+    terms
+        .into_iter()
+        .map(|(licence, names)| {
+            let names = match names.split_last() {
+                Some((last, [])) => last.to_string(),
+                Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+                None => String::new(),
+            };
+            format!("{names}: {}.", licence.trim_end_matches('.'))
+        })
+        .collect()
+}
+
+/// What the page needs to draw the map and read grid references off it.
+fn grid_frame(world: &World, width_px: Option<f64>) -> Value {
+    let frame = *world.scenario().terrain.frame();
+    let (w, h) = (f64::from(frame.width_m), f64::from(frame.height_m));
+    // The 100 km squares the map touches, with their letters.
+    let mut squares = Vec::new();
+    let mut zone_band = String::new();
+    let first = |v: i32| v.div_euclid(100_000) * 100_000;
+    let mut e0 = first(frame.west_m);
+    while e0 < frame.west_m + frame.width_m as i32 {
+        let mut n0 = first(frame.south_m);
+        while n0 < frame.south_m + frame.height_m as i32 {
+            let inside = frame.from_utm(
+                f64::from(e0.max(frame.west_m)) + 0.5,
+                f64::from(n0.max(frame.south_m)) + 0.5,
+            );
+            let reference = frame.grid_ref(inside, 1);
+            let mut words = reference.split(' ');
+            zone_band = words.next().unwrap_or_default().to_string();
+            let letters = words.next().unwrap_or_default();
+            squares.push(json!({ "letters": letters, "e0": e0, "n0": n0 }));
+            n0 += 100_000;
+        }
+        e0 += 100_000;
+    }
+    json!({
+        "west_m": frame.west_m,
+        "south_m": frame.south_m,
+        "width_m": w,
+        "height_m": h,
+        "m_per_px": width_px.map_or(5.0, |px| w / px),
+        "zone_band": zone_band,
+        "squares": squares,
+    })
+}
+
+fn unit(world: &World, u: &Unit) -> Value {
+    let stats = &world.scenario().stats;
+    let kind = stats.unit_type(&u.kind);
+    let point = |t: f64, p: Point| {
+        let [x, y] = metres(p);
+        json!([tenths(t), tenths(x), tenths(y)])
+    };
+    let legs: Vec<Value> = u
+        .legs
+        .iter()
+        .map(|leg| {
+            let t0 = f64::from(leg.start.seconds());
+            let along = |r: &olive_drab_sim::field::route::Route| -> Vec<Value> {
+                r.points
+                    .iter()
+                    .zip(&r.times)
+                    .map(|(p, t)| point(t0 + t, *p))
+                    .collect()
+            };
+            let mut v = json!({
+                "order": leg.order,
+                "start": leg.start.seconds(),
+                "points": along(&leg.route),
+            });
+            if leg.planned != leg.route {
+                v["planned"] = json!(along(&leg.planned));
+            }
+            v
+        })
+        .collect();
+    let [x, y] = metres(u.start);
+    json!({
+        "id": u.id,
+        "name": u.name,
+        "side": u.side.label().to_lowercase(),
+        "type": u.kind,
+        "type_name": kind.map(|k| k.name.clone()),
+        "moves": kind.map(|k| k.moves.label()),
+        "water": kind.map(|k| !matches!(k.water, olive_drab_sim::field::stats::Water::None)),
+        "footprint_m": kind.map(|k| k.footprint_m),
+        "start": [tenths(x), tenths(y)],
+        "legs": legs,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_land_group_comes_out_whole() {
+        let svg = r##"<svg><defs><g id="land">
+<image width="2000" height="2000" xlink:href="data:x"/>
+<path d="M0 0H1"/>
+</g></defs><g transform="translate(80 110)"><use xlink:href="#land"/></g></svg>"##;
+        let (group, width) = land_group(svg).expect("a land group");
+        assert!(group.starts_with(r#"<g id="land">"#));
+        assert!(group.ends_with("<path d=\"M0 0H1\"/>\n</g>"));
+        assert_eq!(width, 2000.0);
+        assert_eq!(land_group("<svg></svg>"), None);
+    }
+
+    #[test]
+    fn sources_with_the_same_terms_share_one_credit() {
+        let source = |name: &str, licence: &str| olive_drab_terrain::Source {
+            name: name.into(),
+            used_for: String::new(),
+            date: String::new(),
+            url: String::new(),
+            licence: licence.into(),
+        };
+        let credits = credits(&[
+            source("BDOT10k", "Free to use"),
+            source("NMT, the terrain model", "Free to use"),
+            source("NMPT, the surface model", "Free to use"),
+            source("OpenStreetMap", "© OpenStreetMap contributors, ODbL 1.0."),
+        ]);
+        assert_eq!(
+            credits,
+            [
+                "BDOT10k, NMT and NMPT: Free to use.",
+                "OpenStreetMap: © OpenStreetMap contributors, ODbL 1.0.",
+            ]
+        );
+    }
+}

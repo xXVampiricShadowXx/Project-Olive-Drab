@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>{{TITLE}}</title>
+<style>
+/* VOICE work: an after-action replay a war-game designer checks route by route
+   IDEA the operations map on a planning table, played back like a video
+   PICTURE the terrain map itself, with each unit's symbol moving along its route
+   COLOUR white ground, an olive drab band, NATO blue and Russian red symbols, signal yellow for now
+   TYPE the system sans, bold for the title and the clock, tabular figures for times and grid references
+   LAYOUT laptop: band, sticky player bar, map beside units and log; phone: band, bar, map, units, log */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121410);--ink:light-dark(#16180f,#e9ebdc);--muted:light-dark(#5d6150,#a5a993);--rule:light-dark(#d9dccb,#33372a);--panel:light-dark(#f4f5ee,#1b1e16);--band:light-dark(#434b26,#2b3119);--band-ink:#f3f5e6;--nato:light-dark(#0b63c4,#5aa9ff);--russia:light-dark(#c8102e,#ff6b7d);--nato-fill:#80e0ff;--russia-fill:#ff8080;--now:#ffd21f;--sym:#111111;--halo:#ffffff}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+:root{padding-top:env(safe-area-inset-top,0px)}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.pad{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+header{background:var(--band);color:var(--band-ink);margin-top:calc(-1*env(safe-area-inset-top,0px));padding-block:calc(env(safe-area-inset-top,0px) + 18px) 16px;display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(26px,3.2vw,36px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px;font-weight:750}
+header p{margin:0;max-width:70ch;color:color-mix(in srgb,var(--band-ink) 82%,transparent)}
+.views{display:flex;gap:0;border:1px solid color-mix(in srgb,var(--band-ink) 45%,transparent);border-radius:8px;overflow:hidden}
+.views button{background:none;border:0;color:var(--band-ink);font:inherit;padding:8px 14px;min-height:40px;cursor:pointer}
+.views button[aria-pressed=true]{background:var(--band-ink);color:var(--band);font-weight:650}
+body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:6}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--rule);padding-block:10px;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px 16px;align-items:center}
+.play{width:46px;height:46px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);cursor:pointer;display:grid;place-items:center}
+.play:focus-visible,.views button:focus-visible,.mapui button:focus-visible,.unitlist button:focus-visible,.log button:focus-visible{outline:3px solid var(--now);outline-offset:2px}
+.play svg{width:18px;height:18px}
+.clock{font-size:clamp(22px,2.6vw,30px);font-weight:750;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.scrub{position:relative;height:46px}
+.lane{position:absolute;left:0;right:0;top:8px;height:22px;border-radius:4px;background:var(--panel);border:1px solid var(--rule);overflow:hidden}
+.wx{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--nato) 22%,transparent) 0 4px,transparent 4px 8px)}
+.tick{position:absolute;top:3px;bottom:3px;width:2px;margin-left:-1px;border-radius:1px;background:var(--muted)}
+.tick.nato{background:var(--nato)}
+.tick.russia{background:var(--russia)}
+.scrub input{position:absolute;left:0;right:0;top:0;width:100%;height:38px;margin:0;background:none;-webkit-appearance:none;appearance:none;cursor:pointer}
+.scrub input::-webkit-slider-runnable-track{height:38px;background:none}
+.scrub input::-moz-range-track{height:38px;background:none}
+.scrub input::-webkit-slider-thumb{-webkit-appearance:none;width:6px;height:34px;margin-top:2px;border-radius:3px;background:var(--now);border:1px solid var(--sym)}
+.scrub input::-moz-range-thumb{width:6px;height:34px;border-radius:3px;background:var(--now);border:1px solid var(--sym)}
+.ends{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.speed{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:6px;padding:6px 8px}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:0;height:max(540px,calc(100svh - 74px))}
+.mapbox{position:relative;overflow:hidden;background:light-dark(#eef0e6,#0c0d0a);touch-action:none;border-right:1px solid var(--rule)}
+#map{position:absolute;inset:0;width:100%;height:100%;cursor:grab;user-select:none;-webkit-user-select:none}
+#map.dragging{cursor:grabbing}
+#map text{font-family:inherit;paint-order:stroke;stroke:var(--halo);stroke-linejoin:round}
+.mapui{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px}
+.mapui button{width:40px;height:40px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);font:600 18px/1 inherit;cursor:pointer;box-shadow:0 1px 2px #0002}
+.mapui button.word{width:auto;padding:0 10px;font-size:13px}
+.readout{position:absolute;left:12px;bottom:12px;background:color-mix(in srgb,var(--bg) 90%,transparent);border:1px solid var(--rule);border-radius:6px;padding:4px 8px;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scalebar{position:absolute;right:12px;bottom:12px;background:color-mix(in srgb,var(--bg) 90%,transparent);border:1px solid var(--rule);border-radius:6px;padding:4px 8px 6px;font-size:13px;text-align:center}
+.scalebar i{display:block;height:6px;border:2px solid var(--ink);border-top:0;margin-top:2px}
+aside{display:grid;grid-template-rows:minmax(0,auto) minmax(0,1fr);overflow:hidden}
+aside h2{font-size:16px;margin:0;padding:12px 16px 8px;letter-spacing:-.01em}
+.units{border-bottom:1px solid var(--rule);overflow:auto;max-height:46svh}
+.unitlist,.log{list-style:none;margin:0;padding:0 8px 10px}
+.unitlist button{display:grid;grid-template-columns:34px minmax(0,1fr);gap:2px 10px;align-items:center;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:8px;color:inherit;font:inherit;cursor:pointer}
+.unitlist button:hover{background:var(--panel)}
+.unitlist button[aria-pressed=true]{background:color-mix(in srgb,var(--now) 30%,var(--bg))}
+.unitlist svg{grid-row:span 2;width:34px;height:30px;overflow:visible}
+.unitlist b{font-weight:650}
+.unitlist small{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.logbox{overflow:auto;position:relative}
+.log button{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 10px;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:6px 8px;color:inherit;font:inherit;font-size:14px;cursor:pointer}
+.log button:hover{background:var(--panel)}
+.log time{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap;font-size:13px;padding-top:1px}
+.log .who{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;background:var(--muted);vertical-align:1px}
+.log .nato .who{background:var(--nato)}
+.log .russia .who{background:var(--russia)}
+.log li.later{opacity:.42}
+.log li.current button{background:color-mix(in srgb,var(--now) 26%,var(--bg))}
+.log li.mine button{box-shadow:inset 3px 0 0 var(--ink)}
+.key{font-size:13px;color:var(--muted);padding:4px 16px 14px}
+.key summary{cursor:pointer;color:var(--ink)}
+.credit{font-size:13px;color:var(--muted);margin:0;padding:0 16px 14px}
+.empty{padding:6px 16px;color:var(--muted)}
+@media (max-width:860px){
+main{display:block;height:auto}
+.mapbox{height:min(74svh,100vw);min-height:340px;border-right:0;border-bottom:1px solid var(--rule)}
+aside{display:block}
+.units{max-height:none}
+.logbox{max-height:70svh}
+.bar{grid-template-columns:auto minmax(0,1fr) auto;gap:8px 12px}
+.clock{font-size:22px}
+.scrub{grid-column:1/-1;grid-row:2}
+.speed span{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="pad">
+  <div>
+    <h1 id="name">Replay</h1>
+    <p id="about"></p>
+  </div>
+  <div class="views" id="views" role="group" aria-label="Whose picture" hidden></div>
+</header>
+<div class="bar pad">
+  <button class="play" id="play" type="button" aria-label="Play"></button>
+  <output class="clock" id="clock" for="time">D1 00:00</output>
+  <div class="scrub">
+    <div class="lane" id="lane"></div>
+    <input id="time" type="range" min="0" max="1" step="1" value="0" aria-label="Time in the run">
+    <div class="ends"><span id="t0"></span><span id="t1"></span></div>
+  </div>
+  <label class="speed"><span>Speed</span>
+    <select id="speed" aria-label="Playback speed: game seconds for each real second">
+      <option value="10">10&times;</option>
+      <option value="60" selected>60&times;</option>
+      <option value="300">300&times;</option>
+      <option value="1200">1200&times;</option>
+    </select>
+  </label>
+</div>
+<main>
+  <section class="mapbox" aria-label="Map">
+    <svg id="map" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="Terrain map with the units">
+      <g id="view">
+        {{LAND}}
+        <g id="places"></g>
+        <g id="sites"></g>
+        <g id="trails"></g>
+        <g id="marks"></g>
+      </g>
+    </svg>
+    <div class="mapui">
+      <button type="button" id="zin" aria-label="Zoom in">+</button>
+      <button type="button" id="zout" aria-label="Zoom out">&minus;</button>
+      <button type="button" id="fit" class="word">Units</button>
+      <button type="button" id="all" class="word">Map</button>
+    </div>
+    <div class="readout" id="readout"></div>
+    <div class="scalebar"><span id="scalelabel"></span><i id="scaleline"></i></div>
+  </section>
+  <aside>
+    <section class="units">
+      <h2>Units</h2>
+      <ul class="unitlist" id="unitlist"></ul>
+      <details class="key"><summary>Map key</summary>
+        <p>A blue rectangle is a NATO unit and a red diamond a Russian one. Inside, a cross is infantry, an oval is tracked, two wheels underneath are wheeled, a hull is a boat, and a wave underneath means it can cross water. The pale ring is the ground the unit covers. A solid line is where it has been, a dashed line where its order takes it next. Diamonds on the map are objectives, darkest for primary; rings are protected sites.</p>
+      </details>
+      <p class="credit" id="credit" hidden></p>
+    </section>
+    <section class="logbox" id="logbox">
+      <h2>Log</h2>
+      <ol class="log" id="log"></ol>
+    </section>
+  </aside>
+</main>
+<script id="data" type="application/json">{{DATA}}</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const F = D.frame;
+const MPP = F.m_per_px;
+const PW = F.width_m / MPP, PH = F.height_m / MPP;
+const px = (x, y) => [x / MPP, (F.height_m - y) / MPP];
+
+/* Clock and grid references, as the engine writes them. */
+const pad = (n, w) => String(Math.floor(n)).padStart(w, '0');
+const stamp = t => {
+  const s = Math.round(t), day = Math.floor(s / 86400) + 1, r = s % 86400;
+  const sec = r % 60;
+  return `D${day} ${pad(r / 3600, 2)}:${pad(r / 60 % 60, 2)}` + (sec ? `:${pad(sec, 2)}` : '');
+};
+const grid = (x, y) => {
+  const e = F.west_m + x, n = F.south_m + y;
+  const sq = F.squares.find(q => e >= q.e0 && e < q.e0 + 100000 && n >= q.n0 && n < q.n0 + 100000);
+  return sq ? `${sq.letters} ${pad((e - sq.e0) / 10, 4)} ${pad((n - sq.n0) / 10, 4)}` : 'off the grid';
+};
+
+/* Each unit's track: one list of moments and places across all its moves. */
+const units = D.units.map(u => {
+  const T = [D.start], X = [u.start[0]], Y = [u.start[1]];
+  for (const leg of u.legs) for (const [t, x, y] of leg.points) { T.push(t); X.push(x); Y.push(y); }
+  const legs = u.legs.map(l => ({...l, end: l.points[l.points.length - 1][0], plan: l.planned || l.points}));
+  return {...u, T, X, Y, legs};
+});
+const at = (u, t) => {
+  const T = u.T;
+  let lo = 0, hi = T.length - 1;
+  if (t >= T[hi]) return [u.X[hi], u.Y[hi], hi];
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (T[mid] <= t) lo = mid; else hi = mid - 1; }
+  const j = lo + 1, f = T[j] > T[lo] ? (t - T[lo]) / (T[j] - T[lo]) : 1;
+  return [u.X[lo] + (u.X[j] - u.X[lo]) * f, u.Y[lo] + (u.Y[j] - u.Y[lo]) * f, lo];
+};
+const legAt = (u, t) => u.legs.find(l => l.start <= t && t < l.end);
+
+/* Unit symbols, drawn in screen pixels around the unit's place. */
+const symbol = u => {
+  const friend = u.side === 'nato';
+  const frame = friend
+    ? '<rect x="-13" y="-9" width="26" height="18" rx="1"/>'
+    : '<path d="M0 -14L14 0L0 14L-14 0Z"/>';
+  const fill = friend ? 'var(--nato-fill)' : 'var(--russia-fill)';
+  const w = friend ? 9 : 6, h = friend ? 6 : 6, foot = friend ? 9 : 14;
+  let inside = '';
+  if (u.moves === 'on foot') inside = `<path d="M${-w} ${-h}L${w} ${h}M${-w} ${h}L${w} ${-h}"/>`;
+  else if (u.moves === 'tracked') inside = `<ellipse rx="${w - 1}" ry="${h - 2}" fill="none"/>`;
+  else if (u.moves === 'boat') inside = `<path d="M-8 -2H8L5 4H-5Z" fill="var(--sym)"/>`;
+  let under = '';
+  if (u.moves === 'wheeled') under += `<circle cx="-5" cy="${foot + 4}" r="2.6" fill="var(--halo)"/><circle cx="5" cy="${foot + 4}" r="2.6" fill="var(--halo)"/>`;
+  if (u.water && u.moves !== 'boat') {
+    const y = foot + (u.moves === 'wheeled' ? 10 : 4);
+    under += `<path d="M-9 ${y}q2.25 -3 4.5 0t4.5 0t4.5 0t4.5 0" fill="none"/>`;
+  }
+  return `<g fill="${fill}" stroke="var(--sym)" stroke-width="1.6" stroke-linejoin="round">${frame}${inside}${under}</g>`;
+};
+
+/* The page's text. */
+$('name').textContent = D.name;
+const forces = [D.sides.nato, D.sides.russia].filter(Boolean).join(' against the ');
+const whose = D.view === 'master' ? 'The whole picture, both sides' : `What the ${D.view === 'nato' ? 'NATO' : 'Russian'} commander sees`;
+$('about').textContent = `${forces ? forces + ', on' : 'On'} the ${D.map} terrain map from ${stamp(D.start)} to ${stamp(D.end)}. ${whose}. Units move and cross water by the engine's placeholder stats; they do not see or fight each other yet.`;
+if ((D.credits || []).length) { $('credit').textContent = `Map data: ${D.credits.join(' ')}`; $('credit').hidden = false; }
+$('t0').textContent = stamp(D.start);
+$('t1').textContent = stamp(D.end);
+const range = $('time');
+range.min = D.start; range.max = D.end;
+const span = Math.max(1, D.end - D.start);
+const pct = t => ((t - D.start) / span * 100).toFixed(3) + '%';
+$('lane').innerHTML =
+  D.conditions.map(c => `<div class="wx" style="left:${pct(c.from)};width:calc(${pct(c.until)} - ${pct(c.from)})" title="${esc(c.kind)}, ${stamp(c.from)} to ${stamp(c.until)}"></div>`).join('') +
+  D.events.filter(e => e.unit).map(e => `<span class="tick ${esc(e.to)}" style="left:${pct(e.t)}"></span>`).join('');
+
+/* Whose picture: the whole record can be filtered to one side. */
+let side = null;
+const views = $('views');
+if (D.view === 'master') {
+  views.hidden = false;
+  views.innerHTML = [['', 'Both sides'], ['nato', 'NATO'], ['russia', 'Russia']]
+    .map(([k, l]) => `<button type="button" data-side="${k}" aria-pressed="${k === '' ? 'true' : 'false'}">${l}</button>`).join('');
+  views.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    side = b.dataset.side || null;
+    for (const o of views.children) o.setAttribute('aria-pressed', String(o === b));
+    build(); draw();
+  });
+}
+const visible = u => !side || u.side === side;
+const shownEvent = e => !side || e.to === 'public' || e.to === side;
+
+/* Places and sites, once. */
+const label = (x, y, text, size, weight, fill) =>
+  `<text data-x="${x}" data-y="${y}" data-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="middle">${esc(text)}</text>`;
+$('places').innerHTML = D.places
+  .filter(p => p.kind === 'town' || p.kind === 'village')
+  .map(p => { const [x, y] = px(p.x, p.y); return label(x, y, p.name, p.kind === 'town' ? 15 : 12, p.kind === 'town' ? 700 : 500, '#3b3f30'); }).join('');
+const tierFill = {primary: 'var(--sym)', secondary: '#6b6f5c', tertiary: 'var(--halo)'};
+$('sites').innerHTML = D.sites.map(s => {
+  const [x, y] = px(s.x, s.y);
+  const shape = s.tier === 'protected'
+    ? '<circle r="4" fill="none" stroke="#6b6f5c" stroke-width="1.5"/>'
+    : `<path d="M0 -6L6 0L0 6L-6 0Z" fill="${tierFill[s.tier] || 'var(--halo)'}" stroke="var(--sym)" stroke-width="1.2"/>`;
+  return `<g class="site" data-x="${x}" data-y="${y}"><title>${esc(s.name)}, ${esc(s.tier)}, ${esc(s.ref)}</title>${shape}</g>`;
+}).join('');
+if (!document.getElementById('land')) {
+  const r = document.createElementNS(NS, 'rect');
+  r.setAttribute('width', PW); r.setAttribute('height', PH); r.setAttribute('fill', 'var(--panel)');
+  $('view').prepend(r);
+}
+
+/* Units: a footprint, a trail, the planned way on, and the symbol. */
+let selected = null;
+const parts = new Map();
+const build = () => {
+  const trails = [], marks = [];
+  for (const u of units) {
+    if (!visible(u)) continue;
+    const c = u.side === 'nato' ? 'var(--nato)' : 'var(--russia)';
+    const r = (u.footprint_m || 0) / 2 / MPP;
+    trails.push(`<g id="tr-${esc(u.id)}"><circle class="fp" r="${r}" fill="${c}" fill-opacity=".12" stroke="${c}" stroke-opacity=".5" stroke-width="1" vector-effect="non-scaling-stroke"/><polyline class="ahead" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 5" stroke-opacity=".8" vector-effect="non-scaling-stroke"/><polyline class="done" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>`);
+    marks.push(`<g id="mk-${esc(u.id)}" class="mk"><circle class="sel" r="21" fill="var(--now)" stroke="var(--sym)" stroke-width="1.2" visibility="hidden"/>${symbol(u)}<text x="19" y="5" font-size="13" font-weight="700" fill="var(--sym)" stroke-width="3.5">${esc(u.id)}</text></g>`);
+  }
+  $('trails').innerHTML = trails.join('');
+  $('marks').innerHTML = marks.join('');
+  parts.clear();
+  for (const u of units) {
+    if (!visible(u)) continue;
+    const g = $('tr-' + u.id);
+    parts.set(u.id, {fp: g.querySelector('.fp'), ahead: g.querySelector('.ahead'), done: g.querySelector('.done'), mark: $('mk-' + u.id), k: -1});
+  }
+  $('unitlist').innerHTML = units.filter(visible).map(u => `<li><button type="button" data-unit="${esc(u.id)}" aria-pressed="${u.id === selected}"><svg viewBox="-17 -16 34 34" aria-hidden="true">${symbol(u)}</svg><span><b>${esc(u.id)}</b> ${esc(u.name)}</span><small id="st-${esc(u.id)}"></small></button></li>`).join('') || '<li class="empty">No units on this side.</li>';
+  $('log').innerHTML = D.events.map((e, i) => shownEvent(e)
+    ? `<li data-i="${i}" class="${e.unit && e.unit === selected ? 'mine' : ''}"><button type="button" class="${esc(e.to)}"><time>${esc(e.time.replace(/^D\d+ /, ''))}</time><span><span class="who" title="${esc(e.to)}"></span>${esc(e.text)}</span></button></li>` : '').join('');
+  lastCurrent = -2;
+};
+
+/* The view: which part of the map fills the box, in map pixels. */
+const svg = $('map');
+let vx = 0, vy = 0, vw = PW;
+const box = () => svg.getBoundingClientRect();
+const k = () => vw / Math.max(1, box().width);
+const setView = () => {
+  const b = box(), vh = vw * b.height / Math.max(1, b.width);
+  svg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
+};
+const fitTo = (x0, y0, x1, y1) => {
+  const b = box(), aspect = b.height / Math.max(1, b.width);
+  const w = Math.max(x1 - x0, (y1 - y0) / aspect, 1500 / MPP);
+  vw = Math.min(w * 1.15, PW * 1.2);
+  const vh = vw * aspect;
+  vx = (x0 + x1) / 2 - vw / 2; vy = (y0 + y1) / 2 - vh / 2;
+  draw();
+};
+const fitUnits = () => {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const u of units) if (visible(u)) for (let i = 0; i < u.T.length; i++) {
+    const [x, y] = px(u.X[i], u.Y[i]);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if (x0 === Infinity) fitTo(0, 0, PW, PH); else fitTo(x0, y0, x1, y1);
+};
+const zoom = (factor, cx, cy) => {
+  const b = box();
+  const mx = vx + (cx - b.left) * k(), my = vy + (cy - b.top) * k();
+  vw = Math.min(PW * 1.5, Math.max(80, vw * factor));
+  vx = mx - (cx - b.left) * k(); vy = my - (cy - b.top) * k();
+  draw();
+};
+const NICE = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
+
+/* Drawing a moment. */
+let t = D.start, lastCurrent = -2;
+const draw = () => {
+  setView();
+  const kk = k();
+  for (const el of $('places').children) {
+    el.setAttribute('x', el.dataset.x); el.setAttribute('y', el.dataset.y);
+    el.setAttribute('font-size', el.dataset.size * kk); el.setAttribute('stroke-width', 3.5 * kk);
+  }
+  for (const el of $('sites').children) el.setAttribute('transform', `translate(${el.dataset.x} ${el.dataset.y}) scale(${kk})`);
+  for (const u of units) {
+    const p = parts.get(u.id); if (!p) continue;
+    const [x, y, i] = at(u, t), [sx, sy] = px(x, y);
+    p.mark.setAttribute('transform', `translate(${sx.toFixed(2)} ${sy.toFixed(2)}) scale(${kk})`);
+    p.mark.querySelector('.sel').setAttribute('visibility', u.id === selected ? 'visible' : 'hidden');
+    p.fp.setAttribute('cx', sx); p.fp.setAttribute('cy', sy);
+    if (p.k !== i) {
+      p.k = i;
+      p.base = [];
+      for (let j = 0; j <= i; j++) { const [a, b] = px(u.X[j], u.Y[j]); p.base.push(`${a.toFixed(1)},${b.toFixed(1)}`); }
+    }
+    p.done.setAttribute('points', p.base.join(' ') + ` ${sx.toFixed(1)},${sy.toFixed(1)}`);
+    const leg = legAt(u, t);
+    if (leg) {
+      const rest = leg.plan.filter(q => q[0] > t).map(q => px(q[1], q[2]).map(v => v.toFixed(1)).join(','));
+      p.ahead.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ` + rest.join(' '));
+    } else p.ahead.setAttribute('points', '');
+    const st = $('st-' + u.id);
+    if (st) {
+      const here = grid(x, y);
+      if (leg) {
+        const last = leg.plan[leg.plan.length - 1];
+        st.textContent = `Moving to ${grid(last[1], last[2])}, due ${stamp(Math.ceil(last[0])).replace(/^D\d+ /, '')}. Now ${here}`;
+      } else st.textContent = (u.legs.some(l => l.start <= t) ? 'Halted at ' : 'Waiting at ') + here;
+    }
+  }
+  const m = 110 * kk * MPP, nice = NICE.filter(n => n <= m).pop() || 50;
+  $('scaleline').style.width = (nice / MPP / kk).toFixed(0) + 'px';
+  $('scalelabel').textContent = nice >= 1000 ? `${nice / 1000} km` : `${nice} m`;
+  $('clock').textContent = stamp(t);
+  range.value = Math.round(t);
+  let current = -1;
+  for (let i = 0; i < D.events.length; i++) if (D.events[i].t <= t) current = i;
+  if (current !== lastCurrent) {
+    lastCurrent = current;
+    for (const li of $('log').children) {
+      const i = +li.dataset.i;
+      li.classList.toggle('later', D.events[i].t > t);
+      li.classList.toggle('current', i === current);
+    }
+    const cur = $('log').querySelector('li.current'), lb = $('logbox');
+    if (cur && lb.scrollHeight > lb.clientHeight) {
+      const top = cur.offsetTop, bottom = top + cur.offsetHeight;
+      if (top < lb.scrollTop || bottom > lb.scrollTop + lb.clientHeight) lb.scrollTop = Math.max(0, bottom - lb.clientHeight * 0.75);
+    }
+  }
+};
+
+/* Playing. */
+let playing = false, last = 0;
+const icon = () => {
+  $('play').innerHTML = playing
+    ? '<svg viewBox="0 0 18 18"><rect x="3" y="2" width="4" height="14" fill="currentColor"/><rect x="11" y="2" width="4" height="14" fill="currentColor"/></svg>'
+    : '<svg viewBox="0 0 18 18"><path d="M4 2L16 9L4 16Z" fill="currentColor"/></svg>';
+  $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+};
+const frame = now => {
+  if (!playing) return;
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  t = Math.min(D.end, t + dt * +$('speed').value);
+  draw();
+  if (t >= D.end) { playing = false; icon(); return; }
+  requestAnimationFrame(frame);
+};
+const play = on => {
+  playing = on && t < D.end;
+  icon();
+  if (playing) { last = performance.now(); requestAnimationFrame(frame); }
+};
+$('play').addEventListener('click', () => { if (!playing && t >= D.end) t = D.start; play(!playing); });
+range.addEventListener('input', () => { t = +range.value; draw(); });
+document.addEventListener('keydown', e => {
+  if (e.key === ' ' && !e.target.closest('button,select,input,summary')) { e.preventDefault(); play(!playing); }
+});
+$('log').addEventListener('click', e => {
+  const li = e.target.closest('li[data-i]'); if (!li) return;
+  const ev = D.events[+li.dataset.i];
+  t = ev.t; if (ev.unit) select(ev.unit, false); draw();
+});
+const select = (id, centre) => {
+  selected = selected === id && centre ? null : id;
+  for (const b of $('unitlist').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.unit === selected));
+  for (const li of $('log').children) li.classList.toggle('mine', !!selected && D.events[+li.dataset.i].unit === selected);
+  const u = units.find(v => v.id === selected);
+  if (u && centre) { const [x, y] = at(u, t), [sx, sy] = px(x, y), b = box(); vx = sx - vw / 2; vy = sy - vw * b.height / b.width / 2; }
+  draw();
+};
+$('unitlist').addEventListener('click', e => { const b = e.target.closest('button[data-unit]'); if (b) select(b.dataset.unit, true); });
+
+/* Moving the map: drag, wheel, pinch and the buttons. */
+const pointers = new Map();
+let pinch = 0;
+svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); svg.classList.add('dragging'); });
+svg.addEventListener('pointermove', e => {
+  const b = box();
+  const mx = vx + (e.clientX - b.left) * k(), my = vy + (e.clientY - b.top) * k();
+  $('readout').textContent = `${F.zone_band} ${grid(mx * MPP, F.height_m - my * MPP)}`;
+  if (!pointers.has(e.pointerId)) return;
+  const [ox, oy] = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size === 1) { vx -= (e.clientX - ox) * k(); vy -= (e.clientY - oy) * k(); draw(); }
+  else if (pointers.size === 2) {
+    const [a, c] = [...pointers.values()], d = Math.hypot(a[0] - c[0], a[1] - c[1]);
+    if (pinch) zoom(pinch / d, (a[0] + c[0]) / 2, (a[1] + c[1]) / 2);
+    pinch = d;
+  }
+});
+const up = e => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = 0; if (!pointers.size) svg.classList.remove('dragging'); };
+svg.addEventListener('pointerup', up);
+svg.addEventListener('pointercancel', up);
+svg.addEventListener('pointerleave', () => { $('readout').textContent = `${F.zone_band} grid: point at the map`; });
+svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.18 : 1 / 1.18, e.clientX, e.clientY); }, {passive: false});
+const centre = () => { const b = box(); return [b.left + b.width / 2, b.top + b.height / 2]; };
+$('zin').addEventListener('click', () => zoom(1 / 1.5, ...centre()));
+$('zout').addEventListener('click', () => zoom(1.5, ...centre()));
+$('fit').addEventListener('click', fitUnits);
+$('all').addEventListener('click', () => fitTo(0, 0, PW, PH));
+const ro = new ResizeObserver(() => draw());
+ro.observe(svg);
+
+/* Open at the busiest moment of the run, paused. */
+let best = [-1, D.start];
+for (let i = 0; i <= 400; i++) {
+  const s = D.start + span * i / 400;
+  const n = units.filter(u => legAt(u, s)).length;
+  if (n > best[0]) best = [n, s];
+}
+t = Math.round(best[1]);
+$('readout').textContent = `${F.zone_band} grid: point at the map`;
+build(); icon(); fitUnits();
+}
+</script>
+</body>
+</html>

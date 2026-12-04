@@ -38,3 +38,8 @@ jobs:
         run: |
           cargo run --locked -p olive-drab -- at FE 5374 9773
           cargo run --locked -p olive-drab -- between FE 5281 9574 to FE 5374 9773
+
+      - name: Move units on the Sejny map, and ask for a route
+        run: |
+          cargo run --locked -p olive-drab -- run data/scenarios/sejny-movement.toml --replay target/sejny-replay.html
+          cargo run --locked -p olive-drab -- route FE 5300 9600 to FE 5450 9600 --as infantry-with-boats

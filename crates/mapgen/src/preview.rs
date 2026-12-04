@@ -4,6 +4,12 @@
 //! protected sites, numbered as in the report, and the 1 km grid with its
 //! MGRS labels. An inset shows the town, where most sites are, at twice
 //! the scale.
+//!
+//! The map itself is drawn once, as the `land` group in `<defs>`, and
+//! used for both the main map and the inset. The engine's replay page
+//! (`crates/cli/src/replay.rs`) takes that group whole, from
+//! `<g id="land">` to `</g></defs>`, and reads the scale from the width
+//! of its first image: keep them so, or change the replay with them.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;

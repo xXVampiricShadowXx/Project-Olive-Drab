@@ -1,0 +1,582 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! Unit and terrain stats: `data/rules/stats.toml`.
+//!
+//! Every number in the file is a placeholder for the rule owner to set,
+//! listed as S1 to S6 in `crates/README.md`:
+//!
+//! - **S1, speed:** each way of moving on land (on foot, wheeled, tracked)
+//!   has a speed on each kind of road and on each kind of land cover, and
+//!   a factor for wet ground.
+//! - **S2, slope:** each 1% of uphill grade adds a share to the time
+//!   taken; so does each 1% of downhill grade beyond an easy grade.
+//!   Steeper ground than a way of moving's limit cannot be crossed.
+//! - **S3, water:** seconds to cross a ditch, a stream or a ford; and, for
+//!   units that cross rivers or lakes away from bridges, their speed on
+//!   the water and the time to get into it.
+//! - **S4, barriers:** which barriers block each way of moving, and the
+//!   seconds to cross the others.
+//! - **S5, weather:** how much longer moving takes in each condition, on
+//!   roads and off them.
+//! - **S6, unit types:** each type's way of moving, which water it can
+//!   cross, and its footprint.
+//!
+//! The crossing rules themselves are the rule owner's (4 December 2026):
+//! a road bridge carries everyone, a footbridge or a path only people on
+//! foot, a river can be crossed away from a bridge only by a boat or a
+//! river-crossing vehicle, and a lake only by amphibious and naval units.
+//! [`super::costmap`] applies them.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use olive_drab_terrain::{BarrierKind, Cover, RoadKind};
+use serde::{Deserialize, Serialize};
+
+use crate::error::{parse_toml, read_file};
+use crate::rules::ConditionKind;
+use crate::{Error, Result};
+
+/// Seconds per metre at 1 km/h.
+const S_PER_M_AT_1_KMH: f64 = 3.6;
+
+/// Every kind of road, track and path, in the map's order.
+pub const ROAD_KINDS: [RoadKind; 10] = [
+    RoadKind::Trunk,
+    RoadKind::Main,
+    RoadKind::Collector,
+    RoadKind::Local,
+    RoadKind::Access,
+    RoadKind::Internal,
+    RoadKind::Ride,
+    RoadKind::Alley,
+    RoadKind::Cycleway,
+    RoadKind::Path,
+];
+
+/// The land covers a unit can stand on, with a speed each.
+pub const LAND_COVERS: [Cover; 8] = [
+    Cover::Open,
+    Cover::Orchard,
+    Cover::Scrub,
+    Cover::Woods,
+    Cover::Built,
+    Cover::Paved,
+    Cover::Building,
+    Cover::Pit,
+];
+
+/// Every kind of barrier.
+pub const BARRIER_KINDS: [BarrierKind; 7] = [
+    BarrierKind::Hedge,
+    BarrierKind::TreeRow,
+    BarrierKind::Wall,
+    BarrierKind::Escarpment,
+    BarrierKind::Embankment,
+    BarrierKind::Cutting,
+    BarrierKind::Levee,
+];
+
+/// A way of moving on land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    Foot,
+    Wheeled,
+    Tracked,
+}
+
+impl Way {
+    pub const ALL: [Way; 3] = [Way::Foot, Way::Wheeled, Way::Tracked];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Way::Foot => "foot",
+            Way::Wheeled => "wheeled",
+            Way::Tracked => "tracked",
+        }
+    }
+
+    /// Whether this way of moving can use a kind of road at all: paths,
+    /// cycle paths and alleys carry people on foot only.
+    pub fn can_use(self, road: RoadKind) -> bool {
+        self == Way::Foot || !road.is_foot_only()
+    }
+}
+
+/// How a unit type moves: one way of moving on land, or by boat on water
+/// only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Moves {
+    Foot,
+    Wheeled,
+    Tracked,
+    Boat,
+}
+
+impl Moves {
+    /// The way of moving on land, or `None` for a boat.
+    pub fn way(self) -> Option<Way> {
+        match self {
+            Moves::Foot => Some(Way::Foot),
+            Moves::Wheeled => Some(Way::Wheeled),
+            Moves::Tracked => Some(Way::Tracked),
+            Moves::Boat => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Moves::Foot => "on foot",
+            Moves::Wheeled => "wheeled",
+            Moves::Tracked => "tracked",
+            Moves::Boat => "boat",
+        }
+    }
+}
+
+/// Which water a land unit can cross away from a bridge or a ford.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Water {
+    /// None: it crosses only by bridges and fords.
+    #[default]
+    None,
+    /// A boat or a river-crossing vehicle: rivers, but not lakes.
+    Rivers,
+    /// Amphibious: rivers and lakes.
+    RiversAndLakes,
+}
+
+/// S1 to S4 for one way of moving on land. Speeds are in km/h.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Moving {
+    pub name: String,
+    /// S1: the speed on each kind of road, track and path.
+    pub roads: BTreeMap<RoadKind, f64>,
+    /// S1: the speed off the roads on each kind of land cover.
+    pub ground: BTreeMap<Cover, f64>,
+    /// S1: multiplies the off-road speed on wet ground.
+    pub wet: f64,
+    /// S2: the share of time each 1% of uphill grade adds.
+    pub uphill: f64,
+    /// S2: the share of time each 1% of downhill grade beyond
+    /// `easy_downhill_percent` adds.
+    pub downhill: f64,
+    pub easy_downhill_percent: f64,
+    /// S2: ground steeper than this, in percent, cannot be crossed.
+    pub max_grade_percent: f64,
+    /// S3: seconds to cross a ditch, a stream or a ford.
+    pub ditch: f64,
+    pub stream: f64,
+    pub ford: f64,
+    /// S4: the barriers it cannot cross.
+    pub blocked_by: Vec<BarrierKind>,
+    /// S4: seconds to cross each other barrier.
+    pub barriers: BTreeMap<BarrierKind, f64>,
+}
+
+impl Moving {
+    /// Seconds per metre on a kind of road, or `None` where it cannot go.
+    pub fn road_pace(&self, road: RoadKind) -> Option<f64> {
+        pace(self.roads.get(&road).copied().unwrap_or(0.0))
+    }
+
+    /// Seconds per metre off the roads, or `None` where it cannot go.
+    pub fn ground_pace(&self, cover: Cover, wet: bool) -> Option<f64> {
+        let speed = self.ground.get(&cover).copied().unwrap_or(0.0);
+        pace(if wet { speed * self.wet } else { speed })
+    }
+
+    /// How many times as long the going takes on a grade, in percent,
+    /// positive uphill: 1 on the flat. `None` where it is too steep.
+    pub fn slope_factor(&self, grade_percent: f64) -> Option<f64> {
+        // A hair of slack, so a grade worked out a little differently on
+        // two paths over the same ground gets the same answer.
+        if grade_percent.abs() > self.max_grade_percent + 1e-9 {
+            return None;
+        }
+        Some(if grade_percent >= 0.0 {
+            1.0 + self.uphill * grade_percent
+        } else {
+            1.0 + self.downhill * (-grade_percent - self.easy_downhill_percent).max(0.0)
+        })
+    }
+
+    /// Seconds to cross a barrier, or `None` if it blocks this way of
+    /// moving.
+    pub fn barrier_seconds(&self, kind: BarrierKind) -> Option<f64> {
+        if self.blocked_by.contains(&kind) {
+            None
+        } else {
+            Some(self.barriers.get(&kind).copied().unwrap_or(0.0))
+        }
+    }
+
+    /// The fastest speed anywhere, in km/h.
+    pub fn top_kmh(&self) -> f64 {
+        self.roads
+            .values()
+            .chain(self.ground.values())
+            .fold(0.0, |a, &b| a.max(b))
+    }
+
+    fn check(&self, way: Way) -> std::result::Result<(), String> {
+        for kind in ROAD_KINDS {
+            match (way.can_use(kind), self.roads.get(&kind)) {
+                (true, None) => return Err(format!("roads has no speed for {}", key(&kind))),
+                (false, Some(_)) => {
+                    return Err(format!(
+                        "roads gives a speed for {}, which carries people on foot only",
+                        key(&kind)
+                    ));
+                }
+                _ => {}
+            }
+        }
+        for cover in LAND_COVERS {
+            if !self.ground.contains_key(&cover) {
+                return Err(format!("ground has no speed for {}", key(&cover)));
+            }
+        }
+        if let Some(cover) = self.ground.keys().find(|c| !LAND_COVERS.contains(c)) {
+            return Err(format!(
+                "ground gives a speed for {}; water is crossed by the water rules and the unit types' water speeds",
+                key(cover)
+            ));
+        }
+        let speeds = self.roads.values().chain(self.ground.values());
+        if speeds.clone().any(|s| !s.is_finite() || *s < 0.0) {
+            return Err("a speed is below 0".into());
+        }
+        if self.roads.values().all(|s| *s == 0.0) {
+            return Err("every road speed is 0".into());
+        }
+        for (name, value) in [
+            ("wet", self.wet),
+            ("uphill", self.uphill),
+            ("downhill", self.downhill),
+            ("easy_downhill_percent", self.easy_downhill_percent),
+            ("ditch", self.ditch),
+            ("stream", self.stream),
+            ("ford", self.ford),
+        ] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(format!("{name} is below 0"));
+            }
+        }
+        if self.max_grade_percent.is_nan() || self.max_grade_percent <= 0.0 {
+            return Err("max_grade_percent must be above 0".into());
+        }
+        for kind in BARRIER_KINDS {
+            let blocked = self.blocked_by.contains(&kind);
+            match (blocked, self.barriers.get(&kind)) {
+                (true, Some(_)) => {
+                    return Err(format!("{} is in both blocked_by and barriers", key(&kind)));
+                }
+                (false, None) => {
+                    return Err(format!(
+                        "{} is in neither blocked_by nor barriers",
+                        key(&kind)
+                    ));
+                }
+                (false, Some(s)) if !s.is_finite() || *s < 0.0 => {
+                    return Err(format!("barriers gives {} below 0 seconds", key(&kind)));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Seconds per metre at a speed in km/h, or `None` at 0.
+fn pace(kmh: f64) -> Option<f64> {
+    (kmh > 0.0).then(|| S_PER_M_AT_1_KMH / kmh)
+}
+
+/// A value's name in the stats file, such as `tree_row`.
+fn key<T: Serialize>(value: &T) -> String {
+    toml::Value::try_from(value)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_else(|| "?".into())
+}
+
+/// S5: how many times as long moving takes in a condition.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Weather {
+    pub roads: f64,
+    pub off_road: f64,
+}
+
+impl Weather {
+    /// Clear weather: no change.
+    pub const CLEAR: Weather = Weather {
+        roads: 1.0,
+        off_road: 1.0,
+    };
+
+    /// Two conditions together: on roads and off them, only the larger
+    /// slowing applies.
+    pub fn worst(self, other: Weather) -> Weather {
+        Weather {
+            roads: self.roads.max(other.roads),
+            off_road: self.off_road.max(other.off_road),
+        }
+    }
+}
+
+/// S6: a type of unit.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitType {
+    /// Its key in the file, such as `infantry`.
+    #[serde(skip)]
+    pub id: String,
+    /// What it is, such as `infantry platoon on foot`.
+    pub name: String,
+    pub moves: Moves,
+    /// The water it can cross away from bridges and fords.
+    #[serde(default)]
+    pub water: Water,
+    /// Its speed on the water, in km/h: a boat's speed, or a land unit's
+    /// when it crosses water.
+    #[serde(default)]
+    pub water_kmh: Option<f64>,
+    /// For a land unit that crosses water: minutes each time it goes into
+    /// the water.
+    #[serde(default)]
+    pub into_water_minutes: Option<f64>,
+    /// The width of ground it covers, in metres.
+    pub footprint_m: f64,
+}
+
+impl UnitType {
+    /// Seconds per metre on the water, if it moves on water at all.
+    pub fn water_pace(&self) -> Option<f64> {
+        self.water_kmh.and_then(pace)
+    }
+
+    /// Seconds it takes to go into the water.
+    pub fn into_water_s(&self) -> f64 {
+        self.into_water_minutes.unwrap_or(0.0) * 60.0
+    }
+
+    fn check(&self) -> std::result::Result<(), String> {
+        let positive = |v: Option<f64>| v.is_some_and(|v| v.is_finite() && v > 0.0);
+        match (self.moves, self.water) {
+            (Moves::Boat, Water::None) => {
+                if !positive(self.water_kmh) {
+                    return Err("a boat needs a water_kmh above 0".into());
+                }
+                if self.into_water_minutes.is_some() {
+                    return Err(
+                        "a boat is always in the water: leave out into_water_minutes".into(),
+                    );
+                }
+            }
+            (Moves::Boat, _) => {
+                return Err("a boat moves only on water: leave out water".into());
+            }
+            (_, Water::None) => {
+                if self.water_kmh.is_some() || self.into_water_minutes.is_some() {
+                    return Err(
+                        "water_kmh and into_water_minutes need water = \"rivers\" or \"rivers_and_lakes\""
+                            .into(),
+                    );
+                }
+            }
+            (_, _) => {
+                if !positive(self.water_kmh) {
+                    return Err("a unit that crosses water needs a water_kmh above 0".into());
+                }
+                if self
+                    .into_water_minutes
+                    .is_some_and(|m| !m.is_finite() || m < 0.0)
+                {
+                    return Err("into_water_minutes is below 0".into());
+                }
+            }
+        }
+        if !(self.footprint_m.is_finite() && self.footprint_m > 0.0) {
+            return Err("footprint_m must be above 0".into());
+        }
+        Ok(())
+    }
+}
+
+/// The whole stats file.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stats {
+    pub moving: BTreeMap<Way, Moving>,
+    pub weather: BTreeMap<ConditionKind, Weather>,
+    pub types: BTreeMap<String, UnitType>,
+}
+
+impl Stats {
+    /// Reads and checks a stats file.
+    pub fn load(path: &Path) -> Result<Stats> {
+        let mut stats: Stats = parse_toml(&read_file(path)?, path)?;
+        stats
+            .finish()
+            .map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
+        Ok(stats)
+    }
+
+    /// Reads and checks stats from text.
+    pub fn parse(text: &str) -> Result<Stats> {
+        let mut stats: Stats = toml::from_str(text).map_err(|e| Error::new(e.to_string()))?;
+        stats.finish().map_err(Error::new)?;
+        Ok(stats)
+    }
+
+    fn finish(&mut self) -> std::result::Result<(), String> {
+        for way in Way::ALL {
+            let moving = self
+                .moving
+                .get(&way)
+                .ok_or_else(|| format!("there is no [moving.{}] table", way.label()))?;
+            moving
+                .check(way)
+                .map_err(|e| format!("[moving.{}]: {e}", way.label()))?;
+        }
+        for kind in ConditionKind::ALL {
+            let w = self
+                .weather
+                .get(&kind)
+                .ok_or_else(|| format!("there is no [weather.{}] table", key(&kind)))?;
+            if !(w.roads >= 1.0
+                && w.off_road >= 1.0
+                && w.roads.is_finite()
+                && w.off_road.is_finite())
+            {
+                return Err(format!(
+                    "[weather.{}]: weather can only slow units, so both numbers must be at least 1",
+                    key(&kind)
+                ));
+            }
+        }
+        if self.types.is_empty() {
+            return Err("there are no unit types".into());
+        }
+        for (id, t) in &mut self.types {
+            t.id = id.clone();
+            t.check().map_err(|e| format!("[types.{id}]: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// The stats for a way of moving.
+    pub fn moving(&self, way: Way) -> &Moving {
+        &self.moving[&way]
+    }
+
+    /// A unit type by its key.
+    pub fn unit_type(&self, id: &str) -> Option<&UnitType> {
+        self.types.get(id)
+    }
+
+    /// The weather's effect: the largest of the conditions given, or
+    /// clear weather if none.
+    pub fn weather_of(&self, conditions: impl IntoIterator<Item = ConditionKind>) -> Weather {
+        conditions
+            .into_iter()
+            .filter_map(|c| self.weather.get(&c).copied())
+            .fold(Weather::CLEAR, Weather::worst)
+    }
+
+    /// A unit type's fastest speed anywhere, in km/h.
+    pub fn top_kmh(&self, unit: &UnitType) -> f64 {
+        let land = unit.moves.way().map_or(0.0, |w| self.moving(w).top_kmh());
+        land.max(unit.water_kmh.unwrap_or(0.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::data_dir;
+
+    pub(crate) fn stats() -> Stats {
+        Stats::load(&data_dir().join("rules/stats.toml")).expect("data/rules/stats.toml loads")
+    }
+
+    #[test]
+    fn the_stats_file_loads() {
+        let s = stats();
+        assert_eq!(s.types["infantry"].moves, Moves::Foot);
+        assert_eq!(s.types["infantry"].id, "infantry");
+        let foot = s.moving(Way::Foot);
+        // 4 km/h on a road is 0.9 seconds a metre.
+        assert_eq!(foot.road_pace(RoadKind::Local), Some(0.9));
+        assert_eq!(s.moving(Way::Wheeled).road_pace(RoadKind::Path), None);
+        assert_eq!(
+            s.moving(Way::Wheeled).ground_pace(Cover::Woods, false),
+            None
+        );
+        assert_eq!(foot.ground_pace(Cover::Open, true), Some(2.4));
+        assert_eq!(
+            s.moving(Way::Wheeled).barrier_seconds(BarrierKind::Hedge),
+            None
+        );
+        assert_eq!(foot.barrier_seconds(BarrierKind::Hedge), Some(30.0));
+        assert_eq!(s.top_kmh(&s.types["tank"]), 40.0);
+        assert_eq!(s.top_kmh(&s.types["patrol-boat"]), 20.0);
+    }
+
+    #[test]
+    fn slope_slows_and_stops() {
+        let s = stats();
+        let foot = s.moving(Way::Foot);
+        assert_eq!(foot.slope_factor(0.0), Some(1.0));
+        assert!((foot.slope_factor(10.0).unwrap() - 1.4).abs() < 1e-9);
+        assert_eq!(foot.slope_factor(-10.0), Some(1.0), "an easy descent");
+        assert!((foot.slope_factor(-20.0).unwrap() - 1.2).abs() < 1e-9);
+        assert_eq!(s.moving(Way::Wheeled).slope_factor(45.0), None);
+    }
+
+    #[test]
+    fn only_the_worst_weather_counts() {
+        let s = stats();
+        assert_eq!(s.weather_of([]), Weather::CLEAR);
+        let both = s.weather_of([ConditionKind::HeavyRain, ConditionKind::PoorVisibility]);
+        assert_eq!(both, s.weather[&ConditionKind::PoorVisibility]);
+    }
+
+    #[test]
+    fn mistakes_in_the_file_say_where() {
+        let text = std::fs::read_to_string(data_dir().join("rules/stats.toml")).unwrap();
+        let bad = text.replace(
+            "roads = { trunk = 60, main = 50,",
+            "roads = { path = 5, trunk = 60, main = 50,",
+        );
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(
+            e.contains("[moving.wheeled]") && e.contains("on foot only"),
+            "{e}"
+        );
+        let bad = text.replace("blocked_by = [\"wall\"]", "blocked_by = []");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("wall is in neither"), "{e}");
+        let bad = text.replace(
+            "moves = \"boat\"\nwater_kmh = 20.0",
+            "moves = \"boat\"\nwater = \"rivers\"\nwater_kmh = 20.0",
+        );
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("[types.patrol-boat]"), "{e}");
+        let bad = text.replace(
+            "off_road = 1.3\n\n[weather.poor",
+            "off_road = 0.8\n\n[weather.poor",
+        );
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("only slow"), "{e}");
+    }
+}

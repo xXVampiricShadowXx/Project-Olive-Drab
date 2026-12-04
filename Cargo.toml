@@ -20,3 +20,16 @@ toml = "1.2.3"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# Debug builds and tests optimise the map crates and every dependency a
+# little. The route finder searches millions of map cells, and without
+# this a debug run of the Sejny movement test takes 14 seconds instead of
+# 2. Debug information and overflow checks stay on.
+[profile.dev.package.olive-drab-sim]
+opt-level = 1
+
+[profile.dev.package.olive-drab-terrain]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 1

@@ -1,0 +1,208 @@
+# Sejny, movement test: an engine test script on the real terrain map.
+#
+# This file moves units of every type around Sejny for a morning, to test
+# free movement: routes over real ground, the crossing rules for the
+# Marycha and the lakes, weather, and new orders that stop a unit on the
+# move. It is a test fixture for the code, not a designed scenario, and
+# the rule owner may replace it. Units do not see or fight each other yet.
+# Run it, and write a replay to watch in a web browser, with:
+#
+#     cargo run --release -p olive-drab -- run data/scenarios/sejny-movement.toml --replay sejny-replay.html
+#
+# Paths are relative to this file. Grid references are MGRS, as on the
+# map: FE 5374 9773 is the 10 m square in 100 km square FE, zone 34U.
+
+name = "Sejny, movement test"
+# A scenario on a terrain map names the map's folder and the stats file
+# where a sector scenario names a sector map.
+terrain = "../map/sejny"
+stats = "../rules/stats.toml"
+start = "08:00"
+end = "11:00"
+
+[sides.nato]
+name = "NATO company team in Sejny"
+
+[sides.russia]
+name = "Russian forward detachment"
+
+# Each unit names its type in the stats file: infantry,
+# infantry-with-boats, truck, wheeled-carrier, tracked-carrier, tank or
+# patrol-boat. It must start where its type can stand: a boat on water, a
+# vehicle outside woods and buildings.
+
+[[units]]
+id = "N1"
+name = "1st platoon"
+side = "nato"
+type = "infantry"
+at = "FE 5370 9770"
+
+[[units]]
+id = "N2"
+name = "supply column"
+side = "nato"
+type = "truck"
+at = "FE 4900 9800"
+
+[[units]]
+id = "N3"
+name = "3rd platoon with assault boats"
+side = "nato"
+type = "infantry-with-boats"
+at = "FE 5300 9600"
+
+[[units]]
+id = "N4"
+name = "patrol boat"
+side = "nato"
+type = "patrol-boat"
+at = "FE 5230 9986"
+
+[[units]]
+id = "R1"
+name = "tank platoon"
+side = "russia"
+type = "tank"
+at = "FE 5650 9400"
+
+[[units]]
+id = "R2"
+name = "amphibious carrier platoon"
+side = "russia"
+type = "tracked-carrier"
+at = "FE 5600 9500"
+
+[[units]]
+id = "R3"
+name = "supply trucks"
+side = "russia"
+type = "truck"
+at = "FE 5640 9380"
+
+[[units]]
+id = "R4"
+name = "motor rifle platoon"
+side = "russia"
+type = "infantry"
+at = "FE 5550 9450"
+
+# The weather when an order starts holds for that whole move.
+
+[[conditions]]
+kind = "heavy_rain"
+from = "09:00"
+until = "09:40"
+
+[[conditions]]
+kind = "poor_visibility"
+from = "10:30"
+until = "11:00"
+
+# Orders: `move` goes to `to`, passing each `via` point in turn; `hold`
+# stops the unit where it is. A new order for a moving unit stops it and
+# starts from where it is. `at_least_minutes` makes a move deliberate:
+# it takes at least that long. Orders are numbered N1-1, N1-2 and so on
+# unless they give an `id`.
+
+[[orders]]
+at = "08:00"
+unit = "R1"
+action = "move"
+to = "FE 5371 9758"
+via = ["FE 5460 9367"]
+purpose = "Cross the Marycha on the DK16 bridge, then make for the police headquarters."
+
+[[orders]]
+at = "08:05"
+unit = "N1"
+action = "move"
+to = "FE 5359 9834"
+purpose = "Cross the Marycha and secure the town office."
+
+[[orders]]
+at = "08:10"
+unit = "N2"
+action = "move"
+to = "FE 5373 9800"
+purpose = "Bring supplies from the west to the fire station."
+
+[[orders]]
+at = "08:10"
+unit = "R1"
+action = "move"
+to = "FE 5261 9812"
+purpose = "New task on the way: go for the 110 kV substation west of the river."
+
+[[orders]]
+at = "08:10"
+unit = "R4"
+action = "move"
+to = "FE 5378 9528"
+purpose = "Seize the bridge on the minor road south of town."
+
+[[orders]]
+at = "08:15"
+unit = "R2"
+action = "move"
+to = "FE 5378 9528"
+purpose = "Follow the motor rifle platoon to the southern bridge."
+
+[[orders]]
+at = "08:20"
+unit = "N4"
+action = "move"
+to = "FE 5275 9990"
+via = ["FE 5210 9975"]
+purpose = "Patrol the lake."
+
+
+[[orders]]
+at = "08:30"
+unit = "N3"
+action = "move"
+to = "FE 5450 9600"
+purpose = "Cross the Marycha away from the bridges, in the boats."
+
+[[orders]]
+at = "08:30"
+unit = "R3"
+action = "move"
+to = "FE 5374 9773"
+purpose = "Bring fuel to the county office. Trucks cannot drive into the building, so they stop beside it."
+
+[[orders]]
+at = "08:13"
+unit = "N2"
+action = "hold"
+purpose = "Halt short of town."
+
+[[orders]]
+at = "09:05"
+unit = "N4"
+action = "move"
+to = "FE 5359 9834"
+purpose = "A test of the crossing rules: sent to the town office, the boat goes as near as the water takes it, along the Marycha from the lake."
+
+[[orders]]
+at = "09:10"
+unit = "N2"
+action = "move"
+to = "FE 5373 9800"
+purpose = "Go on to the fire station, in the rain."
+
+[[orders]]
+at = "09:20"
+unit = "R2"
+action = "move"
+to = "FE 5180 9986"
+via = ["FE 5240 9986"]
+purpose = "Swim across the lake west of town."
+
+[[orders]]
+at = "10:00"
+unit = "N1"
+action = "move"
+to = "FE 5374 9773"
+at_least_minutes = 40
+purpose = "Go back to the county office slowly, clearing the streets."
