@@ -15,6 +15,12 @@
 //! contact, the file names the sector rules' `judgment` and `timing`
 //! files, whose response windows, dice, band (J3), consequences (J4) and
 //! default responses (J5) the map keeps, and a `seed` for the dice.
+//!
+//! Each side may have **ways** on and off the map: places on the map's
+//! edge, or stretches of it, such as the road to Lithuania. A unit with an
+//! `arrives` time comes onto the map then, by one of its side's ways, and
+//! a unit leaves the map by an order to `leave` by one (C3 in
+//! `crates/README.md`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -46,6 +52,8 @@ pub struct Scenario {
     pub end: Time,
     /// Each side's name, such as `NATO battle group`.
     pub sides: BTreeMap<Side, String>,
+    /// Each side's ways on and off the map.
+    pub ways: BTreeMap<Side, Vec<Way>>,
     pub units: Vec<UnitSetup>,
     pub conditions: Vec<ConditionWindow>,
     /// Orders in the order they arrive.
@@ -88,6 +96,49 @@ pub struct UnitSetup {
     /// Its unit type in the stats, such as `infantry`.
     pub kind: String,
     pub at: Point,
+    /// When it comes onto the map, by one of its side's ways, if it is
+    /// not there from the start.
+    pub arrives: Option<Time>,
+}
+
+/// How near a way a unit that arrives later must start, and how near the
+/// map's edge a way must lie, in metres.
+pub const ON_WAY_M: f64 = 100.0;
+
+/// A way on or off the map for one side: a place on the map's edge, or a
+/// straight stretch of it, where its units come onto the map and leave
+/// it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Way {
+    /// Such as `DK16 east, toward Lithuania`.
+    pub name: String,
+    /// One end of the stretch, and the other: the same point for a way
+    /// that is one place.
+    pub from: Point,
+    pub to: Point,
+}
+
+impl Way {
+    /// The point of the way nearest `p`.
+    pub fn nearest(&self, p: Point) -> Point {
+        let (a, b) = (self.from, self.to);
+        let d = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
+        let length2 = d[0] * d[0] + d[1] * d[1];
+        if length2 == 0.0 {
+            return a;
+        }
+        let f = ((f64::from(p[0] - a[0]) * d[0] + f64::from(p[1] - a[1]) * d[1]) / length2)
+            .clamp(0.0, 1.0);
+        [
+            a[0] + (d[0] * f).round() as i32,
+            a[1] + (d[1] * f).round() as i32,
+        ]
+    }
+
+    /// How far `p` is from the way, in metres.
+    pub fn distance_m(&self, p: Point) -> f64 {
+        olive_drab_terrain::query::distance_m(p, self.nearest(p))
+    }
 }
 
 /// An order a commander submits at a set time.
@@ -120,6 +171,14 @@ pub enum Action {
     },
     /// Stop where it is, or stay.
     Hold,
+    /// Leave the map by one of the side's ways, named `by`: move to the
+    /// nearest point of it, passing each `via` point in turn, and leave
+    /// there. Getting there is a formal withdrawal from the scenario.
+    Leave {
+        by: String,
+        via: Vec<Point>,
+        at_least_minutes: Option<u32>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -154,6 +213,20 @@ fn yes() -> bool {
 #[serde(deny_unknown_fields)]
 struct SideFile {
     name: String,
+    #[serde(default)]
+    ways: Vec<WayFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WayFile {
+    name: String,
+    #[serde(default)]
+    at: Option<String>,
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -175,6 +248,8 @@ struct UnitFile {
     #[serde(rename = "type")]
     kind: String,
     at: String,
+    #[serde(default)]
+    arrives: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -190,6 +265,7 @@ struct ConditionFile {
 enum ActionKind {
     Move,
     Hold,
+    Leave,
 }
 
 #[derive(Deserialize)]
@@ -202,6 +278,8 @@ struct OrderFile {
     action: ActionKind,
     #[serde(default)]
     to: Option<String>,
+    #[serde(default)]
+    by: Option<String>,
     #[serde(default)]
     via: Vec<String>,
     #[serde(default)]
@@ -296,7 +374,13 @@ impl Scenario {
             }
         };
 
+        let (width, height) = frame.size_dm();
+        let from_edge_m = |p: Point| {
+            let dm = p[0].min(p[1]).min(width - 1 - p[0]).min(height - 1 - p[1]);
+            f64::from(dm) / 10.0
+        };
         let mut sides = BTreeMap::new();
+        let mut ways: BTreeMap<Side, Vec<Way>> = BTreeMap::new();
         for (key, s) in file.sides {
             let side = match key.as_str() {
                 "nato" => Side::Nato,
@@ -308,6 +392,41 @@ impl Scenario {
                 }
             };
             sides.insert(side, s.name);
+            let mut list: Vec<Way> = Vec::new();
+            for w in s.ways {
+                let what = format!("{side}'s way \"{}\"", w.name);
+                if list.iter().any(|o| o.name == w.name) {
+                    return Err(Error::new(format!("{what} is listed twice")));
+                }
+                let (from, to) = match (&w.at, &w.from, &w.to) {
+                    (Some(at), None, None) => {
+                        let p = point(at, &what)?;
+                        (p, p)
+                    }
+                    (None, Some(from), Some(to)) => (point(from, &what)?, point(to, &what)?),
+                    _ => {
+                        return Err(Error::new(format!(
+                            "{what} needs either `at`, for one place, or `from` and `to`, for a stretch of the map's edge"
+                        )));
+                    }
+                };
+                for p in [from, to] {
+                    if from_edge_m(p) > ON_WAY_M {
+                        return Err(Error::new(format!(
+                            "{what}: {} is {} from the map's edge; a way on and off the map must lie within {}",
+                            short_ref(&terrain, p),
+                            super::route::distance(from_edge_m(p)),
+                            super::route::distance(ON_WAY_M)
+                        )));
+                    }
+                }
+                list.push(Way {
+                    name: w.name,
+                    from,
+                    to,
+                });
+            }
+            ways.insert(side, list);
         }
         for side in Side::BOTH {
             if !sides.contains_key(&side) {
@@ -335,8 +454,22 @@ impl Scenario {
             let at = point(&u.at, &what)?;
             let mover = Mover::new(&map, &stats, kind, Weather::CLEAR);
             if !mover.can_stand(at) {
+                // Name the place to 10 m when the middle of that square is
+                // somewhere it can stand, and to 1 m when it is not, so the
+                // reference given works when copied into the file.
                 let nearest = match mover.nearest_footing(at) {
-                    Some(p) => format!("; the nearest place it can is {}", short_ref(&terrain, p)),
+                    Some(p) => {
+                        let ten = short_ref(&terrain, p);
+                        let works = frame.point_of(&ten).is_ok_and(|q| mover.can_stand(q));
+                        let named = if works {
+                            ten
+                        } else {
+                            let full = frame.grid_ref(p, 5);
+                            full.split_once(' ')
+                                .map_or(full.clone(), |(_, r)| r.to_string())
+                        };
+                        format!("; the nearest place it can is {named}")
+                    }
                     None => String::new(),
                 };
                 return Err(Error::new(format!(
@@ -344,12 +477,46 @@ impl Scenario {
                     kind.name, u.at
                 )));
             }
+            let arrives = match &u.arrives {
+                None => None,
+                Some(text) => {
+                    let t = clock::parse(text)?;
+                    if t < start || t >= end {
+                        return Err(Error::new(format!(
+                            "{what} arrives at {text}, outside the scenario's time"
+                        )));
+                    }
+                    let side_ways = &ways[&u.side];
+                    let nearest = side_ways
+                        .iter()
+                        .map(|w| w.distance_m(at))
+                        .fold(f64::INFINITY, f64::min);
+                    if side_ways.is_empty() {
+                        return Err(Error::new(format!(
+                            "{what} arrives at {text}, but {} has no way onto the map: give it [[sides.{}.ways]]",
+                            u.side,
+                            u.side.label().to_lowercase()
+                        )));
+                    }
+                    if nearest > ON_WAY_M {
+                        return Err(Error::new(format!(
+                            "{what} arrives at {text}, so it comes on by one of {}'s ways, but {} is {} from the nearest; it must be within {}",
+                            u.side,
+                            u.at,
+                            super::route::distance(nearest),
+                            super::route::distance(ON_WAY_M)
+                        )));
+                    }
+                    Some(t)
+                }
+            };
             units.push(UnitSetup {
                 id: u.id,
                 name: u.name,
                 side: u.side,
                 kind: u.kind,
                 at,
+                arrives,
             });
         }
 
@@ -373,12 +540,13 @@ impl Scenario {
         let mut order_ids = BTreeSet::new();
         let mut per_unit: BTreeMap<String, u32> = BTreeMap::new();
         for o in file.orders {
-            if !ids.contains(&o.unit) {
+            let Some(setup) = units.iter().find(|u| u.id == o.unit) else {
                 return Err(Error::new(format!(
                     "an order names unit {}, which is not in the scenario",
                     o.unit
                 )));
-            }
+            };
+            let (unit_side, arrives) = (setup.side, setup.arrives);
             let at = clock::parse(&o.at)?;
             if at < start || at >= end {
                 return Err(Error::new(format!(
@@ -393,6 +561,21 @@ impl Scenario {
                 return Err(Error::new(format!("order id {id} is used twice")));
             }
             let what = format!("order {id}");
+            if let Some(arrives) = arrives
+                && at < arrives
+            {
+                return Err(Error::new(format!(
+                    "{what} comes at {}, before {} arrives at {}",
+                    o.at,
+                    o.unit,
+                    clock::format(arrives)
+                )));
+            }
+            if o.by.is_some() && !matches!(o.action, ActionKind::Leave) {
+                return Err(Error::new(format!(
+                    "{what} names a way with `by`, which only an order to leave takes"
+                )));
+            }
             let on_contact = match o.on_contact {
                 None => None,
                 Some(_) if contact.is_none() => {
@@ -410,17 +593,43 @@ impl Scenario {
                         .transpose()?,
                 }),
             };
+            let via = || -> Result<Vec<Point>> { o.via.iter().map(|v| point(v, &what)).collect() };
             let action = match o.action {
+                ActionKind::Leave => {
+                    if o.to.is_some() {
+                        return Err(Error::new(format!(
+                            "{what} leaves the map, so it takes no `to`: name one of {unit_side}'s ways with `by`"
+                        )));
+                    }
+                    let names: Vec<&str> =
+                        ways[&unit_side].iter().map(|w| w.name.as_str()).collect();
+                    let by = o.by.clone().ok_or_else(|| {
+                        Error::new(format!(
+                            "{what} leaves the map but names no way: give `by`, one of {unit_side}'s ways"
+                        ))
+                    })?;
+                    if !names.contains(&by.as_str()) {
+                        let known = if names.is_empty() {
+                            format!("{unit_side} has no ways off the map")
+                        } else {
+                            format!("{unit_side}'s ways are \"{}\"", names.join("\", \""))
+                        };
+                        return Err(Error::new(format!(
+                            "{what} leaves by \"{by}\", which is not one of its side's ways: {known}"
+                        )));
+                    }
+                    Action::Leave {
+                        by,
+                        via: via()?,
+                        at_least_minutes: o.at_least_minutes,
+                    }
+                }
                 ActionKind::Move => {
                     let to =
                         o.to.ok_or_else(|| Error::new(format!("{what} moves but has no `to`")))?;
                     Action::Move {
                         to: point(&to, &what)?,
-                        via: o
-                            .via
-                            .iter()
-                            .map(|v| point(v, &what))
-                            .collect::<Result<_>>()?,
+                        via: via()?,
                         at_least_minutes: o.at_least_minutes,
                     }
                 }
@@ -456,12 +665,24 @@ impl Scenario {
             start,
             end,
             sides,
+            ways,
             units,
             conditions,
             orders,
             contact,
             seed: file.seed.unwrap_or(0),
         })
+    }
+}
+
+impl Scenario {
+    /// The side's way nearest a point: the one a unit starting there
+    /// comes onto the map by.
+    pub fn nearest_way(&self, side: Side, p: Point) -> Option<&Way> {
+        self.ways
+            .get(&side)?
+            .iter()
+            .min_by(|a, b| a.distance_m(p).total_cmp(&b.distance_m(p)))
     }
 }
 
@@ -472,5 +693,228 @@ pub fn short_ref(terrain: &Terrain, p: Point) -> String {
     match full.split_once(' ') {
         Some((_, rest)) => rest.to_string(),
         None => full,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use olive_drab_terrain::query::distance_m;
+
+    use super::*;
+    use crate::field::testmap::{
+        grid, m, nato_ways, scenario_on, stats, unit, valley_scenario, with_pond,
+    };
+
+    fn error(rest: &str) -> String {
+        match valley_scenario(rest, false, stats()) {
+            Ok(_) => panic!("the scenario loads:\n{rest}"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    fn order(at: &str, unit: &str, action: &str, rest: &str) -> String {
+        format!("\n[[orders]]\nat = \"{at}\"\nunit = \"{unit}\"\naction = \"{action}\"\n{rest}\n")
+    }
+
+    #[test]
+    fn a_way_is_a_place_or_a_stretch_on_the_maps_edge() {
+        let s = valley_scenario(
+            &format!(
+                "{}{}",
+                nato_ways(),
+                unit("N1", "nato", "truck", m(150.0, 20.0))
+            ),
+            false,
+            stats(),
+        )
+        .expect("the scenario loads");
+        let nato = &s.ways[&Side::Nato];
+        assert_eq!(nato.len(), 2);
+        assert_eq!(nato[0].name, "Polna east");
+        assert_eq!(nato[0].from, nato[0].to);
+        assert_ne!(nato[1].from, nato[1].to);
+        assert!(s.ways[&Side::Russia].is_empty());
+        // The point of the stretch nearest a place, and how far it is.
+        let p = nato[1].nearest(m(300.0, 500.0));
+        assert!(distance_m(p, m(300.0, 599.5)) < 0.01, "{p:?}");
+        assert!((nato[1].distance_m(m(300.0, 500.0)) - 99.5).abs() < 0.01);
+        assert_eq!(
+            s.nearest_way(Side::Nato, m(390.0, 60.0))
+                .map(|w| w.name.as_str()),
+            Some("Polna east")
+        );
+        assert_eq!(s.nearest_way(Side::Russia, m(390.0, 60.0)), None);
+
+        let way = |side: &str, name: &str, place: &str| {
+            format!(
+                "\n[[sides.{side}.ways]]\nname = \"{name}\"\n{place}\n{}",
+                unit("N1", "nato", "truck", m(150.0, 20.0))
+            )
+        };
+        let e = error(&way(
+            "russia",
+            "the middle",
+            &format!("at = \"{}\"", grid(m(200.0, 300.0))),
+        ));
+        assert_eq!(
+            e,
+            "Russia's way \"the middle\": FE 4820 9330 is 200 m from the map's edge; a way on and off the map must lie within 100 m"
+        );
+        let e = error(&way(
+            "russia",
+            "both",
+            &format!(
+                "at = \"{0}\"\nfrom = \"{0}\"\nto = \"{1}\"",
+                grid(m(230.0, 0.5)),
+                grid(m(399.0, 0.5))
+            ),
+        ));
+        assert_eq!(
+            e,
+            "Russia's way \"both\" needs either `at`, for one place, or `from` and `to`, for a stretch of the map's edge"
+        );
+        let e = error(&format!(
+            "{}{}",
+            nato_ways(),
+            way(
+                "nato",
+                "Polna east",
+                &format!("at = \"{}\"", grid(m(0.5, 50.0)))
+            )
+        ));
+        assert_eq!(e, "NATO's way \"Polna east\" is listed twice");
+    }
+
+    #[test]
+    fn a_unit_that_comes_later_starts_on_one_of_its_sides_ways() {
+        let arriving = |id: &str, side: &str, at: Point, time: &str| {
+            format!("{}arrives = \"{time}\"\n", unit(id, side, "truck", at))
+        };
+        let s = valley_scenario(
+            &format!(
+                "{}{}",
+                nato_ways(),
+                arriving("N2", "nato", m(399.0, 50.0), "08:10")
+            ),
+            false,
+            stats(),
+        )
+        .expect("the scenario loads");
+        assert_eq!(s.units[0].arrives, clock::parse("08:10").ok());
+
+        let e = error(&format!(
+            "{}{}",
+            nato_ways(),
+            arriving("N2", "nato", m(399.0, 50.0), "09:00")
+        ));
+        assert_eq!(e, "unit N2 arrives at 09:00, outside the scenario's time");
+        let e = error(&arriving("R1", "russia", m(399.0, 50.0), "08:10"));
+        assert_eq!(
+            e,
+            "unit R1 arrives at 08:10, but Russia has no way onto the map: give it [[sides.russia.ways]]"
+        );
+        let e = error(&format!(
+            "{}{}",
+            nato_ways(),
+            arriving("N2", "nato", m(250.0, 50.0), "08:10")
+        ));
+        assert_eq!(
+            e,
+            "unit N2 arrives at 08:10, so it comes on by one of NATO's ways, but 34U FE 48250 93050 is 150 m from the nearest; it must be within 100 m"
+        );
+        let e = error(&format!(
+            "{}{}{}",
+            nato_ways(),
+            arriving("N2", "nato", m(399.0, 50.0), "08:10"),
+            order("08:05", "N2", "hold", "")
+        ));
+        assert_eq!(
+            e,
+            "order N2-1 comes at 08:05, before N2 arrives at D1 08:10"
+        );
+    }
+
+    #[test]
+    fn an_order_to_leave_names_one_of_its_sides_ways() {
+        let units = format!(
+            "{}{}{}",
+            nato_ways(),
+            unit("N1", "nato", "truck", m(150.0, 20.0)),
+            unit("R1", "russia", "truck", m(350.0, 400.0))
+        );
+        let s = valley_scenario(
+            &format!(
+                "{units}{}",
+                order("08:05", "N1", "leave", "by = \"Polna east\"")
+            ),
+            false,
+            stats(),
+        )
+        .expect("the scenario loads");
+        assert_eq!(
+            s.orders[0].order.action,
+            Action::Leave {
+                by: "Polna east".into(),
+                via: vec![],
+                at_least_minutes: None
+            }
+        );
+
+        let wrong = |rest: &str| error(&format!("{units}{rest}"));
+        assert_eq!(
+            wrong(&order("08:05", "N1", "leave", "by = \"Polna west\"")),
+            "order N1-1 leaves by \"Polna west\", which is not one of its side's ways: NATO's ways are \"Polna east\", \"the north edge\""
+        );
+        assert_eq!(
+            wrong(&order("08:05", "N1", "leave", "")),
+            "order N1-1 leaves the map but names no way: give `by`, one of NATO's ways"
+        );
+        assert_eq!(
+            wrong(&order(
+                "08:05",
+                "N1",
+                "leave",
+                &format!("by = \"Polna east\"\nto = \"{}\"", grid(m(399.0, 50.0)))
+            )),
+            "order N1-1 leaves the map, so it takes no `to`: name one of NATO's ways with `by`"
+        );
+        assert_eq!(
+            wrong(&order(
+                "08:05",
+                "N1",
+                "move",
+                &format!("by = \"Polna east\"\nto = \"{}\"", grid(m(399.0, 50.0)))
+            )),
+            "order N1-1 names a way with `by`, which only an order to leave takes"
+        );
+        assert_eq!(
+            wrong(&order("08:05", "R1", "leave", "by = \"the south edge\"")),
+            "order R1-1 leaves by \"the south edge\", which is not one of its side's ways: Russia has no ways off the map"
+        );
+    }
+
+    #[test]
+    fn a_unit_where_it_cannot_stand_is_told_where_it_can_to_the_metre() {
+        // The truck stands in the pond, 7 m from its west shore. The middle
+        // of the 10 m square on that shore is water, so the place it can
+        // stand is given to the metre.
+        let Err(e) = scenario_on(
+            with_pond(),
+            &unit("N1", "nato", "truck", m(262.0, 415.0)),
+            false,
+            stats(),
+        ) else {
+            panic!("a truck in a pond");
+        };
+        let e = e.to_string();
+        let (_, named) = e
+            .split_once("; the nearest place it can is ")
+            .unwrap_or_else(|| panic!("no place given: {e}"));
+        assert_eq!(named, "FE 48254 93415");
+        // That reference works when copied into the file.
+        let there = format!(
+            "[[units]]\nid = \"N1\"\nname = \"N1 of the test\"\nside = \"nato\"\ntype = \"truck\"\nat = \"{named}\"\n"
+        );
+        scenario_on(with_pond(), &there, false, stats()).expect("the truck can stand there");
     }
 }

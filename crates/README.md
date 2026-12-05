@@ -7,9 +7,10 @@ is three pieces:
   would. It keeps the true state of the world, runs every timer, opens and
   resolves contacts, and tells each side only what that side could know.
   On a real terrain map it moves units freely, located by MGRS grid
-  reference, and they see and fight each other: see
-  [Move on the map](#move-on-the-map) and
-  [See and fight on the map](#see-and-fight-on-the-map).
+  reference, and they see and fight each other, for objectives, through
+  a whole day: see [Move on the map](#move-on-the-map),
+  [See and fight on the map](#see-and-fight-on-the-map) and
+  [A day on the map](#a-day-on-the-map).
 - The **terrain format** stores a real place's map: the height of the
   ground and of whatever stands on it, the land cover every 5 m, and every
   building, road, river and bridge. It answers questions about the
@@ -55,18 +56,20 @@ crates/
       scenario.rs          reading a scenario file
       field/               free movement on a terrain map
         mod.rs             overview and the rule-to-module table
-        stats.rs           the unit and terrain stats (S1 to S9)
+        stats.rs           the unit and terrain stats (S1 to S10)
         costmap.rs         the 5 m cost map and the crossing rules
         route.rs           finding a route, and how long it takes
         sight.rs           who sees whom (J2 on the map)
         picture.rs         each side's reports and picture of the enemy
         contact.rs         contacts, exchanges and falling back (J1, J6)
-        scenario.rs        reading a scenario on a terrain map
-        world.rs           orders, moving units and looking about
+        control.rs         objectives, who holds them, and the result (C1 to C5)
+        scenario.rs        reading a scenario on a terrain map, and the ways on and off it
+        world.rs           orders, moving units, coming and going, and looking about
         log.rs             the event log, and who may see each entry
     tests/day1.rs          runs the whole Day 1 script
     tests/sejny_movement.rs  runs the Sejny movement script
     tests/sejny_contact.rs   runs the Sejny contact script
+    tests/sejny_day.rs     runs the Sejny day
   cli/                     olive-drab: runs scenarios, asks the map, finds routes (a program)
     src/
       main.rs              the command line
@@ -105,6 +108,7 @@ data/
   scenarios/brackenford-day1.toml   the Day 1 engine test script
   scenarios/sejny-movement.toml     the Sejny movement test script
   scenarios/sejny-contact.toml      the Sejny sight and contact test script
+  scenarios/sejny-day.toml          the Sejny day: a whole scripted day on the Sejny map
 ```
 
 `data/rules/timing.toml` holds only numbers written in the rules.
@@ -132,7 +136,7 @@ Options go after the scenario file:
 | `--side nato` or `--side russia` | Show only what that commander sees. |
 | `--seed 7` | Use another seed for the dice. |
 | `--json day1.jsonl` | Also write the log as JSON Lines, one event per line, for other tools. |
-| `--replay replay.html` | For a scenario on a terrain map: also write a web page that plays the run back on the map. See [Move on the map](#move-on-the-map) and [See and fight on the map](#see-and-fight-on-the-map). |
+| `--replay replay.html` | For a scenario on a terrain map: also write a web page that plays the run back on the map. See [Move on the map](#move-on-the-map), [See and fight on the map](#see-and-fight-on-the-map) and [A day on the map](#a-day-on-the-map). |
 
 To run the tests: `cargo test`.
 
@@ -374,6 +378,87 @@ and posture, and the contact it is still in.
   route that keeps away from the enemy. With nowhere to go, a unit that
   withdraws stays, and one that gives ground loses a strength step
   instead.
+- A contact ends once no two of its units have been engaged for a
+  minute, and not while one of them is still falling back. A moment out
+  of sight does not end the fight.
+
+## A day on the map
+
+Where units fight on a terrain map, they fight for the map's
+**objectives**: the tiered sites in its `sites.toml` (see
+[Map placeholders](#map-placeholders)), in place of the sector map's
+control pairs and town control. The rule owner decided that NATO holds
+every objective at the start. The rest are placeholders, C1 to C5 and
+S10: see [Objective placeholders](#objective-placeholders).
+
+- **Holding.** Infantry, and the carriers that bring their own, hold
+  ground. Tanks, trucks and boats never do. Such a unit stands on an
+  objective when it is within 100 m of it, not moving and not broken. A
+  side takes an objective when one of its units stands on it, out of any
+  contact, and no enemy unit does. While units of both sides stand
+  there, it is contested, and the side that held it keeps it. Every
+  change is public.
+- **Protected sites**, such as churches, schools and memorials, are never
+  objectives. An exchange fought within 100 m of one counts as fire on
+  it, and the master record notes it for a later laws-of-war layer.
+- **Ways on and off the map.** Each side may have ways on the map's
+  edge: a place, such as a road where it leaves the map, or a stretch of
+  the edge. A unit with an `arrives` time comes onto the map then, by its
+  side's way nearest where it starts. An order to `leave` by a way takes
+  a unit there and off the map: a formal withdrawal, after which it
+  takes no further part.
+- **The result.** At the end, a side that holds every primary objective,
+  none of them contested, wins. If any primary objective is contested,
+  the day is a draw, and the side holding more primary objectives, then
+  more secondary, then more tertiary ones, has the stronger position.
+  Otherwise neither side wins. When every unit of a side that can hold
+  ground is broken or has left the map, while the other side holds every
+  primary objective, the other side wins at once, and the day ends
+  there.
+- **Secondary conditions.** Preservation: the side that wins kept a
+  larger share of its strength than the other side did. Evacuation: a
+  side that does not win got every unit that is not broken off the map.
+
+**The Sejny day** is an engine test that runs a whole day, from 08:00 to
+22:00, with nobody at the controls: every response comes from a standing
+instruction. A Russian motor rifle battalion's forward companies come on
+in three waves along the south edge, between national road 16 and the
+south-east corner. A NATO battle group holds Sejny and every objective.
+A Lithuanian tank platoon joins it from the east on national road 16,
+and two Polish platoons from the west on roads 653 and 651. NATO's supply
+column leaves for Suwałki at 13:00. Rain falls at midday, and poor
+visibility from 16:00 stands in for the dark. Run it, and write its
+replay, with:
+
+```sh
+cargo run --release -p olive-drab -- run data/scenarios/sejny-day.toml --replay sejny-day.html
+```
+
+With seed 11, Russia's first wave seizes the crossings south of the
+town, among them the bridge on national road 16, a primary objective.
+Its second wave takes Hill 166 and the roads authority at the edge of
+the town. NATO's counterattack at dusk takes the roads authority back,
+while Russian infantry comes down from the hill and takes the junction
+east of the town that the NATO carriers left. The run ends with the
+result:
+
+```text
+D1 22:00  public  Result: neither side wins. NATO holds 10 of the 11 primary objectives and Russia 1, and none is contested. Objectives held: NATO 10 primary, 13 secondary and 17 tertiary; Russia 1 primary, 3 secondary and 1 tertiary.
+D1 22:00  public  Secondary conditions. No preservation: nobody won. No evacuation: no side that did not win got all its unbroken units off the map.
+```
+
+After the units table, where a unit off the map says when it left, the
+run lists every objective that changed hands or is contested, who holds
+it and since when.
+
+**In the replay**, objectives are diamonds, bigger for higher tiers,
+filled in the color of the side that holds them, with an orange ring
+while contested. Protected sites are rings. Each side's ways are arrows
+on the map's edge, or dashed bands along it. Above the units list, a
+panel counts who holds how many objectives of each tier, and gives the
+result at the end. Diamonds on the timeline mark each objective taken. A
+unit shows on the map only while it is on it, and the units list says
+when it comes or went.
 
 ## Read a run
 
@@ -451,15 +536,27 @@ in `timing` and the band, consequences and default responses in
 `contact = false` tests movement alone and needs none of the three, as
 in the [Sejny movement script](../data/scenarios/sejny-movement.toml).
 
+On a terrain map, each side may also list its **ways** on and off the
+map, as `[[sides.nato.ways]]` tables, each with a `name` and either `at`,
+a grid reference for one place, or `from` and `to`, the two ends of a
+stretch of the map's edge. A way must lie within 100 m of the edge. A
+unit with `arrives`, a time, comes onto the map then, by its side's way
+nearest where it starts, which must be within 100 m of one, and takes
+no order before then. An order to `leave`, with `by` naming one of the
+side's ways, takes the unit to the nearest point of that way, by any
+`via` points, and off the map. The
+[Sejny day](../data/scenarios/sejny-day.toml) has all three.
+
 | Order field | Meaning |
 |---|---|
 | `at` | When the order arrives, such as `"12:00"`. |
 | `unit` | The unit's id. |
-| `action` | `move`, `prepare`, `observe` or `hold`. |
+| `action` | `move`, `prepare`, `observe` or `hold`. On a terrain map, `move`, `hold` or `leave`. |
 | `to`, `route` | For a move: where to, and every sector entered on the way. Without a route, the engine takes the fastest one. |
 | `unknown_route` | `true` adds the 30 minutes for an unknown route. |
 | `at_least_minutes` | A slower, deliberate move that takes at least this long. |
 | `sector` | For `observe`: the neighboring sector to watch. |
+| `by` | For `leave`, on a terrain map: the name of one of the side's ways. |
 | `on_arrival` | `hold` or `prepare` once the move ends. |
 | `on_contact` | The standing instruction: a `response` (`hold`, `probe`, `attack`, `prepare`, `reserve`, `commit` or `withdraw`), and optionally `withdraw_at`, a strength such as `"depleted"`, and `withdraw_to`, a sector, or a grid reference on a terrain map. |
 | `purpose` | The commander's intent, in words. |
@@ -551,7 +648,7 @@ which git ignores: they are large, and can be fetched again.
 | [Timing](../docs/reference/prototype/timing.md): the scenario clock, the movement aid, action times, conditions | [clock.rs](sim/src/clock.rs), [movement.rs](sim/src/movement.rs), [world.rs](sim/src/world.rs) |
 | [Map and terrain](../docs/reference/prototype/map-and-terrain.md): sectors, terrain, the river, control pairs | [map.rs](sim/src/map.rs) |
 | [Contact and combat](../docs/reference/prototype/contact-and-combat.md): triggers, response windows, the resolution sequence, consequences, reports | [contact.rs](sim/src/contact.rs), [observe.rs](sim/src/observe.rs), [dice.rs](sim/src/dice.rs), [judgment.rs](sim/src/judgment.rs); on a terrain map [field/contact.rs](sim/src/field/contact.rs), [field/sight.rs](sim/src/field/sight.rs), [field/picture.rs](sim/src/field/picture.rs) |
-| [Control and victory](../docs/reference/prototype/control-and-victory.md): control pairs, town control, the result | [control.rs](sim/src/control.rs), [world.rs](sim/src/world.rs) |
+| [Control and victory](../docs/reference/prototype/control-and-victory.md): control pairs, town control, the result | [control.rs](sim/src/control.rs), [world.rs](sim/src/world.rs); on a terrain map, objectives in their place, [field/control.rs](sim/src/field/control.rs) |
 | [Scenario](../docs/reference/prototype/scenario.md): sides, units, starting zones | [scenario.rs](sim/src/scenario.rs), [brackenford-day1.toml](../data/scenarios/brackenford-day1.toml) |
 
 ## Placeholder formulas
@@ -626,17 +723,39 @@ sector" in J4 means that the ground the two units cover touches.
 
 | | The call | Placeholder |
 |---|---|---|
-| J1 on the map | When units are in contact | A contact opens when the ground two enemy units cover touches, closer than half their two footprints added up (close contact, 15-minute window), or when an armed unit sees an enemy at "reported" or better within its weapons' reach (routine, 30 minutes). A side whose picture put none of the enemy's units in it within 1 km of where they are, at "suspected" or better, is caught by surprise. Two units stay engaged while their two footprints added up still reach from one to the other, or while one sees the other within its weapons' reach at "suspected" or better. A contact ends when no two of its units are engaged. Broken units never start or hold a contact. |
+| J1 on the map | When units are in contact | A contact opens when the ground two enemy units cover touches, closer than half their two footprints added up (close contact, 15-minute window), or when an armed unit sees an enemy at "reported" or better within its weapons' reach (routine, 30 minutes). A side whose picture put none of the enemy's units in it within 1 km of where they are, at "suspected" or better, is caught by surprise. Two units stay engaged while their two footprints added up still reach from one to the other, or while one sees the other within its weapons' reach at "suspected" or better. A contact ends once no two of its units have been engaged for a minute (S9), and not while one of them is still falling back. Broken units never start or hold a contact. |
 | J2 on the map | Who sees whom, and how sure | A unit sees an enemy no farther than its sight distance, times the enemy's size, times its cover (1 in the open, 0.2 among trees, 0.3 among buildings), times 0.5 if it stands still, times the weather's sight. Nothing on the map may block the line from the watcher's eyes to the top of the enemy. Within a third of that distance the sighting is confirmed, within two thirds reported, and beyond that suspected. A unit fighting in the watcher's contact counts as moving. A report gives the enemy's place to 10 m when confirmed, 100 m when reported and 1 km when suspected, and ages as on the sector map. |
 | J6 on the map | Where a unit falls back to | About 500 m away from the enemy: to the place its instruction names, if its side knows of no enemy within 500 m of it and the way there keeps clear of the enemy; otherwise back the way it came, if it has come at least 250 m; otherwise to the best of 16 places around it, one every 22.5 degrees, preferring the end among trees or buildings, then nearest a unit of its own side that stands farther from the enemy, then farthest from the enemy. The route may be at most twice as long, must end at least 250 m away and farther than now from every enemy unit in its contact, and keeps 500 m from every enemy its side knows of, or comes no more than 50 m nearer one already closer. |
 | S7 | Sight | How far each type sees a moving vehicle platoon in the open in clear weather: trucks 1 km, infantry 1.5 km, carriers and the patrol boat 2 km, tanks 3 km. Infantry makes half the target a vehicle does, a patrol boat 0.8. Eyes stand 1.7 m above the ground on foot and 2.5 to 3 m in vehicles and boats; targets stand from 1.5 m tall on foot to 3 m for trucks. Heavy rain halves sight, and poor visibility cuts it to 15%. A side hears again of an enemy in view when it starts or stops moving, is seen more surely, or has moved 500 m. |
 | S8 | Weapons | Infantry 600 m, the patrol boat 800 m, wheeled carriers 1 km, tracked carriers 1.5 km, tanks 2 km. Trucks have no weapons to fight with: they never start a contact by sight, and withdraw from one unless told otherwise. |
-| S9 | Contact on the map | A unit falls back about 500 m. When a contact ends, a move it paused closes instead of going on if the rest of the route passes within 500 m of an enemy the side knows of, or of an enemy unit the unit fought, unless the unit was attacking. A broken unit holds, and any order waiting for the contact to end closes. |
+| S9 | Contact on the map | A unit falls back about 500 m. A contact ends once no two of its units have been engaged for 60 seconds. When a contact ends, a move it paused closes instead of going on if the rest of the route passes within 500 m of an enemy the side knows of, or of an enemy unit the unit fought, unless the unit was attacking. A broken unit holds, and any order waiting for the contact to end closes. |
 
 The logic is in [sight.rs](sim/src/field/sight.rs) (J2),
 [picture.rs](sim/src/field/picture.rs) (reports) and
 [contact.rs](sim/src/field/contact.rs) (J1 and J6), and the stats in
 [stats.rs](sim/src/field/stats.rs).
+
+### Objective placeholders
+
+On a terrain map, tiered objectives take the place of the rules' control
+pairs and town control. The rule owner decided that NATO holds every
+objective at the start, and that a side may leave the map to the east or
+west, or come on from there. None of the rest has been decided. The
+numbers are in [data/rules/stats.toml](../data/rules/stats.toml) with the
+others.
+
+| | The call | Placeholder |
+|---|---|---|
+| C1 | Holding an objective | A unit that can hold ground (S10) stands on an objective when it is within 100 m of it, not moving and not broken. A side takes an objective when one of its units stands on it, not in a contact, and no enemy unit does. While units of both sides stand there, it is contested, and the side that held it keeps it. With nobody there, the last side to hold it keeps it. |
+| C2 | The day's result | At the end, a side that holds every primary objective, none contested, wins. If any primary objective is contested, the day is a draw, and the side holding more primary objectives, then more secondary, then more tertiary ones, has the stronger position: a narrative result, not a win. Otherwise neither side wins. |
+| C3 | A side that can no longer field a force | A unit leaves the map only by an order to leave by one of its side's ways, once it gets there: a formal withdrawal. When every unit of a side that can hold ground is broken or has left the map, while the other side holds every primary objective, none contested, the other side wins at once. Units still to come onto the map count as able. |
+| C4 | Secondary conditions | Preservation: the side that wins kept a larger share of its strength points (as J3 counts them) than the other side did. A unit that left the map counts at its strength when it left. Evacuation: a side that does not win has a unit that is not broken, and every such unit has left the map. |
+| C5 | Fire on protected sites | An exchange in which a unit stands within 100 m of a protected site counts as fire on it. The master record notes it for a later laws-of-war layer. |
+| S10 | Objectives' numbers, and who holds ground | 100 m to stand on an objective, and 100 m from a protected site. Infantry, infantry with assault boats and both kinds of carrier hold ground; tanks, trucks and the patrol boat do not. |
+
+The logic is in [control.rs](sim/src/field/control.rs), and the ways in
+[scenario.rs](sim/src/field/scenario.rs) and
+[world.rs](sim/src/field/world.rs).
 
 ## Open questions
 
@@ -783,9 +902,12 @@ and its way out run east into Lithuania or west, deeper into Poland.
 38. A unit falling back goes back the way it came first, when it has come
     far enough: it knows that ground, and the enemy most likely lies
     ahead. Should cover or its own side come first instead?
-39. A unit falling back stays in its contact until it gets clear, so a
-    contact ends when no two of its units are engaged any more, not when
-    the move starts. Before each exchange, a side hears again, as
+39. A unit falling back stays in its contact until it gets there, and the
+    contact does not end while it falls back. Otherwise a contact ends
+    once no two of its units have been engaged for a minute (S9), so a
+    unit that drops out of sight for a moment, such as one falling back
+    past a house, does not open a new contact, with a fresh exchange,
+    seconds later. Before each exchange, a side hears again, as
     suspected, of each enemy unit it is fighting that its picture has
     lost.
 40. When a contact ends, each paused move goes on, unless the unit was
@@ -798,16 +920,42 @@ and its way out run east into Lithuania or west, deeper into Poland.
     another, the two contacts become one, with the older number, the
     shorter response window and the earlier next exchange.
 
+**Objectives and the day on the map**
+
+42. Are C1 to C5 and S10 a good starting point? The numbers can change
+    in `data/rules/stats.toml`.
+43. A unit in a contact cannot take an objective, though it can contest
+    one and keep one its side holds: while it is still fighting, it has
+    not won the ground. Without that, Russian infantry in the Sejny day
+    took the county office at the very moment a contact stopped it
+    there. Is that right?
+44. An objective is a point, and anywhere within 100 m of it counts as
+    standing on it, for a bridge and a town hall alike. Should larger
+    sites, such as a hill or the town, count by their area?
+45. NATO holds every objective at the start, even where it has no unit,
+    such as the junction at Poryrze where Russia comes onto the map.
+    Russia takes those by walking in.
+46. The Sejny map has 11 primary objectives: 8 in the town, and the
+    substation, the bridge on national road 16, 5 km south of the town,
+    and the bridge on road 651, 5 km north-west of it. To win, a side
+    must hold every one of them at 22:00, none contested. In the Sejny
+    day, Russia takes the bridge on national road 16, so neither side
+    wins. Should only the town's primary objectives decide the day, or
+    should the result weigh how many each side holds?
+47. Only units that can hold ground take, hold or contest an objective:
+    a tank platoon parked on a bridge does not stop the enemy's infantry
+    taking it. Should tanks contest?
+48. A unit comes onto the map at its time, by its side's way nearest
+    where it starts, wherever the enemy is. A unit that leaves never
+    comes back. Units still to come count as able to fight (C3).
+49. Night is not a condition yet. In the Sejny day, poor visibility
+    from 16:00 stands in for the dark.
+
 ## Not built yet
 
-- **Objectives and a whole Sejny day.** Units move, see and fight on the
-  Sejny map, but nobody holds or takes an objective there yet. That is
-  the next step: the tiered objectives NATO holds at the start, Russia's
-  attack from the south-east, NATO's ways in and out to the east and
-  west, and a scripted Sejny day.
-- Leaving the map by a formal withdrawal, secondary conditions,
-  reorganizing, holding to win, night as a condition, and standing orders
-  richer than one response.
+- Reorganizing, night as a condition, units that come back onto the map
+  after leaving it, standing orders richer than one response, and the
+  laws-of-war layer that fire near protected sites is noted for.
 - A simple viewer for development (Bevy), the server, and the Godot
   client.
 

@@ -34,8 +34,13 @@
 //! gives itself away as a moving one does. So a contact holds a little
 //! beyond the distance that opened it, and a unit falling back must get
 //! clear before it ends. A unit no longer engaged with any enemy unit in
-//! its contact leaves it, unless it is falling back, and the contact ends
-//! when no two of its units are engaged.
+//! its contact leaves it, unless it is falling back. When no two of its
+//! units are engaged, the contact is in a lull: nobody leaves it, and it
+//! ends once the lull has lasted `ends_after_s` (S9) and none of its units
+//! that is not broken is still falling back. So a moment out of sight,
+//! such as a unit falling back past a house, does not end the fight, and
+//! the same units do not open a new contact, with a fresh exchange,
+//! seconds later. Units engaged again end the lull.
 //!
 //! **Orders in contact.** Every unit in a new contact stops where it is,
 //! and the rest of its move waits until the unit leaves the contact (see
@@ -100,8 +105,9 @@
 //!
 //! With nowhere to go, a unit that withdraws stays engaged, and one that
 //! gives ground loses one strength step instead, as in the sector engine.
-//! A unit falling back stays in its contact until it gets there, so the
-//! move cannot start a new contact with the same enemy at once.
+//! A unit falling back stays in its contact until it gets there, and the
+//! contact does not end while it falls back, so the move cannot start a
+//! new contact with the same enemy at once.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -152,6 +158,10 @@ pub struct Contact {
     pub next_exchange: Time,
     /// Sides caught by surprise. Counts in the first exchange only.
     pub surprised: BTreeSet<Side>,
+    /// Since when no two of its units on opposite sides have been
+    /// engaged, while that lasts. The contact ends once it has lasted
+    /// `ends_after_s` (S9).
+    pub(super) lull_since: Option<Time>,
 }
 
 impl Contact {
@@ -316,7 +326,11 @@ impl World {
 
     /// Why two enemy units are engaged with each other, or `None`.
     fn engaged(&self, a: usize, b: usize, places: &[Point]) -> Option<String> {
-        if self.units[a].strength == Strength::Broken || self.units[b].strength == Strength::Broken
+        let (ua, ub) = (&self.units[a], &self.units[b]);
+        if ua.strength == Strength::Broken
+            || ub.strength == Strength::Broken
+            || !ua.on_map()
+            || !ub.on_map()
         {
             return None;
         }
@@ -354,6 +368,8 @@ impl World {
                 if ua.side == ub.side
                     || ua.strength == Strength::Broken
                     || ub.strength == Strength::Broken
+                    || !ua.on_map()
+                    || !ub.on_map()
                     || (ua.contact.is_some() && ua.contact == ub.contact)
                 {
                     continue;
@@ -491,6 +507,7 @@ impl World {
                 exchanges: 0,
                 next_exchange: first,
                 surprised: surprised.clone(),
+                lull_since: None,
             },
         );
         for &u in units {
@@ -561,6 +578,7 @@ impl World {
                 }
             }
             k.window = k.window.min(window);
+            k.lull_since = None;
             if next < k.next_exchange {
                 k.next_exchange = next;
                 reschedule = Some((next, k.exchanges + 1));
@@ -655,7 +673,8 @@ impl World {
 
     /// After each moment: a unit no longer engaged with any enemy unit in
     /// its contact leaves it, unless it is falling back, and a contact in
-    /// which no two units are engaged ends.
+    /// which no two units have been engaged for `ends_after_s` ends.
+    /// While that lull lasts, every unit stays in it.
     pub(super) fn check_disengagement(&mut self) {
         let open: Vec<ContactId> = self
             .contacts
@@ -665,8 +684,11 @@ impl World {
             .collect();
         let places = self.places();
         for id in open {
-            if self.contact_holds(id).is_none() {
-                self.end_contact(id, OUT_OF_REACH);
+            if !self.note_lull(id) {
+                if self.lull_over(id) {
+                    let reason = self.out_of_reach(id);
+                    self.end_contact(id, &reason);
+                }
                 continue;
             }
             let members: Vec<usize> = self.contacts[&id].members.iter().copied().collect();
@@ -700,8 +722,9 @@ impl World {
         if !c.is_open() || c.exchanges + 1 != number || c.next_exchange != self.now {
             return; // A stale wake: the contact ended, merged or moved its exchange.
         }
-        if self.contact_holds(id).is_none() {
-            self.end_contact(id, OUT_OF_REACH);
+        if !self.note_lull(id) && self.lull_over(id) {
+            let reason = self.out_of_reach(id);
+            self.end_contact(id, &reason);
             return;
         }
         self.refresh_contact_reports(id);
@@ -916,6 +939,7 @@ impl World {
                 relationship,
             },
         );
+        self.note_fire_on_protected_sites(id, number, &members, &places);
 
         // 7. Apply graduated consequences (J4), unit by unit in id order.
         let strongest = |side: Side| -> Option<Class> {
@@ -970,21 +994,73 @@ impl World {
             }
         }
 
-        // 9. Set the next window, or end the contact.
-        match self.contact_holds(id) {
-            Some(_) => {
-                let c = self.contacts.get_mut(&id).expect("an open contact");
-                c.next_exchange = now.plus_minutes(c.window);
-                let (at, next) = (c.next_exchange, c.exchanges + 1);
-                self.schedule(
-                    at,
-                    Wake::Exchange {
-                        contact: id,
-                        number: next,
-                    },
-                );
+        // 9. Set the next window, or end the contact. One in which nobody
+        // is engaged any more ends once the lull has lasted (S9).
+        if !self.note_lull(id) && self.lull_over(id) {
+            let reason = self.out_of_reach(id);
+            self.end_contact(id, &reason);
+            return;
+        }
+        let c = self.contacts.get_mut(&id).expect("an open contact");
+        c.next_exchange = now.plus_minutes(c.window);
+        let (at, next) = (c.next_exchange, c.exchanges + 1);
+        self.schedule(
+            at,
+            Wake::Exchange {
+                contact: id,
+                number: next,
+            },
+        );
+    }
+
+    /// Whether two of a contact's units on opposite sides are engaged now.
+    /// Starts the contact's lull when none are, and ends it when some
+    /// are again.
+    fn note_lull(&mut self, id: ContactId) -> bool {
+        let engaged = self.contact_holds(id).is_some();
+        let now = self.now;
+        if let Some(c) = self.contacts.get_mut(&id) {
+            if engaged {
+                c.lull_since = None;
+            } else {
+                c.lull_since.get_or_insert(now);
             }
-            None => self.end_contact(id, OUT_OF_REACH),
+        }
+        engaged
+    }
+
+    /// Whether a contact's lull has lasted `ends_after_s` (S9), and none
+    /// of its units is still falling back: a unit stays in its contact
+    /// until it gets where it was falling back to, so the move cannot
+    /// start a new contact with the same enemy.
+    fn lull_over(&self, id: ContactId) -> bool {
+        let after = self.scenario.stats.contact.ends_after_s;
+        let Some(c) = self.contacts.get(&id) else {
+            return false;
+        };
+        let falling_back = c.members.iter().any(|&u| {
+            let unit = &self.units[u];
+            unit.falling_back && unit.strength != Strength::Broken
+        });
+        !falling_back
+            && c.lull_since
+                .is_some_and(|since| f64::from(self.now.seconds_since(since)) >= after)
+    }
+
+    /// Why a contact ends when its lull is over.
+    fn out_of_reach(&self, id: ContactId) -> String {
+        let lull = self
+            .contacts
+            .get(&id)
+            .and_then(|c| c.lull_since)
+            .map_or(0, |since| self.now.seconds_since(since));
+        if lull > 0 {
+            format!(
+                "no unit in it has been within reach of an enemy unit in it for {}",
+                duration(f64::from(lull))
+            )
+        } else {
+            OUT_OF_REACH.to_string()
         }
     }
 
@@ -1193,7 +1269,7 @@ impl World {
             .units
             .iter()
             .enumerate()
-            .filter(|(i, u)| *i != unit && u.side == side)
+            .filter(|(i, u)| *i != unit && u.side == side && u.on_map())
             .map(|(_, u)| (u.id.as_str(), u.position(now)))
             .filter(|(_, p)| enemies.is_empty() || nearest_enemy(*p) > behind)
             .collect();

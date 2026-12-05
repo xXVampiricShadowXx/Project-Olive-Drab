@@ -2,7 +2,7 @@
 //! Unit and terrain stats: `data/rules/stats.toml`.
 //!
 //! Every number in the file is a placeholder for the rule owner to set,
-//! listed as S1 to S9 in `crates/README.md`:
+//! listed as S1 to S10 in `crates/README.md`:
 //!
 //! - **S1, speed:** each way of moving on land (on foot, wheeled, tracked)
 //!   has a speed on each kind of road and on each kind of land cover, and
@@ -27,6 +27,10 @@
 //!   opens a contact when a unit sees an enemy within that reach.
 //! - **S9, contact on the map:** how far a unit falls back when it gives
 //!   ground or withdraws.
+//! - **S10, objectives on the map:** how near a unit must stand to take
+//!   or hold an objective, which types can, and how near a fight must be
+//!   to a protected site to count as fire on it. [`super::control`]
+//!   applies them.
 //!
 //! The crossing rules themselves are the rule owner's (4 December 2026):
 //! a road bridge carries everyone, a footbridge or a path only people on
@@ -444,6 +448,22 @@ pub struct ContactRules {
     /// knows of, or to an enemy unit it fought, unless the unit was
     /// attacking.
     pub fall_back_m: f64,
+    /// How long, in seconds, a contact goes on with no two of its units
+    /// on opposite sides engaged before it ends. A moment out of sight,
+    /// such as a unit falling back past a house, does not end the fight.
+    pub ends_after_s: f64,
+}
+
+/// S10: objectives and protected sites on the map.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControlRules {
+    /// A unit that can hold ground takes or holds an objective within
+    /// this distance of it, in metres.
+    pub hold_m: f64,
+    /// An exchange in which a unit stands within this distance of a
+    /// protected site counts as fire on that site, in metres.
+    pub protected_m: f64,
 }
 
 /// S6: a type of unit.
@@ -482,6 +502,10 @@ pub struct UnitType {
     /// S8: how far its weapons reach, in metres. 0 for a unit with no
     /// weapons to fight with.
     pub weapon_m: f64,
+    /// S10: whether it is an infantry presence that can take and hold an
+    /// objective.
+    #[serde(default)]
+    pub holds_ground: bool,
 }
 
 impl UnitType {
@@ -565,6 +589,7 @@ pub struct Stats {
     pub weather: BTreeMap<ConditionKind, Weather>,
     pub sight: SightRules,
     pub contact: ContactRules,
+    pub control: ControlRules,
     pub types: BTreeMap<String, UnitType>,
 }
 
@@ -620,6 +645,17 @@ impl Stats {
         self.sight.check().map_err(|e| format!("[sight]: {e}"))?;
         if !(self.contact.fall_back_m.is_finite() && self.contact.fall_back_m > 0.0) {
             return Err("[contact]: fall_back_m must be above 0".into());
+        }
+        if !(self.contact.ends_after_s.is_finite() && self.contact.ends_after_s >= 0.0) {
+            return Err("[contact]: ends_after_s must be 0 or more".into());
+        }
+        for (name, value) in [
+            ("hold_m", self.control.hold_m),
+            ("protected_m", self.control.protected_m),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(format!("[control]: {name} must be above 0"));
+            }
         }
         if self.types.is_empty() {
             return Err("there are no unit types".into());
@@ -687,6 +723,11 @@ mod tests {
         assert_eq!(foot.barrier_seconds(BarrierKind::Hedge), Some(30.0));
         assert_eq!(s.top_kmh(&s.types["tank"]), 40.0);
         assert_eq!(s.top_kmh(&s.types["patrol-boat"]), 20.0);
+        // Infantry and its carriers hold ground; tanks and trucks don't.
+        assert!(s.types["infantry"].holds_ground);
+        assert!(s.types["tracked-carrier"].holds_ground);
+        assert!(!s.types["tank"].holds_ground);
+        assert!(!s.types["truck"].holds_ground);
     }
 
     #[test]
@@ -747,5 +788,11 @@ mod tests {
         let bad = text.replace("fall_back_m = 500", "fall_back_m = 0");
         let e = Stats::parse(&bad).unwrap_err().to_string();
         assert!(e.contains("fall_back_m must be above 0"), "{e}");
+        let bad = text.replace("ends_after_s = 60", "ends_after_s = -1");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("ends_after_s must be 0 or more"), "{e}");
+        let bad = text.replace("hold_m = 100", "hold_m = -1");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("[control]: hold_m must be above 0"), "{e}");
     }
 }

@@ -191,11 +191,14 @@ fn units_fall_back_away_from_the_enemy() {
             _ => None,
         })
         .collect();
-    // The screen withdraws to the place its instruction names.
+    // The screen's instruction names the police headquarters as the
+    // place to withdraw to, but NATO's last report of R1 puts it there,
+    // where it attacked N1. So the screen goes to the best place around
+    // it instead: among trees, away from the enemy.
     assert!(
-        falls.iter().any(|(u, to, why)| *u == "N2"
-            && to.as_str() == "FE 5365 9745"
-            && why.starts_with("the place its instruction names")),
+        falls.iter().any(|(u, _, why)| *u == "N2"
+            && why.starts_with("away from enemy")
+            && why.ends_with("to cover among trees")),
         "{falls:?}"
     );
     // The Russian tanks, beaten back at the police headquarters, go back

@@ -48,3 +48,8 @@ jobs:
         run: |
           cargo run --locked -p olive-drab -- run data/scenarios/sejny-contact.toml --replay target/sejny-contact.html
           cargo run --locked -p olive-drab -- run data/scenarios/sejny-contact.toml --side nato --replay target/sejny-contact-nato.html
+
+      - name: Run a whole scripted day on the Sejny map
+        run: |
+          cargo run --locked -p olive-drab -- run data/scenarios/sejny-day.toml --replay target/sejny-day.html
+          cargo run --locked -p olive-drab -- run data/scenarios/sejny-day.toml --side russia --replay target/sejny-day-russia.html

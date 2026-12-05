@@ -962,8 +962,10 @@ fn water_name(map: &CostMap, cell: usize, at: Point, terrain: &Terrain) -> Strin
 
 /// A distance in words: `350 m` or `5.3 km`.
 pub fn distance(m: f64) -> String {
-    if m < 1_000.0 {
-        format!("{} m", ((m / 10.0).round() * 10.0) as i64)
+    // Rounded to 10 m first, so 998 m reads as 1.0 km, not 1000 m.
+    let tens = (m / 10.0).round() * 10.0;
+    if tens < 1_000.0 {
+        format!("{} m", tens as i64)
     } else {
         format!("{:.1} km", m / 1_000.0)
     }
@@ -1270,6 +1272,7 @@ mod tests {
         assert_eq!(duration(1_200.0), "20 min");
         assert_eq!(duration(3_900.0), "1 h 05 min");
         assert_eq!(distance(347.0), "350 m");
+        assert_eq!(distance(998.0), "1.0 km");
         assert_eq!(distance(5_290.0), "5.3 km");
     }
 }

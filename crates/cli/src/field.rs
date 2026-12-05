@@ -7,6 +7,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use olive_drab_sim::clock;
+use olive_drab_sim::field::control::HOLDS_AT_START;
 use olive_drab_sim::field::costmap::CostMap;
 use olive_drab_sim::field::route::{Going, Mover, Stretch, distance, duration};
 use olive_drab_sim::field::scenario::short_ref;
@@ -31,6 +32,89 @@ pub fn run(args: &RunArgs, out: &mut impl Write) -> Result<(), Failure> {
     let mut world = World::from_scenario(scenario);
     world.run();
     report(&world, args, out)
+}
+
+/// Lists the objectives that changed hands during the run, or are
+/// contested at its end, with who holds each and since when. Control
+/// changes are public, so every view gets the list.
+fn objectives(world: &World, out: &mut impl Write) -> Result<(), Failure> {
+    if !world.objectives_in_play() {
+        return Ok(());
+    }
+    let control = world.control();
+    writeln!(out)?;
+    let moved: Vec<usize> = (0..control.objectives.len())
+        .filter(|&i| {
+            control.holds[i].contested
+                || control
+                    .changes
+                    .iter()
+                    .any(|c| c.objective == i && c.hold.holder != HOLDS_AT_START)
+        })
+        .collect();
+    if moved.is_empty() {
+        writeln!(
+            out,
+            "No objective changed hands, and none is contested at {}.",
+            clock::format(world.now())
+        )?;
+        return Ok(());
+    }
+    writeln!(
+        out,
+        "Objectives that changed hands or are contested, at {}:",
+        clock::format(world.now())
+    )?;
+    let names: Vec<String> = moved
+        .iter()
+        .map(|&i| control.objectives[i].name.clone())
+        .collect();
+    let width = names
+        .iter()
+        .map(|n| n.chars().count())
+        .max()
+        .unwrap_or(9)
+        .max(9);
+    writeln!(
+        out,
+        "  Tier       {:<width$}  At            Held by",
+        "Objective"
+    )?;
+    for (&i, name) in moved.iter().zip(&names) {
+        let o = &control.objectives[i];
+        let hold = control.holds[i];
+        // When the side holding it now took it, and how often it changed
+        // hands.
+        let mut holder = HOLDS_AT_START;
+        let mut since = None;
+        let mut taken = 0;
+        for c in control.changes.iter().filter(|c| c.objective == i) {
+            if c.hold.holder != holder {
+                holder = c.hold.holder;
+                since = Some(c.at);
+                taken += 1;
+            }
+        }
+        let mut held = hold.holder.to_string();
+        if let Some(at) = since {
+            held.push_str(&format!(" since {}", clock::format(at)));
+        }
+        if taken > 1 && hold.holder == HOLDS_AT_START {
+            held.push_str(", retaken");
+        } else if taken > 2 {
+            held.push_str(&format!(", after changing hands {taken} times"));
+        }
+        if hold.contested {
+            held.push_str(", contested");
+        }
+        writeln!(
+            out,
+            "  {:<9}  {name:<width$}  {:<12}  {held}",
+            o.tier.label(),
+            world.grid(o.at)
+        )?;
+    }
+    Ok(())
 }
 
 /// Prints a finished run's log and where each unit ended up, and writes
@@ -93,11 +177,27 @@ fn report(world: &World, args: &RunArgs, out: &mut impl Write) -> Result<(), Fai
         if args.side.is_some_and(|s| unit.side != s) {
             continue;
         }
+        // A unit that left the map, or has yet to come onto it, has no
+        // place on it.
+        let (position, off_map) = match (&unit.left, unit.arrives) {
+            (Some(left), _) => (
+                "off the map".to_string(),
+                Some(format!(
+                    "left the map by {} at {}",
+                    left.way,
+                    clock::format(left.at)
+                )),
+            ),
+            (None, Some(t)) => (
+                "off the map".to_string(),
+                Some(format!("was to come onto the map at {}", clock::format(t))),
+            ),
+            (None, None) => (world.grid(unit.at), None),
+        };
         let line = format!(
-            "  {:<5} {:<7} {kind:<width$}  {:<13} {}",
+            "  {:<5} {:<7} {kind:<width$}  {position:<13} {}",
             unit.id,
             unit.side.label(),
-            world.grid(unit.at),
             distance(unit.moved_m(world.now()))
         );
         if fights {
@@ -111,11 +211,17 @@ fn report(world: &World, args: &RunArgs, out: &mut impl Write) -> Result<(), Fai
             if let Some(contact) = unit.contact {
                 state.push_str(&format!(", in contact {contact}"));
             }
+            if let Some(note) = &off_map {
+                state.push_str(&format!(", {note}"));
+            }
             writeln!(out, "{line:<w$}  {state}", w = head.len() + 3)?;
+        } else if let Some(note) = &off_map {
+            writeln!(out, "{line:<w$}  {note}", w = head.len())?;
         } else {
             writeln!(out, "{line}")?;
         }
     }
+    objectives(world, out)?;
 
     if let Some(path) = &args.json {
         let file = File::create(path)
@@ -358,6 +464,18 @@ mod tests {
         })
     }
 
+    /// The Sejny day, run once for all the tests.
+    fn day_run() -> &'static World {
+        static WORLD: OnceLock<World> = OnceLock::new();
+        WORLD.get_or_init(|| {
+            let path = repo("data/scenarios/sejny-day.toml");
+            let scenario = Scenario::load(&path).expect("the Sejny day loads");
+            let mut world = World::from_scenario(scenario);
+            world.run();
+            world
+        })
+    }
+
     #[test]
     fn route_tells_the_way_and_where_it_crosses_water() {
         let args = RouteArgs {
@@ -455,7 +573,7 @@ mod tests {
             .find(|l| l.starts_with("  N1 "))
             .expect("N1's line");
         assert!(
-            n1.ends_with("fresh, steady, unprepared, holding, in contact 7"),
+            n1.ends_with("fresh, steady, unprepared, holding, in contact 4"),
             "{table}"
         );
 
@@ -468,6 +586,40 @@ mod tests {
         assert!(
             out.starts_with("Sejny, contact test: the master record, seed 8\n"),
             "{out}"
+        );
+    }
+
+    #[test]
+    fn a_day_run_shows_units_off_the_map_and_the_objectives_that_changed_hands() {
+        let args = RunArgs {
+            scenario: repo("data/scenarios/sejny-day.toml"),
+            seed: None,
+            side: None,
+            json: None,
+            replay: None,
+        };
+        let out = text(|out| report(day_run(), &args, out));
+        let n6 = out
+            .lines()
+            .find(|l| l.starts_with("  N6 "))
+            .expect("N6's line");
+        assert!(n6.contains(" off the map "), "{n6}");
+        assert!(
+            n6.contains(", left the map by road 653 west, toward Suwałki at D1 "),
+            "{n6}"
+        );
+        let table = &out[out
+            .find("Objectives that changed hands or are contested, at D1 22:00:\n")
+            .expect("the objectives")..];
+        let bridge = table
+            .lines()
+            .find(|l| l.starts_with("  primary    Bridge on DK16 "))
+            .expect("the bridge on national road 16");
+        assert!(bridge.contains(" FE 5460 9367 "), "{table}");
+        assert!(bridge.contains(" Russia since D1 "), "{table}");
+        assert!(
+            table.lines().any(|l| l.ends_with(", retaken")),
+            "NATO retakes the roads authority: {table}"
         );
     }
 
@@ -509,6 +661,8 @@ mod tests {
         assert!(units.iter().all(|u| u["side"] == "russia"));
         assert!(!data["events"].to_string().contains("N3"));
         assert_eq!(data["contact"], false);
+        // Units do not fight here, so nobody holds or takes objectives.
+        assert!(data["control"].is_null());
     }
 
     #[test]
@@ -526,7 +680,7 @@ mod tests {
             "{sight:?}"
         );
         let contacts = data["contacts"].as_array().expect("contacts");
-        assert_eq!(contacts.len(), 7);
+        assert_eq!(contacts.len(), 4);
         assert_eq!(contacts[0]["units"], json!(["N3", "R1"]));
         assert!(
             data["pictures"]["nato"]
@@ -543,7 +697,7 @@ mod tests {
                 .as_array()
                 .expect("states")
                 .iter()
-                .any(|s| s["unit"] == "N3" && s["strength"] == "broken")
+                .any(|s| s["unit"] == "N3" && s["strength"] == "pressured")
         );
 
         // NATO's replay holds NATO's picture only, and no record of who
@@ -564,6 +718,77 @@ mod tests {
                 .expect("states")
                 .iter()
                 .all(|s| s["unit"].as_str().is_some_and(|u| u.starts_with('N')))
+        );
+    }
+
+    #[test]
+    fn the_day_replay_shows_who_holds_what_and_the_ways_on_and_off_the_map() {
+        let world = day_run();
+        let data = replay_data(&replay::page(world, None).unwrap_or_else(|e| panic!("{e}")));
+        assert_eq!(data["end"], 22 * 3600);
+        let control = &data["control"];
+        assert_eq!(control["start"], "nato");
+        let changes = control["changes"].as_array().expect("changes");
+        assert!(!changes.is_empty());
+        assert!(
+            changes.iter().any(|c| c["holder"] == "russia"),
+            "{changes:?}"
+        );
+        assert!(
+            control["result"]
+                .as_str()
+                .is_some_and(|r| r.starts_with("Result: ")),
+            "{control}"
+        );
+        assert!(
+            control["secondary"]
+                .as_str()
+                .is_some_and(|r| r.starts_with("Secondary conditions. ")),
+            "{control}"
+        );
+        // Each change names an objective, and objectives come before the
+        // protected sites.
+        let sites = data["sites"].as_array().expect("sites");
+        let objectives = sites.iter().filter(|s| s["obj"].is_number()).count();
+        assert!(
+            changes
+                .iter()
+                .all(|c| c["i"].as_u64().is_some_and(|i| (i as usize) < objectives))
+        );
+        assert!(sites[objectives..].iter().all(|s| s["tier"] == "protected"));
+        assert!(sites[..objectives].iter().all(|s| s["tier"] != "protected"));
+
+        let ways = data["ways"].as_array().expect("ways");
+        assert_eq!(ways.len(), 4);
+        assert!(ways.iter().any(|w| w["side"] == "russia"
+            && w["name"] == "the south edge, from national road 16 to the south-east corner"
+            && w["from"] != w["to"]));
+        let unit = |id: &str| {
+            data["units"]
+                .as_array()
+                .expect("units")
+                .iter()
+                .find(|u| u["id"] == id)
+                .cloned()
+                .expect("the unit")
+        };
+        assert_eq!(
+            unit("N7")["arrives"],
+            json!({ "t": 9 * 3600 + 1800, "way": "national road 16 east, toward Lithuania" })
+        );
+        assert_eq!(unit("N6")["left"]["way"], "road 653 west, toward Suwałki");
+        assert!(unit("N1")["arrives"].is_null() && unit("N1")["left"].is_null());
+
+        // NATO's replay shows NATO's ways only, but the objectives' story
+        // is public.
+        let data =
+            replay_data(&replay::page(world, Some(Side::Nato)).unwrap_or_else(|e| panic!("{e}")));
+        let ways = data["ways"].as_array().expect("ways");
+        assert_eq!(ways.len(), 3);
+        assert!(ways.iter().all(|w| w["side"] == "nato"));
+        assert_eq!(
+            data["control"]["changes"].as_array().map(Vec::len),
+            Some(changes.len())
         );
     }
 }
