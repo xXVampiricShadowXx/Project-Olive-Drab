@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Scenario files on a terrain map: the map, the stats, the sides, the
-//! units with their types and grid references, the weather, and a script
-//! of timed orders.
+//! Scenario files on a terrain map: the map, the stats, the rules for
+//! contact, the sides, the units with their types and grid references,
+//! the weather, and a script of timed orders with standing instructions
+//! for contact.
 //!
-//! `data/scenarios/sejny-movement.toml` is a commented example. Paths to
-//! the map and the stats are relative to the scenario file. A scenario on
-//! a terrain map names a `terrain` folder where a sector scenario names a
-//! `map` file; that is how the command line tells them apart.
+//! `data/scenarios/sejny-contact.toml` is a commented example. Paths to
+//! the map, the stats and the rules are relative to the scenario file. A
+//! scenario on a terrain map names a `terrain` folder where a sector
+//! scenario names a `map` file; that is how the command line tells them
+//! apart.
+//!
+//! Units see and fight each other unless the file says `contact = false`,
+//! as the movement test `data/scenarios/sejny-movement.toml` does. With
+//! contact, the file names the sector rules' `judgment` and `timing`
+//! files, whose response windows, dice, band (J3), consequences (J4) and
+//! default responses (J5) the map keeps, and a `seed` for the dice.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -19,9 +27,11 @@ use super::route::Mover;
 use super::stats::{Stats, Weather};
 use crate::clock::{self, Time};
 use crate::error::read_file;
-use crate::rules::ConditionKind;
+use crate::judgment::Judgment;
+use crate::orders::Response;
+use crate::rules::{ConditionKind, Timing};
 use crate::scenario::ConditionWindow;
-use crate::units::{Side, UnitId};
+use crate::units::{Side, Strength, UnitId};
 use crate::{Error, Result};
 
 /// A loaded, checked scenario on a terrain map.
@@ -40,6 +50,33 @@ pub struct Scenario {
     pub conditions: Vec<ConditionWindow>,
     /// Orders in the order they arrive.
     pub orders: Vec<ScriptedOrder>,
+    /// The rules for sight and contact, or `None` when units pass each
+    /// other unseen, as in a movement test.
+    pub contact: Option<ContactRules>,
+    /// The dice's seed: the same seed always gives the same run.
+    pub seed: u64,
+}
+
+/// The sector rules the map keeps for contact: response windows and dice
+/// from `timing.toml`, and the band (J3), consequences (J4), default
+/// responses (J5) and how fast reports go stale from `judgment.toml`.
+#[derive(Clone, Debug)]
+pub struct ContactRules {
+    pub judgment: Judgment,
+    pub timing: Timing,
+}
+
+/// A standing instruction for contact: one primary response from the
+/// decision menu, with an optional limit and fallback, such as "hold, but
+/// withdraw to FE 5300 9800 once depleted".
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnContact {
+    pub response: Response,
+    /// Withdraw instead once the unit's strength falls to this level.
+    pub withdraw_at: Option<Strength>,
+    /// Where to withdraw to. Without it, or when the side knows of an
+    /// enemy near it, the unit falls back away from the enemy (J6).
+    pub withdraw_to: Option<Point>,
 }
 
 /// A unit as the scenario places it.
@@ -67,6 +104,9 @@ pub struct Order {
     pub action: Action,
     /// The commander's intent, in words.
     pub purpose: String,
+    /// The standing instruction for contact while this order is the
+    /// unit's last.
+    pub on_contact: Option<OnContact>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,6 +128,14 @@ struct ScenarioFile {
     name: String,
     terrain: PathBuf,
     stats: PathBuf,
+    #[serde(default = "yes")]
+    contact: bool,
+    #[serde(default)]
+    judgment: Option<PathBuf>,
+    #[serde(default)]
+    timing: Option<PathBuf>,
+    #[serde(default)]
+    seed: Option<u64>,
     start: String,
     end: String,
     sides: BTreeMap<String, SideFile>,
@@ -98,10 +146,24 @@ struct ScenarioFile {
     orders: Vec<OrderFile>,
 }
 
+fn yes() -> bool {
+    true
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SideFile {
     name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OnContactFile {
+    response: Response,
+    #[serde(default)]
+    withdraw_at: Option<Strength>,
+    #[serde(default)]
+    withdraw_to: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +208,8 @@ struct OrderFile {
     at_least_minutes: Option<u32>,
     #[serde(default)]
     purpose: String,
+    #[serde(default)]
+    on_contact: Option<OnContactFile>,
 }
 
 /// True when a scenario file's text names a terrain map, so it is a
@@ -162,21 +226,42 @@ impl Scenario {
         Scenario::parse(&text, base).map_err(|e| Error::new(format!("{}: {e}", path.display())))
     }
 
-    /// Parses and checks scenario text. `base` is the folder the map and
-    /// stats paths are relative to.
+    /// Parses and checks scenario text. `base` is the folder the map,
+    /// stats and rules paths are relative to.
     pub fn parse(text: &str, base: &Path) -> Result<Scenario> {
         let file: ScenarioFile = toml::from_str(text).map_err(|e| Error::new(e.to_string()))?;
         let terrain_dir = base.join(&file.terrain);
         let terrain = Terrain::load(&terrain_dir)?;
         let stats = Stats::load(&base.join(&file.stats))?;
-        Scenario::build(file, terrain_dir, terrain, stats)
+        let rules = match (file.contact, &file.judgment, &file.timing) {
+            (false, _, _) => None,
+            (true, Some(judgment), Some(timing)) => Some(ContactRules {
+                judgment: Judgment::load(&base.join(judgment))?,
+                timing: Timing::load(&base.join(timing))?,
+            }),
+            (true, _, _) => {
+                return Err(Error::new(
+                    "units see and fight each other, so the scenario needs `judgment` and `timing` files; write `contact = false` for a test of movement alone",
+                ));
+            }
+        };
+        Scenario::build(file, terrain_dir, terrain, stats, rules)
     }
 
-    /// Parses scenario text on a map and stats already loaded, as tests
-    /// do.
-    pub fn parse_on(text: &str, terrain: Terrain, stats: Stats) -> Result<Scenario> {
+    /// Parses scenario text on a map, stats and rules already loaded, as
+    /// tests do. The text's own paths are not read.
+    pub fn parse_on(
+        text: &str,
+        terrain: Terrain,
+        stats: Stats,
+        rules: Option<ContactRules>,
+    ) -> Result<Scenario> {
         let file: ScenarioFile = toml::from_str(text).map_err(|e| Error::new(e.to_string()))?;
-        Scenario::build(file, PathBuf::new(), terrain, stats)
+        let rules = if file.contact { rules } else { None };
+        if file.contact && rules.is_none() {
+            return Err(Error::new("units see and fight each other: give the rules"));
+        }
+        Scenario::build(file, PathBuf::new(), terrain, stats, rules)
     }
 
     fn build(
@@ -184,7 +269,13 @@ impl Scenario {
         terrain_dir: PathBuf,
         terrain: Terrain,
         stats: Stats,
+        contact: Option<ContactRules>,
     ) -> Result<Scenario> {
+        if contact.is_some() && file.seed.is_none() {
+            return Err(Error::new(
+                "units see and fight each other, so the scenario needs a `seed` for the dice",
+            ));
+        }
         let start = clock::parse(&file.start)?;
         let end = clock::parse(&file.end)?;
         if end <= start {
@@ -302,6 +393,23 @@ impl Scenario {
                 return Err(Error::new(format!("order id {id} is used twice")));
             }
             let what = format!("order {id}");
+            let on_contact = match o.on_contact {
+                None => None,
+                Some(_) if contact.is_none() => {
+                    return Err(Error::new(format!(
+                        "{what} gives an on_contact instruction, but units do not see or fight each other in this scenario"
+                    )));
+                }
+                Some(c) => Some(OnContact {
+                    response: c.response,
+                    withdraw_at: c.withdraw_at,
+                    withdraw_to: c
+                        .withdraw_to
+                        .as_deref()
+                        .map(|r| point(r, &what))
+                        .transpose()?,
+                }),
+            };
             let action = match o.action {
                 ActionKind::Move => {
                     let to =
@@ -332,6 +440,7 @@ impl Scenario {
                     unit: o.unit,
                     action,
                     purpose: o.purpose,
+                    on_contact,
                 },
             });
         }
@@ -350,6 +459,8 @@ impl Scenario {
             units,
             conditions,
             orders,
+            contact,
+            seed: file.seed.unwrap_or(0),
         })
     }
 }

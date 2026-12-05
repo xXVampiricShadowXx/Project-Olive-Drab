@@ -1,34 +1,57 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Units moving on a terrain map, the orders that move them, and the
-//! event log.
+//! Units on a terrain map: the orders that move them, what they see of
+//! each other, contact, and the event log.
 //!
 //! A moving unit keeps its route and the moment it set off, so where it
 //! is can be worked out at any second without ticking through the time in
 //! between. The engine wakes only when something happens: an order
 //! arrives, the weather changes, a unit reaches a river crossing or
-//! arrives, the scenario ends.
+//! arrives, an exchange is due, the scenario ends; and, while anything
+//! moves or a side has an enemy in view, every [`LOOK_EVERY_S`] seconds,
+//! to see who sees whom.
+//!
+//! After each moment the engine settles: each unit looks at every enemy
+//! unit ([`super::sight`]), each side's picture takes in what its units
+//! see ([`super::picture`]), and contacts open, grow or end
+//! ([`super::contact`]). A scenario with `contact = false` skips all of
+//! that: its units pass each other unseen.
 //!
 //! **Interpretations**, listed for review in `crates/README.md`:
 //!
 //! - A new order for a moving unit stops it where it is, and the new
-//!   order starts from there at once.
+//!   order starts from there at once. A new order for a unit in contact
+//!   waits for the contact to end; its instruction for contact applies at
+//!   once.
 //! - The weather when an order starts holds for the whole move, as with
-//!   the movement aid in the sector rules.
-//! - Units do not see, block or fight each other yet. Sight and contact
-//!   come in the next step of the plan.
+//!   the movement aid in the sector rules. A move a contact paused keeps
+//!   its route and its pace when it resumes.
+//! - Units look every 10 seconds while anything moves or any side has an
+//!   enemy in view, and at every other moment something happens.
 
 use std::collections::BTreeMap;
 
 use olive_drab_terrain::Point;
 use olive_drab_terrain::query::distance_m;
-use serde::Serialize;
 
+use super::contact::Contact;
+pub use super::log::{ContactId, Entry, Event};
+use super::picture::Picture;
 use super::route::{Description, Mover, Route, distance, duration};
-use super::scenario::{Action, Order, Scenario, short_ref};
+use super::scenario::{Action, ContactRules, OnContact, Order, Scenario, short_ref};
+use super::sight::{Glance, Motion, line_of_sight, size_up};
+use super::stats::UnitType;
 use crate::clock::{self, Time};
-use crate::events::{Visibility, capitalized, list};
+use crate::dice::Dice;
+use crate::events::Visibility;
+use crate::judgment::Sight;
+use crate::orders::Response;
 use crate::rules::ConditionKind;
-use crate::units::{Side, UnitId};
+use crate::units::{Posture, Preparation, Readiness, Side, Strength, UnitId};
+use olive_drab_terrain::query::Obstacle;
+
+/// How often units look while anything moves or a side has an enemy in
+/// view, in seconds.
+pub const LOOK_EVERY_S: u32 = 10;
 
 /// A unit on a terrain map.
 #[derive(Clone, Debug)]
@@ -42,11 +65,49 @@ pub struct Unit {
     pub start: Point,
     /// Where it stands while it is not moving.
     pub at: Point,
-    /// Every move it has made, in order. A move stopped by a new order,
-    /// or still going when the scenario ended, is cut where it stopped.
+    /// Every move it has made, in order. A move stopped by a new order or
+    /// a contact, or still going when the scenario ended, is cut where it
+    /// stopped.
     pub legs: Vec<Leg>,
     /// The token of the move it is making now, the last leg.
     moving: Option<u64>,
+    pub strength: Strength,
+    pub readiness: Readiness,
+    pub preparation: Preparation,
+    pub posture: Posture,
+    /// The contact it is in.
+    pub contact: Option<ContactId>,
+    /// Its standing instruction for contact, from its last order.
+    pub on_contact: Option<OnContact>,
+    /// Its response in the last exchange of its current contact.
+    pub(super) last_response: Option<Response>,
+    /// An order waiting for its contact to end.
+    pub(super) waiting: Option<Waiting>,
+    /// Seconds the waiting order owes before it starts: time costs (J4).
+    pub(super) owed_s: u32,
+    /// The token of a scheduled start of the waiting order.
+    start_token: Option<u64>,
+    /// True while it gives ground or withdraws out of a contact: that
+    /// move is the contact's own, so no contact pauses it.
+    pub(super) falling_back: bool,
+}
+
+/// An order waiting for a unit's contact to end.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Waiting {
+    /// A move a contact paused: the rest of its route.
+    Paused { order: String, rest: Route },
+    /// An order that arrived during the contact.
+    Pending(Order),
+}
+
+impl Waiting {
+    pub(super) fn order_id(&self) -> &str {
+        match self {
+            Waiting::Paused { order, .. } => order,
+            Waiting::Pending(order) => &order.id,
+        }
+    }
 }
 
 /// One move: a route followed from a set moment.
@@ -59,7 +120,7 @@ pub struct Leg {
     /// The route as far as the unit went: cut where it stopped, if it
     /// stopped early.
     pub route: Route,
-    /// The whole route, as planned when the order was given.
+    /// The whole route, as planned when the unit set off.
     pub planned: Route,
 }
 
@@ -78,6 +139,12 @@ impl Leg {
 impl Unit {
     pub fn is_moving(&self) -> bool {
         self.moving.is_some()
+    }
+
+    /// Whether it is on the move at `t`.
+    pub fn is_moving_at(&self, t: Time) -> bool {
+        self.current()
+            .is_some_and(|leg| leg.start <= t && t < leg.end())
     }
 
     /// Where the unit is at `t`, for any `t` from the start of its current
@@ -121,230 +188,47 @@ impl Unit {
         }
         track
     }
+
+    /// Where the unit stands now in the contact procedure: strength,
+    /// readiness, preparation, posture and the contact it is in. The
+    /// record of states keeps one entry each time this changes.
+    fn state(&self) -> (Strength, Readiness, Preparation, Posture, Option<ContactId>) {
+        (
+            self.strength,
+            self.readiness,
+            self.preparation,
+            self.posture,
+            self.contact,
+        )
+    }
 }
 
-/// One entry in the log.
-#[derive(Clone, Debug, Serialize)]
-pub struct Entry {
-    /// Position in the log, from 1.
-    pub seq: u64,
-    /// The moment, in seconds since 00:00 on Day 1.
+/// Who saw whom, from when until when: one span for each level of sight
+/// one unit had of one enemy unit. For the replay.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SightSpan {
+    pub watcher: UnitId,
+    pub target: UnitId,
+    pub sight: Sight,
+    pub from: Time,
+    /// `None` while it lasts.
+    pub until: Option<Time>,
+}
+
+/// A unit's state from a moment on. For the replay.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StateChange {
     pub at: Time,
-    /// The same moment as text, such as `D1 08:30`.
-    pub time: String,
-    pub to: Visibility,
-    /// The entry in words.
-    pub text: String,
-    pub event: Event,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum Event {
-    ScenarioStarted {
-        name: String,
-        map: String,
-        ends: String,
-    },
-    SideBriefed {
-        side: Side,
-        name: String,
-        /// Each unit and where it stands, such as `N1 at FE 5374 9773`.
-        units: Vec<String>,
-    },
-    ConditionStarted {
-        condition: ConditionKind,
-    },
-    ConditionEnded {
-        condition: ConditionKind,
-    },
-    MoveOrdered {
-        order: String,
-        unit: UnitId,
-        to: String,
-        via: Vec<String>,
-        distance_m: u32,
-        takes: String,
-        arrives: String,
-        /// The ground it mostly covers, such as `2.1 km on road 653`.
-        route: String,
-        /// Each river or lake it crosses and how, in order.
-        crossings: Vec<String>,
-        /// Where it stops, when that is short of where it was sent.
-        stops_short: Option<String>,
-        replaces: Option<String>,
-    },
-    HoldOrdered {
-        order: String,
-        unit: UnitId,
-        at: String,
-        replaces: Option<String>,
-    },
-    /// A move order for a unit already where it was sent, or already as
-    /// near as it can get.
-    AlreadyThere {
-        order: String,
-        unit: UnitId,
-        at: String,
-        to: String,
-        /// How far it is from where it was sent, when that is as near
-        /// as it can get.
-        short_by: Option<String>,
-        replaces: Option<String>,
-    },
-    OrderReturned {
-        order: String,
-        unit: UnitId,
-        reason: String,
-    },
-    Crossed {
-        unit: UnitId,
-        order: String,
-        /// Such as `crossed the Marycha by the bridge on road 653`.
-        crossing: String,
-        at: String,
-    },
-    Arrived {
-        unit: UnitId,
-        order: String,
-        at: String,
-        /// How far short of where it was sent, when it could get no
-        /// nearer.
-        short_by: Option<String>,
-    },
-    ScenarioEnded {
-        /// Units still moving.
-        moving: Vec<UnitId>,
-    },
-}
-
-impl Event {
-    /// The unit the event is about, if it is about one.
-    pub fn unit(&self) -> Option<&str> {
-        match self {
-            Event::MoveOrdered { unit, .. }
-            | Event::HoldOrdered { unit, .. }
-            | Event::AlreadyThere { unit, .. }
-            | Event::OrderReturned { unit, .. }
-            | Event::Crossed { unit, .. }
-            | Event::Arrived { unit, .. } => Some(unit),
-            _ => None,
-        }
-    }
-
-    /// The event in words.
-    pub fn describe(&self) -> String {
-        match self {
-            Event::ScenarioStarted { name, map, ends } => {
-                format!("Scenario \"{name}\" starts on the {map} terrain map. It ends at {ends}.")
-            }
-            Event::SideBriefed { side, name, units } => {
-                format!("{side}: {name}. Units {}.", list(units))
-            }
-            Event::ConditionStarted { condition } => {
-                format!("{} begins.", capitalized(condition.label()))
-            }
-            Event::ConditionEnded { condition } => {
-                format!("{} ends.", capitalized(condition.label()))
-            }
-            Event::MoveOrdered {
-                order,
-                unit,
-                to,
-                via,
-                distance_m,
-                takes,
-                arrives,
-                route,
-                crossings,
-                stops_short,
-                replaces,
-            } => {
-                let mut text = format!("Order {order} accepted: {unit} moves to {to}");
-                if !via.is_empty() {
-                    text += &format!(" by way of {}", via.join(", then "));
-                }
-                text += &format!(
-                    ", {} in {takes}, arriving at {arrives}.",
-                    distance(f64::from(*distance_m))
-                );
-                if !route.is_empty() {
-                    text += &format!(" Route: {route}.");
-                }
-                if !crossings.is_empty() {
-                    text += &format!(" It {}.", crossings.join(", then "));
-                }
-                if let Some(s) = stops_short {
-                    text += &format!(" {s}.");
-                }
-                if let Some(r) = replaces {
-                    text += &format!(" Replaces order {r}.");
-                }
-                text
-            }
-            Event::HoldOrdered {
-                order,
-                unit,
-                at,
-                replaces,
-            } => {
-                let mut text = format!("Order {order} accepted: {unit} holds at {at}.");
-                if let Some(r) = replaces {
-                    text += &format!(" It stops there. Replaces order {r}.");
-                }
-                text
-            }
-            Event::AlreadyThere {
-                order,
-                unit,
-                at,
-                to,
-                short_by,
-                replaces,
-            } => {
-                let mut text = match short_by {
-                    None => format!("Order {order} accepted: {unit} is already at {to}."),
-                    Some(short) => format!(
-                        "Order {order} accepted: {unit} stays at {at}, {short} from {to}: it can get no nearer."
-                    ),
-                };
-                if let Some(r) = replaces {
-                    text += &format!(" Replaces order {r}.");
-                }
-                text
-            }
-            Event::OrderReturned {
-                order,
-                unit,
-                reason,
-            } => format!("Order {order} for {unit} returned: {reason}."),
-            Event::Crossed {
-                unit, crossing, at, ..
-            } => format!("{unit} {crossing} at {at}."),
-            Event::Arrived {
-                unit,
-                order,
-                at,
-                short_by,
-            } => match short_by {
-                None => format!("{unit} arrived at {at}, completing order {order}."),
-                Some(short) => format!(
-                    "{unit} stopped at {at}, {short} short of where order {order} sent it: it can get no nearer."
-                ),
-            },
-            Event::ScenarioEnded { moving } => {
-                if moving.is_empty() {
-                    "The scenario ends.".to_string()
-                } else {
-                    format!("The scenario ends. Still moving: {}.", moving.join(", "))
-                }
-            }
-        }
-    }
+    pub unit: UnitId,
+    pub strength: Strength,
+    pub readiness: Readiness,
+    pub preparation: Preparation,
+    pub posture: Posture,
+    pub contact: Option<ContactId>,
 }
 
 #[derive(Clone, Debug)]
-enum Wake {
+pub(super) enum Wake {
     End,
     Condition {
         kind: ConditionKind,
@@ -360,19 +244,55 @@ enum Wake {
         unit: usize,
         token: u64,
     },
+    /// Units look around.
+    Look,
+    /// A contact's exchange is due.
+    Exchange {
+        contact: ContactId,
+        number: u32,
+    },
+    /// A waiting order has paid its time cost and may start.
+    Start {
+        unit: usize,
+        token: u64,
+    },
 }
 
 /// A scenario on a terrain map, running.
 pub struct World {
-    scenario: Scenario,
-    now: Time,
-    units: Vec<Unit>,
+    pub(super) scenario: Scenario,
+    pub(super) now: Time,
+    pub(super) units: Vec<Unit>,
     queue: BTreeMap<(Time, u64), Wake>,
     queue_seq: u64,
     next_token: u64,
     log: Vec<Entry>,
     ended: bool,
+    pub(super) dice: Dice,
+    /// Each side's picture of the enemy.
+    pub(super) sides: BTreeMap<Side, Picture>,
+    /// Every contact, open or ended.
+    pub(super) contacts: BTreeMap<ContactId, Contact>,
+    pub(super) next_contact: ContactId,
+    pub(super) engine_orders: u32,
+    /// What each unit saw of each enemy unit at the last look, keyed by
+    /// (watcher, target): only the glances that saw something.
+    pub(super) glances: BTreeMap<(usize, usize), Glance>,
+    /// The last line of sight between each pair of units, keyed by
+    /// (watcher, target): where each stood, and what blocked the view.
+    /// Reused while neither moves.
+    lines: BTreeMap<(usize, usize), Line>,
+    /// Exchanges due at this moment, run once units have looked.
+    due: Vec<(ContactId, u32)>,
+    spans: Vec<SightSpan>,
+    open_spans: BTreeMap<(usize, usize), usize>,
+    look_due: Option<Time>,
+    states: Vec<StateChange>,
 }
+
+/// A line of sight as last worked out: where the watcher and the target
+/// stood, and what blocked the view and where, if anything did.
+type Line = (Point, Point, Option<(Obstacle, Point)>);
 
 impl World {
     /// Sets up a scenario: places the units and schedules the script.
@@ -389,6 +309,17 @@ impl World {
                 at: u.at,
                 legs: Vec::new(),
                 moving: None,
+                strength: Strength::Fresh,
+                readiness: Readiness::Steady,
+                preparation: Preparation::Unprepared,
+                posture: Posture::Holding,
+                contact: None,
+                on_contact: None,
+                last_response: None,
+                waiting: None,
+                owed_s: 0,
+                start_token: None,
+                falling_back: false,
             })
             .collect();
         let mut world = World {
@@ -399,6 +330,18 @@ impl World {
             next_token: 0,
             log: Vec::new(),
             ended: false,
+            dice: Dice::new(scenario.seed),
+            sides: Side::BOTH.map(|s| (s, Picture::default())).into(),
+            contacts: BTreeMap::new(),
+            next_contact: 1,
+            engine_orders: 0,
+            glances: BTreeMap::new(),
+            lines: BTreeMap::new(),
+            due: Vec::new(),
+            spans: Vec::new(),
+            open_spans: BTreeMap::new(),
+            look_due: None,
+            states: Vec::new(),
             scenario,
         };
 
@@ -436,6 +379,11 @@ impl World {
                 name: world.scenario.name.clone(),
                 map: world.scenario.terrain.manifest.name.clone(),
                 ends: clock::format(end),
+                seed: world
+                    .scenario
+                    .contact
+                    .is_some()
+                    .then_some(world.scenario.seed),
             },
         );
         for side in Side::BOTH {
@@ -452,6 +400,10 @@ impl World {
             };
             world.log(Visibility::Side(side), briefing);
         }
+        // Units first look once everything due at the start has happened,
+        // so that instructions given at the start count in a contact.
+        world.look_due = Some(start);
+        world.schedule(start, Wake::Look);
         world
     }
 
@@ -461,6 +413,9 @@ impl World {
     }
 
     /// Processes everything scheduled up to and including the moment `t`.
+    ///
+    /// Everything due at one second happens together, then the engine
+    /// settles: units look, and contacts open, grow or end.
     pub fn advance_to(&mut self, t: Time) {
         while !self.ended {
             let Some((&(at, _), _)) = self.queue.first_key_value() else {
@@ -470,8 +425,16 @@ impl World {
                 break;
             }
             self.now = at;
-            let (_, wake) = self.queue.pop_first().expect("checked above");
-            self.handle(wake);
+            while !self.ended
+                && let Some((&(next, _), _)) = self.queue.first_key_value()
+                && next == at
+            {
+                let (_, wake) = self.queue.pop_first().expect("checked above");
+                self.handle(wake);
+            }
+            if !self.ended {
+                self.settle();
+            }
         }
         if !self.ended && t > self.now {
             self.now = t.min(self.scenario.end);
@@ -500,12 +463,42 @@ impl World {
         self.scenario.end
     }
 
+    /// The dice's seed.
+    pub fn seed(&self) -> u64 {
+        self.scenario.seed
+    }
+
+    /// Whether units see and fight each other in this scenario.
+    pub fn has_contact(&self) -> bool {
+        self.scenario.contact.is_some()
+    }
+
     pub fn units(&self) -> impl Iterator<Item = &Unit> {
         self.units.iter()
     }
 
     pub fn unit(&self, id: &str) -> Option<&Unit> {
         self.units.iter().find(|u| u.id == id)
+    }
+
+    /// A side's picture of the enemy.
+    pub fn picture(&self, side: Side) -> &Picture {
+        &self.sides[&side]
+    }
+
+    /// Every contact, open or ended, in order.
+    pub fn contacts(&self) -> impl Iterator<Item = &Contact> {
+        self.contacts.values()
+    }
+
+    /// Who saw whom, and when.
+    pub fn sight_spans(&self) -> &[SightSpan] {
+        &self.spans
+    }
+
+    /// Each unit's state after every change.
+    pub fn states(&self) -> &[StateChange] {
+        &self.states
     }
 
     /// A point's grid reference to 10 m, such as `FE 5374 9773`.
@@ -534,12 +527,17 @@ impl World {
 
     // --- The loop -----------------------------------------------------
 
-    fn schedule(&mut self, at: Time, wake: Wake) {
+    pub(super) fn schedule(&mut self, at: Time, wake: Wake) {
         self.queue.insert((at, self.queue_seq), wake);
         self.queue_seq += 1;
     }
 
-    fn log(&mut self, to: Visibility, event: Event) {
+    fn new_token(&mut self) -> u64 {
+        self.next_token += 1;
+        self.next_token
+    }
+
+    pub(super) fn log(&mut self, to: Visibility, event: Event) {
         let text = event.describe();
         self.log.push(Entry {
             seq: self.log.len() as u64 + 1,
@@ -564,7 +562,7 @@ impl World {
             }
             Wake::Script(i) => {
                 let order = self.scenario.orders[i].order.clone();
-                self.order(order);
+                self.order(order, false);
             }
             Wake::Crossing {
                 unit,
@@ -587,11 +585,87 @@ impl World {
                     self.arrive(unit);
                 }
             }
+            Wake::Look => self.look_due = None,
+            Wake::Exchange { contact, number } => self.due.push((contact, number)),
+            Wake::Start { unit, token } => {
+                let u = &self.units[unit];
+                if u.start_token == Some(token) && u.contact.is_none() && !u.falling_back {
+                    self.units[unit].start_token = None;
+                    self.start_waiting(unit);
+                }
+            }
         }
     }
 
-    /// The weather now: the worst slowing of all conditions in force.
-    fn weather(&self) -> super::stats::Weather {
+    /// After each moment: units look, contacts open or grow, exchanges
+    /// due now are resolved, and units no longer engaged leave their
+    /// contacts.
+    fn settle(&mut self) {
+        if self.scenario.contact.is_some() {
+            self.look();
+            self.check_contacts();
+            for (contact, number) in std::mem::take(&mut self.due) {
+                self.run_exchange(contact, number);
+            }
+            self.check_disengagement();
+            if self.look_due.is_none() && self.needs_look() {
+                let at = self.now.plus_seconds(LOOK_EVERY_S);
+                if at < self.scenario.end {
+                    self.look_due = Some(at);
+                    self.schedule(at, Wake::Look);
+                }
+            }
+        }
+        self.record_states();
+    }
+
+    /// Whether units must keep looking: while a unit is on the move, and
+    /// while a side has an enemy in view, so that its reports say when
+    /// the enemy was last seen.
+    fn needs_look(&self) -> bool {
+        self.units.iter().any(|u| u.is_moving())
+            || self
+                .sides
+                .values()
+                .any(|p| p.entries().any(|(_, s)| s.in_view))
+    }
+
+    /// Records each unit's state where it has changed.
+    fn record_states(&mut self) {
+        for u in 0..self.units.len() {
+            let unit = &self.units[u];
+            let now = unit.state();
+            let last = self
+                .states
+                .iter()
+                .rev()
+                .find(|s| s.unit == unit.id)
+                .map(|s| (s.strength, s.readiness, s.preparation, s.posture, s.contact));
+            if last != Some(now) {
+                let (strength, readiness, preparation, posture, contact) = now;
+                self.states.push(StateChange {
+                    at: self.now,
+                    unit: unit.id.clone(),
+                    strength,
+                    readiness,
+                    preparation,
+                    posture,
+                    contact,
+                });
+            }
+        }
+    }
+
+    /// The rules for contact. Only called where units see and fight.
+    pub(super) fn rules(&self) -> &ContactRules {
+        self.scenario
+            .contact
+            .as_ref()
+            .expect("units see and fight in this scenario")
+    }
+
+    /// The weather now: the worst of all conditions in force.
+    pub(super) fn weather(&self) -> super::stats::Weather {
         let now = self.now;
         self.scenario.stats.weather_of(
             self.scenario
@@ -601,6 +675,127 @@ impl World {
                 .map(|c| c.kind),
         )
     }
+
+    pub(super) fn unit_type(&self, unit: usize) -> &UnitType {
+        self.scenario
+            .stats
+            .unit_type(&self.units[unit].kind)
+            .expect("the scenario checked the unit type")
+    }
+
+    // --- Sight ---------------------------------------------------------
+
+    /// Every unit looks at every enemy unit, and each side takes in what
+    /// its units see.
+    fn look(&mut self) {
+        let now = self.now;
+        let weather = self.weather();
+        let n = self.units.len();
+        let places: Vec<Point> = self.units.iter().map(|u| u.position(now)).collect();
+        let moving: Vec<bool> = self.units.iter().map(|u| u.is_moving_at(now)).collect();
+        let mut glances = BTreeMap::new();
+        let mut lines = std::mem::take(&mut self.lines);
+        {
+            let s = &self.scenario;
+            for w in 0..n {
+                for t in 0..n {
+                    let (uw, ut) = (&self.units[w], &self.units[t]);
+                    if uw.side == ut.side {
+                        continue;
+                    }
+                    let motion = if moving[t] {
+                        Motion::Moving
+                    } else if uw.contact.is_some() && uw.contact == ut.contact {
+                        Motion::Fighting
+                    } else {
+                        Motion::Still
+                    };
+                    let (kw, kt) = (self.unit_type(w), self.unit_type(t));
+                    let (from, to) = (places[w], places[t]);
+                    let mut g = size_up(
+                        &s.terrain,
+                        &s.stats.sight,
+                        weather,
+                        kw,
+                        from,
+                        kt,
+                        to,
+                        motion,
+                    );
+                    if !g.in_reach() {
+                        continue;
+                    }
+                    let blocked = match lines.get(&(w, t)) {
+                        Some(&(a, b, blocked)) if a == from && b == to => blocked,
+                        _ => {
+                            let blocked =
+                                line_of_sight(&s.terrain, from, to, kw.eye_m, kt.height_m);
+                            lines.insert((w, t), (from, to, blocked));
+                            blocked
+                        }
+                    };
+                    g.see(blocked);
+                    if g.sees() {
+                        glances.insert((w, t), g);
+                    }
+                }
+            }
+        }
+        self.lines = lines;
+        self.glances = glances;
+
+        // Who saw whom, for the replay.
+        for w in 0..n {
+            for t in 0..n {
+                if self.units[w].side == self.units[t].side {
+                    continue;
+                }
+                let sight = self
+                    .glances
+                    .get(&(w, t))
+                    .map_or(Sight::Nothing, |g| g.sight);
+                let open = self.open_spans.get(&(w, t)).copied();
+                if open.is_some_and(|i| self.spans[i].sight == sight) {
+                    continue;
+                }
+                if let Some(i) = open {
+                    self.spans[i].until = Some(now);
+                    self.open_spans.remove(&(w, t));
+                }
+                if sight > Sight::Nothing {
+                    self.open_spans.insert((w, t), self.spans.len());
+                    self.spans.push(SightSpan {
+                        watcher: self.units[w].id.clone(),
+                        target: self.units[t].id.clone(),
+                        sight,
+                        from: now,
+                        until: None,
+                    });
+                }
+            }
+        }
+
+        // Each side's best sighting of each enemy unit: the surest, and
+        // the nearest of equally sure ones.
+        for side in Side::BOTH {
+            for t in 0..n {
+                if self.units[t].side == side {
+                    continue;
+                }
+                let best = (0..n)
+                    .filter(|w| self.units[*w].side == side)
+                    .filter_map(|w| self.glances.get(&(w, t)).map(|g| (w, g.clone())))
+                    .min_by(|(_, a), (_, b)| {
+                        b.sight
+                            .cmp(&a.sight)
+                            .then(a.distance_m.total_cmp(&b.distance_m))
+                    });
+                self.note_sighting(side, t, best);
+            }
+        }
+    }
+
+    // --- Moving ----------------------------------------------------------
 
     /// Ends a unit's move where its route ends.
     fn arrive(&mut self, unit: usize) {
@@ -614,6 +809,8 @@ impl World {
         let order = leg.order.clone();
         u.at = end;
         u.moving = None;
+        u.posture = Posture::Holding;
+        let fell_back = std::mem::take(&mut u.falling_back);
         let (id, side) = (u.id.clone(), u.side);
         let event = Event::Arrived {
             unit: id,
@@ -622,11 +819,16 @@ impl World {
             short_by: short,
         };
         self.log(Visibility::Side(side), event);
+        // Out of its contact on the way, it goes on now. Falling back
+        // replaced any move the contact paused.
+        if fell_back && self.units[unit].contact.is_none() {
+            self.after_contact(unit, &[], false);
+        }
     }
 
     /// Stops a unit where it is now. Returns the order it was carrying
     /// out, if it was moving.
-    fn stop(&mut self, unit: usize) -> Option<String> {
+    pub(super) fn stop(&mut self, unit: usize) -> Option<String> {
         let now = self.now;
         let u = &mut self.units[unit];
         u.moving?;
@@ -635,23 +837,120 @@ impl World {
         leg.route = leg.route.until(f64::from(now.seconds_since(leg.start)));
         u.at = here;
         u.moving = None;
+        u.falling_back = false;
+        if u.posture == Posture::Moving {
+            u.posture = Posture::Holding;
+        }
         Some(leg.order.clone())
     }
 
-    fn order(&mut self, order: Order) {
-        let unit = self
-            .units
-            .iter()
-            .position(|u| u.id == order.unit)
-            .expect("the scenario checked the unit");
-        // A move that ends this very second ends before the new order.
+    /// A move that ends this very second ends before anything else
+    /// happens to the unit.
+    pub(super) fn arrive_if_due(&mut self, unit: usize) {
         if let Some(leg) = self.units[unit].current()
             && leg.end() <= self.now
         {
             self.arrive(unit);
         }
+    }
+
+    /// Pauses a unit's move for a contact: it stops where it is and keeps
+    /// the rest of its route. A unit falling back keeps going.
+    pub(super) fn pause(&mut self, unit: usize) {
+        self.arrive_if_due(unit);
+        let now = self.now;
+        let u = &self.units[unit];
+        if u.falling_back {
+            return;
+        }
+        let Some(leg) = u.current() else {
+            return;
+        };
+        let rest = leg.planned.after(f64::from(now.seconds_since(leg.start)));
+        let order = self.stop(unit).expect("it was moving");
+        self.units[unit].waiting = Some(Waiting::Paused { order, rest });
+    }
+
+    /// Starts the order waiting for a unit's contact to end, once any
+    /// time it owes is paid.
+    pub(super) fn start_waiting(&mut self, unit: usize) {
+        if self.units[unit].waiting.is_none() {
+            return;
+        }
+        let owed = std::mem::take(&mut self.units[unit].owed_s);
+        if owed > 0 {
+            let token = self.new_token();
+            self.units[unit].start_token = Some(token);
+            self.schedule(self.now.plus_seconds(owed), Wake::Start { unit, token });
+            return;
+        }
+        match self.units[unit].waiting.take().expect("checked above") {
+            Waiting::Paused { order, rest } => self.resume(unit, order, rest),
+            Waiting::Pending(order) => self.order(order, true),
+        }
+    }
+
+    /// Resumes a paused move along the rest of its route.
+    fn resume(&mut self, unit: usize, order: String, rest: Route) {
+        if rest.length_m() < 1.0 {
+            return;
+        }
+        let description = self.mover(unit).describe(&rest, &self.scenario.terrain);
+        let leg = Leg {
+            order: order.clone(),
+            start: self.now,
+            planned: rest.clone(),
+            route: rest,
+        };
+        let event = Event::OrderResumed {
+            order,
+            unit: self.units[unit].id.clone(),
+            to: self.grid(leg.route.end()),
+            distance_m: leg.route.length_m().round() as u32,
+            takes: duration(leg.route.seconds()),
+            arrives: clock::format(leg.end()),
+        };
+        self.log(Visibility::Side(self.units[unit].side), event);
+        self.start_leg(unit, leg, &description);
+        let u = &mut self.units[unit];
+        u.posture = Posture::Moving;
+        u.preparation = Preparation::Unprepared;
+    }
+
+    /// A unit type's way of moving in the weather of the moment.
+    pub(super) fn mover(&self, unit: usize) -> Mover<'_> {
+        let s = &self.scenario;
+        Mover::new(&s.map, &s.stats, self.unit_type(unit), self.weather())
+    }
+
+    // --- Orders ----------------------------------------------------------
+
+    /// Carries out an order now. `after_contact` is set for an order that
+    /// waited for its unit's contact to end.
+    fn order(&mut self, order: Order, after_contact: bool) {
+        let unit = self
+            .units
+            .iter()
+            .position(|u| u.id == order.unit)
+            .expect("the scenario checked the unit");
+        self.arrive_if_due(unit);
         let side = self.units[unit].side;
-        let replaces = self.stop(unit);
+        // An order replaces the unit's last one, with its instruction for
+        // contact.
+        self.units[unit].on_contact = order.on_contact.clone();
+
+        if self.units[unit].contact.is_some() || self.units[unit].falling_back {
+            self.order_in_contact(unit, order);
+            return;
+        }
+        let replaces = self.stop(unit).or_else(|| {
+            self.units[unit]
+                .waiting
+                .take()
+                .map(|w| w.order_id().to_string())
+        });
+        self.units[unit].waiting = None;
+        self.units[unit].start_token = None;
         let here = self.units[unit].at;
         let Order {
             id,
@@ -661,13 +960,15 @@ impl World {
         } = order;
         match action {
             Action::Hold => {
-                let event = Event::HoldOrdered {
-                    order: id,
-                    unit: name,
-                    at: self.grid(here),
-                    replaces,
-                };
-                self.log(Visibility::Side(side), event);
+                if !after_contact {
+                    let event = Event::HoldOrdered {
+                        order: id,
+                        unit: name,
+                        at: self.grid(here),
+                        replaces,
+                    };
+                    self.log(Visibility::Side(side), event);
+                }
             }
             Action::Move {
                 to,
@@ -707,6 +1008,43 @@ impl World {
         }
     }
 
+    /// An order for a unit in contact, or falling back out of one: it
+    /// waits for the contact to end, and replaces any order already
+    /// waiting. A hold order for a unit standing in contact needs no
+    /// waiting: it stays where it is.
+    fn order_in_contact(&mut self, unit: usize, order: Order) {
+        let side = self.units[unit].side;
+        let replaces = self.units[unit]
+            .waiting
+            .take()
+            .map(|w| w.order_id().to_string());
+        self.units[unit].owed_s = 0;
+        self.units[unit].start_token = None;
+        if order.action == Action::Hold && !self.units[unit].falling_back {
+            let event = Event::HoldOrdered {
+                order: order.id,
+                unit: order.unit,
+                at: self.grid(self.units[unit].at),
+                replaces,
+            };
+            self.log(Visibility::Side(side), event);
+            return;
+        }
+        let task = match &order.action {
+            Action::Move { to, .. } => format!("moves to {}", self.grid(*to)),
+            Action::Hold => "holds where it stops".to_string(),
+        };
+        let event = Event::OrderWaits {
+            order: order.id.clone(),
+            unit: order.unit.clone(),
+            task,
+            instruction: order.on_contact.is_some(),
+            replaces,
+        };
+        self.units[unit].waiting = Some(Waiting::Pending(order));
+        self.log(Visibility::Side(side), event);
+    }
+
     /// Finds a unit's route in the weather of the moment.
     fn plan(
         &self,
@@ -716,17 +1054,12 @@ impl World {
         to: Point,
         at_least_minutes: Option<u32>,
     ) -> Result<(Route, Description), String> {
-        let s = &self.scenario;
-        let kind = s
-            .stats
-            .unit_type(&self.units[unit].kind)
-            .expect("the scenario checked the unit type");
-        let mover = Mover::new(&s.map, &s.stats, kind, self.weather());
+        let mover = self.mover(unit);
         let mut route = mover.route(here, via, to)?;
         if let Some(minutes) = at_least_minutes {
             route.slow_to(f64::from(minutes) * 60.0);
         }
-        let description = mover.describe(&route, &s.terrain);
+        let description = mover.describe(&route, &self.scenario.terrain);
         Ok((route, description))
     }
 
@@ -740,9 +1073,6 @@ impl World {
         description: &Description,
         replaces: Option<String>,
     ) {
-        self.next_token += 1;
-        let token = self.next_token;
-        let end = leg.end();
         let stops_short = (!leg.route.reached).then(|| {
             let asked = *leg.route.asked.last().expect("a route goes somewhere");
             format!(
@@ -759,7 +1089,7 @@ impl World {
             via: via.iter().map(|p| self.grid(*p)).collect(),
             distance_m: leg.route.length_m().round() as u32,
             takes: duration(leg.route.seconds()),
-            arrives: clock::format(end),
+            arrives: clock::format(leg.end()),
             route: description.mostly(3),
             crossings: description.crossings.iter().map(|c| c.planned()).collect(),
             stops_short,
@@ -767,9 +1097,19 @@ impl World {
         };
         let side = self.units[unit].side;
         self.log(Visibility::Side(side), event);
+        self.start_leg(unit, leg, description);
+        let u = &mut self.units[unit];
+        u.posture = Posture::Moving;
+        u.preparation = Preparation::Unprepared;
+    }
 
+    /// Puts a unit on a leg: schedules its river crossings and its
+    /// arrival.
+    pub(super) fn start_leg(&mut self, unit: usize, leg: Leg, description: &Description) {
+        let token = self.new_token();
+        let end = leg.end();
         for c in &description.crossings {
-            let at = self.now.plus_seconds(c.at_s.round() as u32);
+            let at = leg.start.plus_seconds(c.at_s.round() as u32);
             self.schedule(
                 at,
                 Wake::Crossing {
@@ -789,16 +1129,27 @@ impl World {
     fn finish(&mut self) {
         let mut moving = Vec::new();
         for unit in 0..self.units.len() {
-            if let Some(leg) = self.units[unit].current()
-                && leg.end() <= self.now
-            {
-                self.arrive(unit);
-            }
+            self.arrive_if_due(unit);
             if self.stop(unit).is_some() {
                 moving.push(self.units[unit].id.clone());
             }
         }
-        self.log(Visibility::Public, Event::ScenarioEnded { moving });
+        for span in &mut self.spans {
+            if span.until.is_none() {
+                span.until = Some(self.now);
+            }
+        }
+        let unresolved = self
+            .contacts
+            .values()
+            .filter(|c| c.ended_at.is_none())
+            .map(|c| c.id)
+            .collect();
+        self.log(
+            Visibility::Public,
+            Event::ScenarioEnded { moving, unresolved },
+        );
+        self.record_states();
         self.ended = true;
     }
 }
@@ -806,25 +1157,11 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::field::testmap::{m, stats, valley};
-
-    /// A point's grid reference to the metre.
-    fn grid(p: Point) -> String {
-        valley().frame().grid_ref(p, 5)
-    }
-
-    fn unit(id: &str, side: &str, kind: &str, at: Point) -> String {
-        format!(
-            "[[units]]\nid = \"{id}\"\nname = \"{id} of the test\"\nside = \"{side}\"\ntype = \"{kind}\"\nat = \"{}\"\n",
-            grid(at)
-        )
-    }
+    use crate::field::stats::Stats;
+    use crate::field::testmap::{grid, m, stats, unit, valley_scenario};
 
     fn scenario(rest: &str) -> crate::Result<Scenario> {
-        let text = format!(
-            "name = \"Valley test\"\nterrain = \"unused\"\nstats = \"unused\"\nstart = \"08:00\"\nend = \"09:00\"\n\n[sides.nato]\nname = \"Blue force\"\n\n[sides.russia]\nname = \"Red force\"\n\n{rest}"
-        );
-        Scenario::parse_on(&text, valley(), stats())
+        valley_scenario(rest, false, stats())
     }
 
     fn run(rest: &str) -> World {
@@ -833,8 +1170,27 @@ mod tests {
         world
     }
 
+    /// Units see and fight each other, and fall back `fall_back_m`.
+    fn fighting(rest: &str, fall_back_m: f64) -> World {
+        let mut stats: Stats = stats();
+        stats.contact.fall_back_m = fall_back_m;
+        World::from_scenario(valley_scenario(rest, true, stats).expect("the scenario loads"))
+    }
+
     fn texts(world: &World) -> Vec<String> {
         world.events().iter().map(|e| e.text.clone()).collect()
+    }
+
+    fn side_texts(world: &World, side: Side) -> Vec<String> {
+        world.view(Some(side)).into_iter().map(|e| e.text).collect()
+    }
+
+    /// Fog for the whole hour: units see each other only close up.
+    const FOG: &str =
+        "\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"08:00\"\nuntil = \"09:00\"\n";
+
+    fn order(at: &str, unit: &str, action: &str, rest: &str) -> String {
+        format!("\n[[orders]]\nat = \"{at}\"\nunit = \"{unit}\"\naction = \"{action}\"\n{rest}\n")
     }
 
     #[test]
@@ -1002,5 +1358,525 @@ mod tests {
             panic!("an order after the end");
         };
         assert!(e.to_string().contains("outside the scenario's time"), "{e}");
+    }
+
+    #[test]
+    fn each_side_gets_its_own_reports_of_what_it_sees() {
+        // Two truck columns, with no weapons to fight with: they only
+        // watch each other. R1 drives south toward N1, which stands still.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}",
+                unit("N1", "nato", "truck", m(250.0, 20.0)),
+                unit("R1", "russia", "truck", m(250.0, 560.0)),
+                order(
+                    "08:01",
+                    "R1",
+                    "move",
+                    &format!("to = \"{}\"", grid(m(250.0, 300.0)))
+                ),
+            ),
+            500.0,
+        );
+        world.run();
+        assert_eq!(world.contacts().count(), 0);
+
+        // N1 sees R1 moving at 540 m: reported, as trucks are seen to
+        // 1 km and reported within 670 m.
+        let nato = side_texts(&world, Side::Nato);
+        let first = nato
+            .iter()
+            .find(|t| t.starts_with("Report: enemy 1 at FE "))
+            .expect("a report of R1");
+        assert!(
+            first.ends_with(
+                ", moving. Confidence: reported. Source: N1, 540 m to the north. May be stale after D1 08:31."
+            ),
+            "{first}"
+        );
+        assert!(
+            nato.iter().any(|t| t.contains("Confidence: confirmed.")),
+            "{nato:#?}"
+        );
+        // Each side's log names only its own units.
+        assert!(nato.iter().all(|t| !t.contains("R1")), "{nato:#?}");
+        let russia = side_texts(&world, Side::Russia);
+        assert!(russia.iter().all(|t| !t.contains("N1")), "{russia:#?}");
+        assert!(
+            russia
+                .iter()
+                .any(|t| t.starts_with("Report: enemy 1 at FE ") && t.contains("Source: R1, ")),
+            "{russia:#?}"
+        );
+        // The master record says who saw whom, and why.
+        let master = texts(&world);
+        assert!(
+            master.iter().any(|t| t.starts_with("N1 sees R1 (enemy 1 to its side) at FE ")
+                && t.contains(", reported: 540 m away, moving in the open; seen to 1.0 km, reported within 670 m.")),
+            "{master:#?}"
+        );
+
+        // Standing still 280 m away, R1 is seen only to 500 m, so NATO's
+        // last report of it is reported, in its 100 m square.
+        let r1 = world.unit("R1").expect("R1").at;
+        let picture = world.picture(Side::Nato).sightings();
+        assert_eq!(picture.len(), 1);
+        let s = picture[0];
+        assert_eq!(
+            (s.label.as_str(), s.sight, s.square_m),
+            ("enemy 1", Sight::Reported, 100)
+        );
+        assert!(!s.moving && s.in_view);
+        assert!(
+            distance_m(s.at, r1) < 71.0,
+            "{} m off",
+            distance_m(s.at, r1)
+        );
+        assert!(
+            nato.iter()
+                .any(|t| t.contains(". Confidence: reported. Source: N1, 280 m to the north.")),
+            "{nato:#?}"
+        );
+        // Who saw whom, for the replay.
+        assert!(
+            world
+                .sight_spans()
+                .iter()
+                .any(|s| s.watcher == "N1" && s.target == "R1" && s.sight == Sight::Confirmed)
+        );
+    }
+
+    /// N1 walks north toward R1, which holds 540 m away. R1 sees it
+    /// first: a moving platoon on foot is seen to 750 m and reported
+    /// within 502 m, inside R1's weapons' reach of 600 m.
+    fn meeting(extra: &str, fall_back_m: f64) -> World {
+        fighting(
+            &format!(
+                "{}{}{}{}{extra}",
+                unit("N1", "nato", "infantry", m(250.0, 20.0)),
+                unit("R1", "russia", "infantry", m(250.0, 560.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:01",
+                    "N1",
+                    "move",
+                    &format!(
+                        "to = \"{}\"\non_contact = {{ response = \"hold\" }}",
+                        grid(m(250.0, 100.0))
+                    )
+                ),
+            ),
+            fall_back_m,
+        )
+    }
+
+    #[test]
+    fn units_open_a_contact_when_an_enemy_is_seen_in_reach() {
+        let mut world = meeting("", 200.0);
+        world.run();
+        let master = texts(&world);
+        let opened = world
+            .events()
+            .iter()
+            .find(|e| matches!(e.event, Event::ContactOpened { .. }))
+            .expect("a contact");
+        assert!(
+            opened.text.starts_with("Contact 1 opened around FE ")
+                && opened.text.contains(": R1 sees N1 ")
+                && opened
+                    .text
+                    .contains(", reported, within its weapons' reach of 600 m.")
+                && opened.text.contains("Response window 30 min;")
+                && opened.text.ends_with("Caught by surprise: NATO."),
+            "{}",
+            opened.text
+        );
+        // It opened at the first look after N1 came within 502 m.
+        let n1 = world.unit("N1").expect("N1");
+        let r1 = world.unit("R1").expect("R1");
+        let gap = distance_m(n1.at, r1.at);
+        assert!((490.0..=502.5).contains(&gap), "{gap}");
+        assert!(!n1.is_moving());
+        assert_eq!(n1.contact, Some(1));
+
+        // Standing instructions answer at once: the first exchange comes
+        // when the contact opens, the next a window later.
+        let rolls: Vec<&Entry> = world
+            .events()
+            .iter()
+            .filter(|e| matches!(e.event, Event::ExchangeRolled { .. }))
+            .collect();
+        assert_eq!(rolls.len(), 2, "{master:#?}");
+        assert_eq!(rolls[0].at, opened.at);
+        assert_eq!(rolls[1].at, opened.at.plus_minutes(30));
+
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.iter()
+                .any(|t| t.starts_with("Contact 1 report: our N1 at FE ")
+                    && t.contains("Observed: enemy 1 at FE ")
+                    && t.ends_with("Standing instructions answer it now.")),
+            "{nato:#?}"
+        );
+        assert!(
+            nato.iter()
+                .any(|t| t == "Contact 1: N1 will hold (standing instruction)."),
+            "{nato:#?}"
+        );
+        let russia = side_texts(&world, Side::Russia);
+        assert!(
+            russia
+                .iter()
+                .any(|t| t.starts_with("Contact 1 report: our R1 at FE ")
+                    && t.contains("(reported)")),
+            "{russia:#?}"
+        );
+        assert!(
+            master
+                .last()
+                .is_some_and(|t| t.ends_with("Contact 1 is unresolved; its last state stands.")),
+            "{master:#?}"
+        );
+    }
+
+    #[test]
+    fn when_the_contact_ends_the_paused_move_goes_on() {
+        // Fog cuts sight to 15%: the two platoons lose each other, and
+        // N1's move goes on.
+        let mut world = meeting(
+            "\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"08:10\"\nuntil = \"09:00\"\n",
+            200.0,
+        );
+        world.run();
+        let master = texts(&world);
+        assert!(
+            master.contains(
+                &"Contact 1 ended: no unit in it is within reach of an enemy unit in it any more."
+                    .to_string()
+            ),
+            "{master:#?}"
+        );
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.iter()
+                .any(|t| t.starts_with("N1 resumed order N1-1: ")),
+            "{nato:#?}"
+        );
+        assert!(
+            nato.iter().any(
+                |t| t.starts_with("N1 arrived at FE ") && t.ends_with("completing order N1-1.")
+            ),
+            "{nato:#?}"
+        );
+        let n1 = world.unit("N1").expect("N1");
+        assert_eq!(n1.contact, None);
+        assert!(distance_m(n1.at, m(250.0, 100.0)) < 1.0);
+        assert_eq!(
+            world
+                .contacts()
+                .next()
+                .and_then(|c| c.ended_at)
+                .map(clock::format),
+            Some("D1 08:10".to_string())
+        );
+    }
+
+    #[test]
+    fn a_paused_move_toward_a_reported_enemy_closes() {
+        // With the default 500 m, the rest of N1's route passes within
+        // 500 m of R1, which NATO knows of: the order closes.
+        let mut world = meeting(
+            "\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"08:10\"\nuntil = \"09:00\"\n",
+            500.0,
+        );
+        world.run();
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.iter().any(|t| t.starts_with(
+                "N1's order N1-1 was closed: the rest of its route passes within 500 m of enemy 1"
+            )),
+            "{nato:#?}"
+        );
+        assert!(!world.unit("N1").expect("N1").is_moving());
+    }
+
+    #[test]
+    fn a_withdrawing_unit_falls_back_to_the_place_its_instruction_names() {
+        // R1's tanks see N1 at 200 m, well within their reach, and hold.
+        // N1 withdraws as told: cleanly, as no enemy presses.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}{}",
+                unit("N1", "nato", "infantry", m(250.0, 250.0)),
+                unit("R1", "russia", "tank", m(250.0, 450.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:00",
+                    "N1",
+                    "hold",
+                    &format!(
+                        "on_contact = {{ response = \"withdraw\", withdraw_to = \"{}\" }}",
+                        grid(m(250.0, 30.0))
+                    )
+                ),
+            ),
+            200.0,
+        );
+        world.advance_to(world.start().plus_minutes(20));
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.iter()
+                .any(|t| t.starts_with("Contact 1: N1 withdraws cleanly to FE ")),
+            "{nato:#?}"
+        );
+        let order = nato
+            .iter()
+            .find(|t| t.starts_with("Order N1-withdraw-1: N1 withdraws to FE "))
+            .expect("a withdrawal");
+        assert!(
+            order.ends_with(
+                ": the place its instruction names, with no enemy reported within 200 m of it."
+            ),
+            "{order}"
+        );
+        let n1 = world.unit("N1").expect("N1");
+        assert!(distance_m(n1.at, m(250.0, 30.0)) < 1.0);
+        assert!(!n1.is_moving());
+        // The tanks still see it, so the contact goes on, and N1 keeps
+        // withdrawing if it comes to another exchange.
+        assert_eq!(n1.contact, Some(1));
+        assert_eq!(n1.posture, Posture::Holding);
+        assert_eq!(
+            n1.on_contact.as_ref().map(|p| p.response),
+            Some(Response::Withdraw)
+        );
+        // Russia sees N1 go, but not its orders.
+        let russia = side_texts(&world, Side::Russia);
+        assert!(russia.iter().all(|t| !t.contains("N1")), "{russia:#?}");
+        assert!(
+            russia.iter().any(|t| t.contains(", moving. Confidence: ")),
+            "{russia:#?}"
+        );
+    }
+
+    #[test]
+    fn a_unit_with_no_weapons_withdraws_by_default() {
+        let mut world = fighting(
+            &format!(
+                "{}{}",
+                unit("N1", "nato", "truck", m(250.0, 250.0)),
+                unit("R1", "russia", "tank", m(250.0, 450.0)),
+            ),
+            200.0,
+        );
+        world.advance_to(world.start().plus_minutes(31));
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.iter()
+                .any(|t| t.starts_with("Contact 1 report: our N1 at FE ")
+                    && t.ends_with("Decision needed for N1 by D1 08:30.")),
+            "{nato:#?}"
+        );
+        assert!(
+            nato.contains(&"Contact 1: N1 will withdraw (no instruction by the deadline; default for an untenable position: it has no weapons to fight with (J5)).".to_string()),
+            "{nato:#?}"
+        );
+        assert!(
+            nato.iter().any(
+                |t| t.starts_with("Order N1-withdraw-1: N1 withdraws to FE ")
+                    && t.contains(": away from enemy 1")
+            ),
+            "{nato:#?}"
+        );
+        let russia = side_texts(&world, Side::Russia);
+        assert!(
+            russia.contains(&"Contact 1: R1 will hold (no instruction by the deadline; default for a defensible position (J5)).".to_string()),
+            "{russia:#?}"
+        );
+    }
+
+    #[test]
+    fn a_unit_falls_back_the_way_it_came() {
+        // In fog, N1 walks north into R1 before either sees the other:
+        // close contact at 100 m, after 280 m on the way. N1 withdraws as
+        // told, back along the ground it came over.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}{}\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"08:00\"\nuntil = \"09:00\"\n",
+                unit("N1", "nato", "infantry", m(250.0, 20.0)),
+                unit("R1", "russia", "infantry", m(250.0, 400.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:01",
+                    "N1",
+                    "move",
+                    &format!(
+                        "to = \"{}\"\non_contact = {{ response = \"withdraw\" }}",
+                        grid(m(250.0, 500.0))
+                    )
+                ),
+            ),
+            200.0,
+        );
+        world.run();
+        let fall = world
+            .events()
+            .iter()
+            .find_map(|e| match &e.event {
+                Event::FallingBack { unit, to, why, .. } if unit == "N1" => Some((to, why)),
+                _ => None,
+            })
+            .expect("N1 falls back");
+        assert!(
+            fall.1
+                .starts_with("back the way it came, away from enemy 1"),
+            "{}",
+            fall.1
+        );
+        let frame = *world.scenario().terrain.frame();
+        let to = frame.point_of(fall.0).expect("a grid reference");
+        assert!(distance_m(to, m(250.0, 100.0)) < 15.0, "{}", fall.0);
+    }
+
+    #[test]
+    fn a_broken_unit_holds_when_its_contact_ends() {
+        // Broken in its contact, N1 does not go on toward R1: its paused
+        // move closes, and it holds.
+        let mut world = meeting("", 200.0);
+        world.advance_to(crate::clock::parse("08:20").expect("a time"));
+        let n1 = world.units.iter().position(|u| u.id == "N1").expect("N1");
+        assert_eq!(world.units[n1].contact, Some(1));
+        world.units[n1].strength = crate::units::Strength::Broken;
+        world.run();
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.contains(&"N1's order N1-1 was closed: it is broken.".to_string()),
+            "{nato:#?}"
+        );
+        let n1 = world.unit("N1").expect("N1");
+        assert!(!n1.is_moving());
+        assert!(distance_m(n1.at, m(250.0, 100.0)) > 1.0);
+    }
+
+    #[test]
+    fn a_broken_unit_holds_when_it_gets_where_it_fell_back_to() {
+        // N1 withdraws from R1 in the fog, and is broken on the way, as
+        // when a lost exchange makes a unit give ground and lose its last
+        // strength step at once. The order that reaches it while it falls
+        // back waits until it gets there, then closes: it holds.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}{}{}{FOG}",
+                unit("N1", "nato", "infantry", m(250.0, 20.0)),
+                unit("R1", "russia", "infantry", m(250.0, 400.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:01",
+                    "N1",
+                    "move",
+                    &format!(
+                        "to = \"{}\"\non_contact = {{ response = \"withdraw\" }}",
+                        grid(m(250.0, 500.0))
+                    )
+                ),
+                order(
+                    "08:11",
+                    "N1",
+                    "move",
+                    &format!("to = \"{}\"", grid(m(250.0, 500.0)))
+                ),
+            ),
+            200.0,
+        );
+        world.advance_to(crate::clock::parse("08:10").expect("a time"));
+        let n1 = world.units.iter().position(|u| u.id == "N1").expect("N1");
+        assert!(world.units[n1].falling_back, "N1 is not falling back");
+        world.units[n1].strength = crate::units::Strength::Broken;
+        world.run();
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.contains(&"N1's order N1-2 was closed: it is broken.".to_string()),
+            "{nato:#?}"
+        );
+        let n1 = world.unit("N1").expect("N1");
+        assert!(!n1.is_moving());
+        assert!(distance_m(n1.at, m(250.0, 100.0)) < 15.0, "{:?}", n1.at);
+    }
+
+    #[test]
+    fn a_withdrawal_never_runs_through_the_enemy() {
+        // In the fog, N1 walks south into R1 and withdraws. The place its
+        // instruction names lies beyond R1, clear of it, but the way there
+        // runs through it: N1 goes back the way it came instead.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}{}{FOG}",
+                unit("N1", "nato", "infantry", m(250.0, 580.0)),
+                unit("R1", "russia", "infantry", m(250.0, 300.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:01",
+                    "N1",
+                    "move",
+                    &format!(
+                        "to = \"{}\"\non_contact = {{ response = \"withdraw\", withdraw_to = \"{}\" }}",
+                        grid(m(250.0, 100.0)),
+                        grid(m(250.0, 40.0))
+                    )
+                ),
+            ),
+            200.0,
+        );
+        world.run();
+        let (to, why) = world
+            .events()
+            .iter()
+            .find_map(|e| match &e.event {
+                Event::FallingBack { unit, to, why, .. } if unit == "N1" => Some((to, why)),
+                _ => None,
+            })
+            .expect("N1 withdraws");
+        assert!(why.starts_with("back the way it came"), "{why}");
+        let frame = *world.scenario().terrain.frame();
+        let to = frame.point_of(to).expect("a grid reference");
+        assert!(distance_m(to, m(250.0, 580.0)) < 15.0, "{to:?}");
+    }
+
+    #[test]
+    fn a_scenario_without_contact_has_no_looks_or_dice() {
+        let world = run(&format!(
+            "{}{}",
+            unit("N1", "nato", "tank", m(250.0, 250.0)),
+            unit("R1", "russia", "tank", m(250.0, 300.0)),
+        ));
+        assert!(!world.has_contact());
+        assert_eq!(world.contacts().count(), 0);
+        assert!(world.sight_spans().is_empty());
+        assert!(texts(&world)[0].ends_with("terrain map. It ends at D1 09:00."));
     }
 }

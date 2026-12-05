@@ -154,6 +154,95 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
         .map(|(s, name)| (s.label().to_lowercase(), json!(name)))
         .collect();
 
+    // Sight and contact. Who saw whom, and the contacts, are the master
+    // record's; each side's picture of the enemy is its own.
+    let point = |p: Point| {
+        let [x, y] = metres(p);
+        (tenths(x), tenths(y))
+    };
+    let sight: Vec<Value> = if side.is_none() {
+        world
+            .sight_spans()
+            .iter()
+            .map(|s| {
+                json!({
+                    "w": s.watcher,
+                    "u": s.target,
+                    "sight": s.sight.label(),
+                    "from": s.from.seconds(),
+                    "until": s.until.map(|u| u.seconds()),
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let contacts: Vec<Value> = if side.is_none() {
+        world
+            .contacts()
+            .map(|c| {
+                let (x, y) = point(c.at);
+                json!({
+                    "id": c.id,
+                    "from": c.opened_at.seconds(),
+                    "until": c.ended_at.map(|t| t.seconds()),
+                    "units": c.units,
+                    "x": x,
+                    "y": y,
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let pictures: serde_json::Map<String, Value> = Side::BOTH
+        .into_iter()
+        .filter(|s| shown(*s))
+        .map(|s| {
+            let history: Vec<Value> = world
+                .picture(s)
+                .history
+                .iter()
+                .map(|(t, r)| {
+                    let (x, y) = point(r.at);
+                    json!({
+                        "t": t.seconds(),
+                        "label": r.label,
+                        "x": x,
+                        "y": y,
+                        "sq": r.square_m,
+                        "grid": r.grid,
+                        "sight": r.sight.label(),
+                        "reported": r.reported_at.seconds(),
+                        "moving": r.moving,
+                        "in_view": r.in_view,
+                    })
+                })
+                .collect();
+            (s.label().to_lowercase(), json!(history))
+        })
+        .collect();
+    let states: Vec<Value> = world
+        .states()
+        .iter()
+        .filter(|c| world.unit(&c.unit).is_some_and(|u| shown(u.side)))
+        .map(|c| {
+            json!({
+                "t": c.at.seconds(),
+                "unit": c.unit,
+                "strength": c.strength.label(),
+                "readiness": c.readiness.label(),
+                "preparation": c.preparation.label(),
+                "posture": c.posture.label(),
+                "contact": c.contact,
+            })
+        })
+        .collect();
+    let stale_s = scenario
+        .contact
+        .as_ref()
+        .map(|r| r.judgment.observation.stale_after_minutes * 60);
+
     json!({
         "name": world.name(),
         "map": terrain.manifest.name,
@@ -168,6 +257,13 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
         "places": places,
         "conditions": conditions,
         "credits": credits(&terrain.manifest.sources),
+        "contact": world.has_contact(),
+        "seed": world.has_contact().then(|| world.seed()),
+        "stale_s": stale_s,
+        "sight": sight,
+        "contacts": contacts,
+        "pictures": pictures,
+        "states": states,
     })
 }
 

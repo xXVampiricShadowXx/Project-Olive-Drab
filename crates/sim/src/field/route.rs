@@ -732,6 +732,25 @@ impl Route {
         }
         cut
     }
+
+    /// The rest of the route from `t` seconds after setting off: it
+    /// starts where the unit is then, and counts its times from there.
+    pub fn after(&self, t: f64) -> Route {
+        let k = self.times.partition_point(|&s| s <= t).max(1);
+        let mut rest = Route {
+            points: vec![self.position(t)],
+            times: vec![0.0],
+            steps: vec![self.steps[(k - 1).min(self.steps.len() - 1)]],
+            asked: self.asked.clone(),
+            reached: self.reached,
+        };
+        for i in k..self.points.len() {
+            rest.points.push(self.points[i]);
+            rest.times.push(self.times[i] - t.max(0.0));
+            rest.steps.push(self.steps[i]);
+        }
+        rest
+    }
 }
 
 /// The kind of ground a stretch of route covers.
@@ -1215,6 +1234,33 @@ mod tests {
         let half = r.position(r.seconds() / 2.0);
         let walked = distance_m(m(250.0, 50.0), half);
         assert!((walked - 20.0).abs() < EVEN_M, "{walked}");
+    }
+
+    #[test]
+    fn the_rest_of_a_route_starts_where_the_unit_is() {
+        let via = m(260.0, 130.0);
+        let (r, _) = route(
+            &valley(),
+            "infantry",
+            m(230.0, 100.0),
+            &[via],
+            m(290.0, 100.0),
+            Weather::CLEAR,
+        );
+        let half = r.seconds() / 2.0 - 10.0;
+        let rest = r.after(half);
+        assert_eq!(rest.start(), r.position(half));
+        assert_eq!(rest.end(), r.end());
+        assert!((rest.seconds() + half - r.seconds()).abs() < 1e-6);
+        // Each second of the rest is where the whole route has the unit.
+        for t in [0.0, 5.0, 10.0, 30.0] {
+            let gap = distance_m(rest.position(t), r.position(half + t));
+            assert!(gap < 0.2, "{gap} m off at {t} s");
+        }
+        assert!((r.until(half).length_m() + rest.length_m() - r.length_m()).abs() < 0.5);
+        // From the start, it is the whole route; past the end, only its end.
+        assert_eq!(r.after(0.0).points, r.points);
+        assert_eq!(r.after(r.seconds() + 5.0).points, vec![r.end()]);
     }
 
     #[test]

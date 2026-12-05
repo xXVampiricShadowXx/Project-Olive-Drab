@@ -49,7 +49,9 @@ fn the_sejny_morning_follows_the_crossing_rules() {
         "an order was returned"
     );
     match &events.last().expect("a log").event {
-        Event::ScenarioEnded { moving } => assert!(moving.is_empty(), "{moving:?} still moving"),
+        Event::ScenarioEnded { moving, .. } => {
+            assert!(moving.is_empty(), "{moving:?} still moving")
+        }
         other => panic!("the log ends with {other:?}"),
     }
 

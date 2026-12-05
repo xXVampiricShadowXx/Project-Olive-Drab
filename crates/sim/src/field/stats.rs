@@ -2,7 +2,7 @@
 //! Unit and terrain stats: `data/rules/stats.toml`.
 //!
 //! Every number in the file is a placeholder for the rule owner to set,
-//! listed as S1 to S6 in `crates/README.md`:
+//! listed as S1 to S9 in `crates/README.md`:
 //!
 //! - **S1, speed:** each way of moving on land (on foot, wheeled, tracked)
 //!   has a speed on each kind of road and on each kind of land cover, and
@@ -19,6 +19,14 @@
 //!   roads and off them.
 //! - **S6, unit types:** each type's way of moving, which water it can
 //!   cross, and its footprint.
+//! - **S7, sight:** how far each type sees, how high its eyes are, how
+//!   tall and how big a target it makes; how much cover, standing still
+//!   and the weather hide a target; and how near a sighting must be to be
+//!   confirmed or reported. [`super::sight`] applies them.
+//! - **S8, weapons:** how far each type's weapons reach. [`super::contact`]
+//!   opens a contact when a unit sees an enemy within that reach.
+//! - **S9, contact on the map:** how far a unit falls back when it gives
+//!   ground or withdraws.
 //!
 //! The crossing rules themselves are the rule owner's (4 December 2026):
 //! a road bridge carries everyone, a footbridge or a path only people on
@@ -308,12 +316,15 @@ fn key<T: Serialize>(value: &T) -> String {
         .unwrap_or_else(|| "?".into())
 }
 
-/// S5: how many times as long moving takes in a condition.
+/// S5: how many times as long moving takes in a condition, and S7: how
+/// far units see in it.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Weather {
     pub roads: f64,
     pub off_road: f64,
+    /// Sight reaches this share of its clear-weather distance.
+    pub sight: f64,
 }
 
 impl Weather {
@@ -321,16 +332,118 @@ impl Weather {
     pub const CLEAR: Weather = Weather {
         roads: 1.0,
         off_road: 1.0,
+        sight: 1.0,
     };
 
     /// Two conditions together: on roads and off them, only the larger
-    /// slowing applies.
+    /// slowing applies, and only the shorter sight.
     pub fn worst(self, other: Weather) -> Weather {
         Weather {
             roads: self.roads.max(other.roads),
             off_road: self.off_road.max(other.off_road),
+            sight: self.sight.min(other.sight),
         }
     }
+}
+
+/// What a target stands in, as far as being seen goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hiding {
+    /// Fields, roads, water and anything else without trees or
+    /// buildings.
+    Open,
+    /// Woods, orchards and scrub.
+    Trees,
+    /// Buildings, and the yards and gardens between them.
+    Built,
+}
+
+impl Hiding {
+    pub const ALL: [Hiding; 3] = [Hiding::Open, Hiding::Trees, Hiding::Built];
+
+    /// The kind of hiding a cell's cover gives.
+    pub fn of(cover: Cover) -> Hiding {
+        match cover {
+            Cover::Woods | Cover::Orchard | Cover::Scrub => Hiding::Trees,
+            Cover::Building | Cover::Built => Hiding::Built,
+            _ => Hiding::Open,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Hiding::Open => "in the open",
+            Hiding::Trees => "among trees",
+            Hiding::Built => "among buildings",
+        }
+    }
+}
+
+/// S7: what hides a target, and how sure a sighting is.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SightRules {
+    /// A target in each kind of ground is seen only within this share of
+    /// the distance.
+    pub cover: BTreeMap<Hiding, f64>,
+    /// A target that is not moving is seen only within this share.
+    pub still: f64,
+    /// A sighting within this share of the distance is confirmed, and
+    /// within `reported` reported; beyond it, only suspected.
+    pub confirmed: f64,
+    pub reported: f64,
+    /// A side gets a new report of an enemy it keeps in view once the
+    /// enemy has moved this far, in metres, since the last report.
+    pub report_moved_m: f64,
+}
+
+impl SightRules {
+    /// The share of the distance a target in this kind of ground is seen
+    /// within.
+    pub fn cover(&self, hiding: Hiding) -> f64 {
+        self.cover.get(&hiding).copied().unwrap_or(1.0)
+    }
+
+    fn check(&self) -> std::result::Result<(), String> {
+        let share = |v: f64| v.is_finite() && v > 0.0 && v <= 1.0;
+        for hiding in Hiding::ALL {
+            match self.cover.get(&hiding) {
+                None => return Err(format!("cover has no share for {}", key(&hiding))),
+                Some(v) if !share(*v) => {
+                    return Err(format!(
+                        "cover gives {} a share outside 0 to 1",
+                        key(&hiding)
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
+        if !share(self.still) {
+            return Err("still must be above 0 and at most 1".into());
+        }
+        if !(share(self.confirmed) && share(self.reported) && self.confirmed < self.reported) {
+            return Err(
+                "confirmed and reported must be shares from 0 to 1, confirmed the smaller".into(),
+            );
+        }
+        if !(self.report_moved_m.is_finite() && self.report_moved_m > 0.0) {
+            return Err("report_moved_m must be above 0".into());
+        }
+        Ok(())
+    }
+}
+
+/// S9: contact on the map.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContactRules {
+    /// J6: how far a unit falls back when it gives ground or withdraws,
+    /// in metres. A move paused by a contact closes instead of resuming
+    /// when the rest of its route passes this close to an enemy its side
+    /// knows of, or to an enemy unit it fought, unless the unit was
+    /// attacking.
+    pub fall_back_m: f64,
 }
 
 /// S6: a type of unit.
@@ -356,9 +469,27 @@ pub struct UnitType {
     pub into_water_minutes: Option<f64>,
     /// The width of ground it covers, in metres.
     pub footprint_m: f64,
+    /// S7: how far it sees an enemy vehicle platoon moving in the open,
+    /// in clear weather, in metres.
+    pub sight_m: f64,
+    /// S7: how high its eyes are above the ground, in metres.
+    pub eye_m: f64,
+    /// S7: how tall it stands: the height above the ground an enemy must
+    /// see to see it, in metres.
+    pub height_m: f64,
+    /// S7: how big a target it makes, beside a vehicle platoon's 1.
+    pub size: f64,
+    /// S8: how far its weapons reach, in metres. 0 for a unit with no
+    /// weapons to fight with.
+    pub weapon_m: f64,
 }
 
 impl UnitType {
+    /// Whether it has weapons to fight with.
+    pub fn is_armed(&self) -> bool {
+        self.weapon_m > 0.0
+    }
+
     /// Seconds per metre on the water, if it moves on water at all.
     pub fn water_pace(&self) -> Option<f64> {
         self.water_kmh.and_then(pace)
@@ -408,6 +539,20 @@ impl UnitType {
         if !(self.footprint_m.is_finite() && self.footprint_m > 0.0) {
             return Err("footprint_m must be above 0".into());
         }
+        for (name, value) in [
+            ("sight_m", self.sight_m),
+            ("height_m", self.height_m),
+            ("size", self.size),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(format!("{name} must be above 0"));
+            }
+        }
+        for (name, value) in [("eye_m", self.eye_m), ("weapon_m", self.weapon_m)] {
+            if !(value.is_finite() && value >= 0.0) {
+                return Err(format!("{name} is below 0"));
+            }
+        }
         Ok(())
     }
 }
@@ -418,6 +563,8 @@ impl UnitType {
 pub struct Stats {
     pub moving: BTreeMap<Way, Moving>,
     pub weather: BTreeMap<ConditionKind, Weather>,
+    pub sight: SightRules,
+    pub contact: ContactRules,
     pub types: BTreeMap<String, UnitType>,
 }
 
@@ -459,10 +606,20 @@ impl Stats {
                 && w.off_road.is_finite())
             {
                 return Err(format!(
-                    "[weather.{}]: weather can only slow units, so both numbers must be at least 1",
+                    "[weather.{}]: weather can only slow units, so roads and off_road must be at least 1",
                     key(&kind)
                 ));
             }
+            if !(w.sight.is_finite() && w.sight > 0.0 && w.sight <= 1.0) {
+                return Err(format!(
+                    "[weather.{}]: weather can only shorten sight, so sight must be above 0 and at most 1",
+                    key(&kind)
+                ));
+            }
+        }
+        self.sight.check().map_err(|e| format!("[sight]: {e}"))?;
+        if !(self.contact.fall_back_m.is_finite() && self.contact.fall_back_m > 0.0) {
+            return Err("[contact]: fall_back_m must be above 0".into());
         }
         if self.types.is_empty() {
             return Err("there are no unit types".into());
@@ -573,10 +730,22 @@ mod tests {
         let e = Stats::parse(&bad).unwrap_err().to_string();
         assert!(e.contains("[types.patrol-boat]"), "{e}");
         let bad = text.replace(
-            "off_road = 1.3\n\n[weather.poor",
-            "off_road = 0.8\n\n[weather.poor",
+            "off_road = 1.3\nsight = 0.5\n",
+            "off_road = 0.8\nsight = 0.5\n",
         );
         let e = Stats::parse(&bad).unwrap_err().to_string();
         assert!(e.contains("only slow"), "{e}");
+        let bad = text.replace("sight = 0.5\n", "sight = 1.5\n");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(
+            e.contains("[weather.heavy_rain]") && e.contains("only shorten sight"),
+            "{e}"
+        );
+        let bad = text.replace("still = 0.5", "still = 0");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("still must be above 0"), "{e}");
+        let bad = text.replace("fall_back_m = 500", "fall_back_m = 0");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("fall_back_m must be above 0"), "{e}");
     }
 }
