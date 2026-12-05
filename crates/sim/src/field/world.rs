@@ -819,8 +819,10 @@ impl World {
             short_by: short,
         };
         self.log(Visibility::Side(side), event);
+        // Out of its contact on the way, it goes on now. Falling back
+        // replaced any move the contact paused.
         if fell_back && self.units[unit].contact.is_none() {
-            self.start_waiting(unit);
+            self.after_contact(unit, &[], false);
         }
     }
 
@@ -1182,6 +1184,10 @@ mod tests {
     fn side_texts(world: &World, side: Side) -> Vec<String> {
         world.view(Some(side)).into_iter().map(|e| e.text).collect()
     }
+
+    /// Fog for the whole hour: units see each other only close up.
+    const FOG: &str =
+        "\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"08:00\"\nuntil = \"09:00\"\n";
 
     fn order(at: &str, unit: &str, action: &str, rest: &str) -> String {
         format!("\n[[orders]]\nat = \"{at}\"\nunit = \"{unit}\"\naction = \"{action}\"\n{rest}\n")
@@ -1765,6 +1771,100 @@ mod tests {
         let n1 = world.unit("N1").expect("N1");
         assert!(!n1.is_moving());
         assert!(distance_m(n1.at, m(250.0, 100.0)) > 1.0);
+    }
+
+    #[test]
+    fn a_broken_unit_holds_when_it_gets_where_it_fell_back_to() {
+        // N1 withdraws from R1 in the fog, and is broken on the way, as
+        // when a lost exchange makes a unit give ground and lose its last
+        // strength step at once. The order that reaches it while it falls
+        // back waits until it gets there, then closes: it holds.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}{}{}{FOG}",
+                unit("N1", "nato", "infantry", m(250.0, 20.0)),
+                unit("R1", "russia", "infantry", m(250.0, 400.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:01",
+                    "N1",
+                    "move",
+                    &format!(
+                        "to = \"{}\"\non_contact = {{ response = \"withdraw\" }}",
+                        grid(m(250.0, 500.0))
+                    )
+                ),
+                order(
+                    "08:11",
+                    "N1",
+                    "move",
+                    &format!("to = \"{}\"", grid(m(250.0, 500.0)))
+                ),
+            ),
+            200.0,
+        );
+        world.advance_to(crate::clock::parse("08:10").expect("a time"));
+        let n1 = world.units.iter().position(|u| u.id == "N1").expect("N1");
+        assert!(world.units[n1].falling_back, "N1 is not falling back");
+        world.units[n1].strength = crate::units::Strength::Broken;
+        world.run();
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.contains(&"N1's order N1-2 was closed: it is broken.".to_string()),
+            "{nato:#?}"
+        );
+        let n1 = world.unit("N1").expect("N1");
+        assert!(!n1.is_moving());
+        assert!(distance_m(n1.at, m(250.0, 100.0)) < 15.0, "{:?}", n1.at);
+    }
+
+    #[test]
+    fn a_withdrawal_never_runs_through_the_enemy() {
+        // In the fog, N1 walks south into R1 and withdraws. The place its
+        // instruction names lies beyond R1, clear of it, but the way there
+        // runs through it: N1 goes back the way it came instead.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}{}{FOG}",
+                unit("N1", "nato", "infantry", m(250.0, 580.0)),
+                unit("R1", "russia", "infantry", m(250.0, 300.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:01",
+                    "N1",
+                    "move",
+                    &format!(
+                        "to = \"{}\"\non_contact = {{ response = \"withdraw\", withdraw_to = \"{}\" }}",
+                        grid(m(250.0, 100.0)),
+                        grid(m(250.0, 40.0))
+                    )
+                ),
+            ),
+            200.0,
+        );
+        world.run();
+        let (to, why) = world
+            .events()
+            .iter()
+            .find_map(|e| match &e.event {
+                Event::FallingBack { unit, to, why, .. } if unit == "N1" => Some((to, why)),
+                _ => None,
+            })
+            .expect("N1 withdraws");
+        assert!(why.starts_with("back the way it came"), "{why}");
+        let frame = *world.scenario().terrain.frame();
+        let to = frame.point_of(to).expect("a grid reference");
+        assert!(distance_m(to, m(250.0, 580.0)) < 15.0, "{to:?}");
     }
 
     #[test]

@@ -86,13 +86,17 @@
 //! suspected report puts it in the middle of a 1 km square); from one
 //! already nearer than that, it comes no more than [`NEARER_SLACK_M`]
 //! nearer. The place its instruction names must have none of them within
-//! `fall_back_m`.
+//! `fall_back_m`, and so must the end of the route there, which may be
+//! longer; on the way, that route keeps away from them in the same way.
 //!
-//! **Leaving a contact.** A unit that leaves a contact broken holds, and
-//! its paused move closes. Otherwise the paused move goes on, unless the
-//! unit was not attacking and the rest of its route passes within
-//! `fall_back_m` of an enemy unit its side knows of, at "suspected" or
-//! better, or of an enemy unit that was in the contact with it.
+//! **Leaving a contact.** Once a unit is out of its contact, and has got
+//! where it was falling back to, the order waiting for the contact to end
+//! starts, with two exceptions. A broken unit holds, and that order
+//! closes, whether it is a paused move or an order that came during the
+//! contact. And a paused move closes if the unit was not attacking and
+//! the rest of its route passes within `fall_back_m` of an enemy unit its
+//! side knows of, at "suspected" or better, or of an enemy unit that was
+//! in the contact with it.
 //!
 //! With nowhere to go, a unit that withdraws stays engaged, and one that
 //! gives ground loses one strength step instead, as in the sector engine.
@@ -1161,12 +1165,18 @@ impl World {
                 .map(|(_, e)| distance_m(p, *e))
                 .fold(f64::INFINITY, f64::min)
         };
+        let start: Vec<f64> = enemies.iter().map(|(_, e)| distance_m(here, *e)).collect();
         let mover = self.mover(unit);
 
+        // The place its instruction names, however far: the route there
+        // must end clear of the enemy, even where it stops short, and keep
+        // away from the enemy on the way.
         if let Some(to) = preferred
             && nearest_enemy(to) > reach
             && let Ok(route) = mover.route(here, &[], to)
             && route.length_m() >= 1.0
+            && nearest_enemy(route.end()) > reach
+            && keeps_away(&route, &enemies, &start, reach)
         {
             let description = mover.describe(&route, terrain);
             let why = format!(
@@ -1187,7 +1197,6 @@ impl World {
             .map(|(_, u)| (u.id.as_str(), u.position(now)))
             .filter(|(_, p)| enemies.is_empty() || nearest_enemy(*p) > behind)
             .collect();
-        let start: Vec<f64> = enemies.iter().map(|(_, e)| distance_m(here, *e)).collect();
         // The places to try: the way back first, then one every 22.5
         // degrees. A place beyond the map's edge becomes the nearest
         // place 10 m inside it.
@@ -1380,9 +1389,7 @@ impl World {
     }
 
     /// Takes a unit out of its contact. Unless it is still falling back,
-    /// the order waiting for the contact to end starts: a paused move
-    /// goes on, unless the unit was not attacking and the rest of its
-    /// route passes near an enemy its side has reported.
+    /// [`World::after_contact`] decides what it does next.
     pub(super) fn release(&mut self, u: usize) {
         let unit = &mut self.units[u];
         let Some(id) = unit.contact.take() else {
@@ -1403,19 +1410,32 @@ impl World {
         }
         let unit = &mut self.units[u];
         if unit.falling_back {
-            return; // It starts the waiting order when it gets there.
+            return; // It goes on once it gets there.
         }
         if !unit.is_moving() {
             unit.posture = Posture::Holding;
         }
-        let paused = matches!(unit.waiting, Some(Waiting::Paused { .. }));
-        if unit.strength == Strength::Broken {
-            if paused {
-                self.close_waiting(u, "it is broken");
-            }
+        let attacking = matches!(last, Some(Response::Attack | Response::Commit));
+        self.after_contact(u, &fought, attacking);
+    }
+
+    /// What a unit does once it is out of its contact, and has got where
+    /// it was falling back to: the order waiting for the contact to end
+    /// starts. A broken unit holds instead, and that order closes, be it
+    /// a paused move or an order that came during the contact. So does a
+    /// paused move whose rest passes within `fall_back_m` of an enemy unit
+    /// its side knows of, or of one in `fought`, unless the unit was
+    /// attacking.
+    pub(super) fn after_contact(&mut self, u: usize, fought: &[usize], attacking: bool) {
+        let unit = &self.units[u];
+        if unit.waiting.is_none() {
             return;
         }
-        let attacking = matches!(last, Some(Response::Attack | Response::Commit));
+        if unit.strength == Strength::Broken {
+            self.close_waiting(u, "it is broken");
+            return;
+        }
+        let side = unit.side;
         let rest = match &unit.waiting {
             Some(Waiting::Paused { rest, .. }) if !attacking => Some(rest.clone()),
             _ => None,
@@ -1423,7 +1443,7 @@ impl World {
         if let Some(rest) = rest {
             let reach = self.scenario.stats.contact.fall_back_m;
             let mut enemies = self.known_enemies(side, Sight::Suspected);
-            for e in fought {
+            for &e in fought {
                 enemies.push((self.label_for(side, e), self.units[e].position(self.now)));
             }
             let near = enemies.iter().find(|(label, e)| {
