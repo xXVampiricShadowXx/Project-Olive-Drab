@@ -544,11 +544,12 @@ const frame = now => {
   requestAnimationFrame(frame);
 };
 const play = on => {
+  if (on && t >= D.end) t = D.start;
   playing = on && t < D.end;
   icon();
   if (playing) { last = performance.now(); requestAnimationFrame(frame); }
 };
-$('play').addEventListener('click', () => { if (!playing && t >= D.end) t = D.start; play(!playing); });
+$('play').addEventListener('click', () => play(!playing));
 range.addEventListener('input', () => { t = +range.value; draw(); });
 document.addEventListener('keydown', e => {
   if (e.key === ' ' && !e.target.closest('button,select,input,summary')) { e.preventDefault(); play(!playing); }
