@@ -7,8 +7,9 @@ is three pieces:
   would. It keeps the true state of the world, runs every timer, opens and
   resolves contacts, and tells each side only what that side could know.
   On a real terrain map it moves units freely, located by MGRS grid
-  reference: see [Move on the map](#move-on-the-map). Sight and contact on
-  the terrain map come next.
+  reference, and they see and fight each other: see
+  [Move on the map](#move-on-the-map) and
+  [See and fight on the map](#see-and-fight-on-the-map).
 - The **terrain format** stores a real place's map: the height of the
   ground and of whatever stands on it, the land cover every 5 m, and every
   building, road, river and bridge. It answers questions about the
@@ -54,13 +55,18 @@ crates/
       scenario.rs          reading a scenario file
       field/               free movement on a terrain map
         mod.rs             overview and the rule-to-module table
-        stats.rs           the unit and terrain stats (S1 to S6)
+        stats.rs           the unit and terrain stats (S1 to S9)
         costmap.rs         the 5 m cost map and the crossing rules
         route.rs           finding a route, and how long it takes
+        sight.rs           who sees whom (J2 on the map)
+        picture.rs         each side's reports and picture of the enemy
+        contact.rs         contacts, exchanges and falling back (J1, J6)
         scenario.rs        reading a scenario on a terrain map
-        world.rs           orders, moving units and the event log
+        world.rs           orders, moving units and looking about
+        log.rs             the event log, and who may see each entry
     tests/day1.rs          runs the whole Day 1 script
     tests/sejny_movement.rs  runs the Sejny movement script
+    tests/sejny_contact.rs   runs the Sejny contact script
   cli/                     olive-drab: runs scenarios, asks the map, finds routes (a program)
     src/
       main.rs              the command line
@@ -98,6 +104,7 @@ data/
   rules/stats.toml         unit and terrain stats for moving on a terrain map
   scenarios/brackenford-day1.toml   the Day 1 engine test script
   scenarios/sejny-movement.toml     the Sejny movement test script
+  scenarios/sejny-contact.toml      the Sejny sight and contact test script
 ```
 
 `data/rules/timing.toml` holds only numbers written in the rules.
@@ -125,7 +132,7 @@ Options go after the scenario file:
 | `--side nato` or `--side russia` | Show only what that commander sees. |
 | `--seed 7` | Use another seed for the dice. |
 | `--json day1.jsonl` | Also write the log as JSON Lines, one event per line, for other tools. |
-| `--replay replay.html` | For a scenario on a terrain map: also write a web page that plays the run back on the map. See [Move on the map](#move-on-the-map). |
+| `--replay replay.html` | For a scenario on a terrain map: also write a web page that plays the run back on the map. See [Move on the map](#move-on-the-map) and [See and fight on the map](#see-and-fight-on-the-map). |
 
 To run the tests: `cargo test`.
 
@@ -201,13 +208,13 @@ To read another terrain package, add `--map` and its folder.
 ## Move on the map
 
 On a terrain map, units stand anywhere, located by grid reference, and
-move continuously over the real ground. They do not see or fight each
-other yet: that comes with sight and contact, the next step.
+move continuously over the real ground.
 
 **Watch a run.** The Sejny movement script is an engine test that sends
 eight units around Sejny for a morning: infantry on foot and with boats,
-trucks, tanks, amphibious carriers and a patrol boat. Run it and write
-its replay with:
+trucks, tanks, amphibious carriers and a patrol boat. They pass each
+other unseen, since the script turns sight and contact off to test
+movement alone. Run it and write its replay with:
 
 ```sh
 cargo run --release -p olive-drab -- run data/scenarios/sejny-movement.toml --replay sejny-replay.html
@@ -284,6 +291,90 @@ The way, stretch by stretch:
   arrive, the ground it mostly covers and each river or lake it crosses.
   Each crossing and each arrival is logged to the second.
 
+## See and fight on the map
+
+On a terrain map, units see each other from a distance over the real
+ground, and fight by the contact procedure of the
+[prototype rules](../docs/reference/prototype/contact-and-combat.md):
+response windows, standing instructions, the band, one die a side and
+graduated consequences, as on the sector map. What those read off the
+ground comes from where the units really are. Three calls are made
+afresh for the map, and are placeholders like the rest: who sees whom
+(J2), when a contact starts (J1) and where a unit falls back to (J6). See
+[Sight and contact placeholders](#sight-and-contact-placeholders).
+
+**Watch a run.** The Sejny contact script is an engine test: a Russian
+forward detachment comes up from the south-east, over the DK16 bridge and
+north along road 663, into a NATO company team holding the south of
+Sejny, and fog comes down at 09:15. Run it and write its replay with:
+
+```sh
+cargo run --release -p olive-drab -- run data/scenarios/sejny-contact.toml --replay sejny-contact.html
+```
+
+With seed 7, the NATO tanks on the open hill west of the valley see the
+Russian tanks on road 663 1.1 km away and open fire. The Russian carriers
+run into the NATO screen in the woods at 60 m, and both sides are taken
+by surprise. The NATO infantry in the police headquarters beats back the
+Russian tanks, which fall back the way they came. In the fog, the
+Russian infantry walks into the NATO infantry at the police headquarters,
+and neither sees the other first.
+`--seed 8` plays the same morning with other dice.
+
+The log says who saw whom, and why. Master lines give each sighting with
+its reasons. Each side gets only its own units' reports, with a grid
+reference as precise as the sighting is sure:
+
+```text
+D1 08:10  master  N3 sees R1 (enemy 1 to its side) at FE 5364 9506, reported: 1.1 km away, moving in the open; seen to 3.0 km, reported within 2.0 km.
+D1 08:10  nato    Report: enemy 1 at FE 536 950, moving. Confidence: reported. Source: N3, 1.1 km to the south-east. May be stale after D1 08:40.
+D1 08:10  master  Contact 1 opened around FE 5332 9553: N3 sees R1 1.1 km away, reported, within its weapons' reach of 2.0 km. Units: N3, R1. Response window 30 min; first exchange at D1 08:10.
+```
+
+At the end, the run prints each unit's strength, readiness, preparation
+and posture, and the contact it is still in.
+
+**The replay** shows the fight as well as the moves:
+
+- With **Both sides**, a line runs from each unit to each enemy unit it
+  sees, in the watcher's color: solid when the sighting is confirmed,
+  dashed when reported and dotted when suspected. Point at a line to see
+  who sees whom.
+- An orange star sits behind every unit in a contact, with the contact's
+  number beside it. Contacts are the orange stretches of the timeline.
+- With **NATO** or **Russia**, the map shows that side's picture: each
+  enemy unit it knows of, where its last report puts it, in a square as
+  wide as the report is precise (10 m, 100 m or 1 km). A "?" marks one
+  only suspected. The symbol fades as the report ages, and its square is
+  dashed when none of the side's units can see that enemy now.
+- The units list gives each unit's strength, readiness and preparation,
+  what it is doing, and the contact it is in.
+
+**How units see and fight:**
+
+- A unit sees an enemy unit when the enemy is within its sight distance
+  and nothing on the map blocks the line between them: no hill, building
+  or treetop. The distance shrinks for a small target, for one that
+  stands still, for one among trees or buildings, and in rain or fog. A
+  unit that is fighting gives itself away, as one that moves does.
+- A sighting is confirmed, reported or suspected by how far inside that
+  distance the enemy is. A report says when it may be stale, after 30
+  minutes, and loses one step of confidence every 30 minutes.
+- A contact starts when the ground two enemy units cover touches (close
+  contact, with the 15-minute window), or when an armed unit sees an
+  enemy, at reported or better, within its weapons' reach (routine
+  contact, 30 minutes). In a town, buildings block most lines of sight,
+  so units there mostly meet at close quarters.
+- In the exchanges, the band counts cover for a unit among trees or
+  buildings, and a crossing when the enemy has a river or lake on the
+  straight line to it.
+- A unit that gives ground or withdraws falls back about 500 m: to the
+  place its instruction names if that is clear of the enemy, otherwise
+  back the way it came, or else toward cover and its own side, by a
+  route that keeps away from the enemy. With nowhere to go, a unit that
+  withdraws stays, and one that gives ground loses a strength step
+  instead.
+
 ## Read a run
 
 Each log line has a time, who may see it, and what happened:
@@ -348,13 +439,17 @@ example. Paths in it are relative to the file. It has:
   then. A new order replaces the unit's last one.
 
 A scenario on a terrain map is a little different. The
-[Sejny movement script](../data/scenarios/sejny-movement.toml) is a
+[Sejny contact script](../data/scenarios/sejny-contact.toml) is a
 commented example. It names a `terrain` folder and a `stats` file
-instead of a `map`, `timing` and `judgment`, and has no seed, since
-nothing is rolled yet. Each unit has a `type` from the stats file and
+instead of a `map`. Each unit has a `type` from the stats file and
 stands `at` a grid reference. An order's `action` is `move`, with `to`,
 optional `via` points and `at_least_minutes`, or `hold`, which stops the
-unit where it is.
+unit where it is. Its `on_contact` instruction takes a grid reference as
+`withdraw_to`. Units see and fight each other, by the response windows
+in `timing` and the band, consequences and default responses in
+`judgment`, with dice from the `seed`. A scenario that says
+`contact = false` tests movement alone and needs none of the three, as
+in the [Sejny movement script](../data/scenarios/sejny-movement.toml).
 
 | Order field | Meaning |
 |---|---|
@@ -366,7 +461,7 @@ unit where it is.
 | `at_least_minutes` | A slower, deliberate move that takes at least this long. |
 | `sector` | For `observe`: the neighboring sector to watch. |
 | `on_arrival` | `hold` or `prepare` once the move ends. |
-| `on_contact` | The standing instruction: a `response` (`hold`, `probe`, `attack`, `prepare`, `reserve`, `commit` or `withdraw`), and optionally `withdraw_at`, a strength such as `"depleted"`, and `withdraw_to`, a sector. |
+| `on_contact` | The standing instruction: a `response` (`hold`, `probe`, `attack`, `prepare`, `reserve`, `commit` or `withdraw`), and optionally `withdraw_at`, a strength such as `"depleted"`, and `withdraw_to`, a sector, or a grid reference on a terrain map. |
 | `purpose` | The commander's intent, in words. |
 | `id` | Optional. Without it, orders are numbered per unit: `N1-1`, `N1-2`. |
 
@@ -455,7 +550,7 @@ which git ignores: they are large, and can be fetched again.
 |---|---|
 | [Timing](../docs/reference/prototype/timing.md): the scenario clock, the movement aid, action times, conditions | [clock.rs](sim/src/clock.rs), [movement.rs](sim/src/movement.rs), [world.rs](sim/src/world.rs) |
 | [Map and terrain](../docs/reference/prototype/map-and-terrain.md): sectors, terrain, the river, control pairs | [map.rs](sim/src/map.rs) |
-| [Contact and combat](../docs/reference/prototype/contact-and-combat.md): triggers, response windows, the resolution sequence, consequences, reports | [contact.rs](sim/src/contact.rs), [observe.rs](sim/src/observe.rs), [dice.rs](sim/src/dice.rs), [judgment.rs](sim/src/judgment.rs) |
+| [Contact and combat](../docs/reference/prototype/contact-and-combat.md): triggers, response windows, the resolution sequence, consequences, reports | [contact.rs](sim/src/contact.rs), [observe.rs](sim/src/observe.rs), [dice.rs](sim/src/dice.rs), [judgment.rs](sim/src/judgment.rs); on a terrain map [field/contact.rs](sim/src/field/contact.rs), [field/sight.rs](sim/src/field/sight.rs), [field/picture.rs](sim/src/field/picture.rs) |
 | [Control and victory](../docs/reference/prototype/control-and-victory.md): control pairs, town control, the result | [control.rs](sim/src/control.rs), [world.rs](sim/src/world.rs) |
 | [Scenario](../docs/reference/prototype/scenario.md): sides, units, starting zones | [scenario.rs](sim/src/scenario.rs), [brackenford-day1.toml](../data/scenarios/brackenford-day1.toml) |
 
@@ -518,6 +613,30 @@ The logic is in [crates/sim/src/field](sim/src/field/mod.rs): the stats
 in [stats.rs](sim/src/field/stats.rs), the crossing rules in
 [costmap.rs](sim/src/field/costmap.rs), and slope and routes in
 [route.rs](sim/src/field/route.rs).
+
+### Sight and contact placeholders
+
+Seeing and fighting on a real map needs three of the calls above made
+again from where the units really are, and new stats for each type of
+unit. None of these has been decided. They were proposed with sight and
+contact, and the numbers are in
+[data/rules/stats.toml](../data/rules/stats.toml) with the rest. J3 to J5
+are the same as on the sector map. On the map, "shares the enemy's
+sector" in J4 means that the ground the two units cover touches.
+
+| | The call | Placeholder |
+|---|---|---|
+| J1 on the map | When units are in contact | A contact opens when the ground two enemy units cover touches, closer than half their two footprints added up (close contact, 15-minute window), or when an armed unit sees an enemy at "reported" or better within its weapons' reach (routine, 30 minutes). A side whose picture put none of the enemy's units in it within 1 km of where they are, at "suspected" or better, is caught by surprise. Two units stay engaged while their two footprints added up still reach from one to the other, or while one sees the other within its weapons' reach at "suspected" or better. A contact ends when no two of its units are engaged. Broken units never start or hold a contact. |
+| J2 on the map | Who sees whom, and how sure | A unit sees an enemy no farther than its sight distance, times the enemy's size, times its cover (1 in the open, 0.2 among trees, 0.3 among buildings), times 0.5 if it stands still, times the weather's sight. Nothing on the map may block the line from the watcher's eyes to the top of the enemy. Within a third of that distance the sighting is confirmed, within two thirds reported, and beyond that suspected. A unit fighting in the watcher's contact counts as moving. A report gives the enemy's place to 10 m when confirmed, 100 m when reported and 1 km when suspected, and ages as on the sector map. |
+| J6 on the map | Where a unit falls back to | About 500 m away from the enemy: to the place its instruction names, if its side knows of no enemy within 500 m of it; otherwise back the way it came, if it has come at least 250 m; otherwise to the best of 16 places around it, one every 22.5 degrees, preferring the end among trees or buildings, then nearest a unit of its own side that stands farther from the enemy, then farthest from the enemy. The route may be at most twice as long, must end at least 250 m away and farther than now from every enemy unit in its contact, and keeps 500 m from every enemy its side knows of, or comes no more than 50 m nearer one already closer. |
+| S7 | Sight | How far each type sees a moving vehicle platoon in the open in clear weather: trucks 1 km, infantry 1.5 km, carriers and the patrol boat 2 km, tanks 3 km. Infantry makes half the target a vehicle does, a patrol boat 0.8. Eyes stand 1.7 m above the ground on foot and 2.5 to 3 m in vehicles and boats; targets stand from 1.5 m tall on foot to 3 m for trucks. Heavy rain halves sight, and poor visibility cuts it to 15%. A side hears again of an enemy in view when it starts or stops moving, is seen more surely, or has moved 500 m. |
+| S8 | Weapons | Infantry 600 m, the patrol boat 800 m, wheeled carriers 1 km, tracked carriers 1.5 km, tanks 2 km. Trucks have no weapons to fight with: they never start a contact by sight, and withdraw from one unless told otherwise. |
+| S9 | Contact on the map | A unit falls back about 500 m. When a contact ends, a move it paused closes instead of going on if the rest of the route passes within 500 m of an enemy the side knows of, or of an enemy unit the unit fought, unless the unit was attacking. A broken unit's move always closes. |
+
+The logic is in [sight.rs](sim/src/field/sight.rs) (J2),
+[picture.rs](sim/src/field/picture.rs) (reports) and
+[contact.rs](sim/src/field/contact.rs) (J1 and J6), and the stats in
+[stats.rs](sim/src/field/stats.rs).
 
 ## Open questions
 
@@ -621,10 +740,12 @@ and its way out run east into Lithuania or west, deeper into Poland.
 26. A road or track over a river or lake needs a mapped bridge or ford.
     The Sejny map has five 5 m cells where a forest ride runs over water
     with neither, and no vehicle crosses there.
-27. A unit is a point. Its footprint is drawn on the replay but does not
-    change how it moves: a tank platoon goes wherever one tank can.
-28. A unit takes the quickest route. Nothing yet makes it prefer cover,
-    keep to known roads or keep away from the enemy.
+27. A unit is a point. Its footprint does not change how it moves: a
+    tank platoon goes wherever one tank can. It only decides when two
+    enemy units are in close contact (J1 on the map).
+28. A unit takes the quickest route. Nothing yet makes an ordered move
+    prefer cover, keep to known roads or keep away from the enemy. Only
+    falling back does (J6 on the map).
 29. The weather when an order starts holds for the whole move, as in the
     sector rules. A new order for a moving unit stops it where it is and
     starts from there at once.
@@ -635,12 +756,53 @@ and its way out run east into Lithuania or west, deeper into Poland.
     cell. A unit never cuts diagonally past the corner of a cell it
     cannot enter.
 
+**Seeing and fighting on the map**
+
+32. Are J1, J2 and J6 on the map, and S7 to S9, a good starting point?
+    Any number can change in `data/rules/stats.toml`.
+33. In a town, buildings and garden trees block most lines of sight, so
+    units in Sejny mostly meet at close quarters, often both by surprise.
+    A tank platoon sees an infantry platoon standing still in a wood only
+    within 150 m. Is that the feel wanted?
+34. The band counts strength points the same for every type: a fresh tank
+    platoon and a fresh infantry platoon are both 3. Weapons' reach
+    decides only when a contact can start, not how it goes: tanks
+    trading fire at 1.1 km use the same band as infantry meeting at
+    60 m. Should type and range count in the exchange?
+35. A unit sees all around it, every 10 seconds, and sees an enemy whose
+    top shows above whatever is in the way: a tank behind a crest with
+    only its turret showing is seen as a whole one. There is no Observe
+    order on the map yet.
+36. Surprise can come with any contact, even one opened by sight at long
+    range, when the side's picture put none of the enemy near. Both sides
+    can be surprised at once, as on the sector map (question 3).
+37. A unit falling back knows where the enemy units in its own contact
+    really are, whatever its side's picture says, as the sector engine
+    keeps a unit falling back out of its contact's sectors. It keeps away
+    from the rest of the enemy only as far as its side knows of them.
+38. A unit falling back goes back the way it came first, when it has come
+    far enough: it knows that ground, and the enemy most likely lies
+    ahead. Should cover or its own side come first instead?
+39. A unit falling back stays in its contact until it gets clear, so a
+    contact ends when no two of its units are engaged any more, not when
+    the move starts. Before each exchange, a side hears again, as
+    suspected, of each enemy unit it is fighting that its picture has
+    lost.
+40. When a contact ends, each paused move goes on, unless the unit was
+    not attacking and the rest of its route passes within 500 m of an
+    enemy its side knows of, or of an enemy unit it fought. A broken
+    unit holds where it is.
+41. When a unit in one contact comes into contact with a unit in
+    another, the two contacts become one, with the older number, the
+    shorter response window and the earlier next exchange.
+
 ## Not built yet
 
-- **Sight and contact on the Sejny map.** Units move on the map, but do
-  not see, block or fight each other, and nobody holds or takes an
-  objective there yet. Sight and contact are the next step, then
-  objectives and a whole Sejny day.
+- **Objectives and a whole Sejny day.** Units move, see and fight on the
+  Sejny map, but nobody holds or takes an objective there yet. That is
+  the next step: the tiered objectives NATO holds at the start, Russia's
+  attack from the south-east, NATO's ways in and out to the east and
+  west, and a scripted Sejny day.
 - Leaving the map by a formal withdrawal, secondary conditions,
   reorganizing, holding to win, night as a condition, and standing orders
   richer than one response.

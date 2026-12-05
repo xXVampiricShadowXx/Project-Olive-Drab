@@ -9,10 +9,10 @@
 /* VOICE work: an after-action replay a war-game designer checks route by route
    IDEA the operations map on a planning table, played back like a video
    PICTURE the terrain map itself, with each unit's symbol moving along its route
-   COLOUR white ground, an olive drab band, NATO blue and Russian red symbols, signal yellow for now
+   COLOUR white ground, an olive drab band, NATO blue and Russian red symbols, signal yellow for now, flare orange for contact
    TYPE the system sans, bold for the title and the clock, tabular figures for times and grid references
    LAYOUT laptop: band, sticky player bar, map beside units and log; phone: band, bar, map, units, log */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121410);--ink:light-dark(#16180f,#e9ebdc);--muted:light-dark(#5d6150,#a5a993);--rule:light-dark(#d9dccb,#33372a);--panel:light-dark(#f4f5ee,#1b1e16);--band:light-dark(#434b26,#2b3119);--band-ink:#f3f5e6;--nato:light-dark(#0b63c4,#5aa9ff);--russia:light-dark(#c8102e,#ff6b7d);--nato-fill:#80e0ff;--russia-fill:#ff8080;--now:#ffd21f;--sym:#111111;--halo:#ffffff}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121410);--ink:light-dark(#16180f,#e9ebdc);--muted:light-dark(#5d6150,#a5a993);--rule:light-dark(#d9dccb,#33372a);--panel:light-dark(#f4f5ee,#1b1e16);--band:light-dark(#434b26,#2b3119);--band-ink:#f3f5e6;--nato:light-dark(#0b63c4,#5aa9ff);--russia:light-dark(#c8102e,#ff6b7d);--nato-fill:#80e0ff;--russia-fill:#ff8080;--now:#ffd21f;--fight:#ff7a1a;--sym:#111111;--halo:#ffffff}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -35,6 +35,7 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area
 .scrub{position:relative;height:46px}
 .lane{position:absolute;left:0;right:0;top:8px;height:22px;border-radius:4px;background:var(--panel);border:1px solid var(--rule);overflow:hidden}
 .wx{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--nato) 22%,transparent) 0 4px,transparent 4px 8px)}
+.fight{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--fight) 38%,transparent)}
 .tick{position:absolute;top:3px;bottom:3px;width:2px;margin-left:-1px;border-radius:1px;background:var(--muted)}
 .tick.nato{background:var(--nato)}
 .tick.russia{background:var(--russia)}
@@ -79,6 +80,7 @@ aside h2{font-size:16px;margin:0;padding:12px 16px 8px;letter-spacing:-.01em}
 .log li.mine button{box-shadow:inset 3px 0 0 var(--ink)}
 .key{font-size:13px;color:var(--muted);padding:4px 16px 14px}
 .key summary{cursor:pointer;color:var(--ink)}
+.key p{margin:6px 0 0}
 .credit{font-size:13px;color:var(--muted);margin:0;padding:0 16px 14px}
 .empty{padding:6px 16px;color:var(--muted)}
 @media (max-width:860px){
@@ -127,8 +129,11 @@ aside{display:block}
         {{LAND}}
         <g id="places"></g>
         <g id="sites"></g>
+        <g id="reports"></g>
         <g id="trails"></g>
+        <g id="sightlines"></g>
         <g id="marks"></g>
+        <g id="contacts"></g>
       </g>
     </svg>
     <div class="mapui">
@@ -146,6 +151,7 @@ aside{display:block}
       <ul class="unitlist" id="unitlist"></ul>
       <details class="key"><summary>Map key</summary>
         <p>A blue rectangle is a NATO unit and a red diamond a Russian one. Inside, a cross is infantry, an oval is tracked, two wheels underneath are wheeled, a hull is a boat, and a wave underneath means it can cross water. The pale ring is the ground the unit covers. A solid line is where it has been, a dashed line where its order takes it next. Diamonds on the map are objectives, darkest for primary; rings are protected sites.</p>
+        <p id="key-contact" hidden>An orange star behind a unit means it is in a contact, and orange on the time bar marks when. With both sides shown, a thin line runs from each unit to every enemy unit it sees, in the watcher's colour: solid when the sighting is confirmed, dashed when reported, dotted when only suspected. Two units that see each other show two lines. With one side shown, you see that side's picture instead: an outlined symbol in a square for each report of the enemy, 10 m across when confirmed, 100 m when reported and 1 km when suspected, fading as the report ages. A dashed square is an enemy out of view, where it was last reported.</p>
       </details>
       <p class="credit" id="credit" hidden></p>
     </section>
@@ -222,8 +228,54 @@ const symbol = u => {
 $('name').textContent = D.name;
 const forces = [D.sides.nato, D.sides.russia].filter(Boolean).join(' against the ');
 const whose = D.view === 'master' ? 'The whole picture, both sides' : `What the ${D.view === 'nato' ? 'NATO' : 'Russian'} commander sees`;
-$('about').textContent = `${forces ? forces + ', on' : 'On'} the ${D.map} terrain map from ${stamp(D.start)} to ${stamp(D.end)}. ${whose}. Units move and cross water by the engine's placeholder stats; they do not see or fight each other yet.`;
+const how = D.contact
+  ? `Units move by the engine's placeholder stats, see each other by distance, line of sight and cover, and fight by the contact procedure's response windows and dice, seed ${D.seed}.`
+  : `Units move and cross water by the engine's placeholder stats; in this scenario they do not see or fight each other.`;
+$('about').textContent = `${forces ? forces + ', on' : 'On'} the ${D.map} terrain map from ${stamp(D.start)} to ${stamp(D.end)}. ${whose}. ${how}`;
+$('key-contact').hidden = !D.contact;
 if ((D.credits || []).length) { $('credit').textContent = `Map data: ${D.credits.join(' ')}`; $('credit').hidden = false; }
+/* Sight and contact: unit states, each side's reports, and who sees whom. */
+const LEVEL = {none: 0, suspected: 1, reported: 2, confirmed: 3};
+const AGED = ['too old to trust', 'suspected', 'reported', 'confirmed'];
+const DASH = {confirmed: '', reported: '8 5', suspected: '1.5 5'};
+const byUnit = new Map(units.map(u => [u.id, u]));
+const lastBy = (list, t) => {
+  let lo = 0, hi = list.length - 1, r = null;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (list[mid].t <= t) { r = list[mid]; lo = mid + 1; } else hi = mid - 1; }
+  return r;
+};
+const statesOf = new Map();
+for (const s of D.states || []) {
+  if (!statesOf.has(s.unit)) statesOf.set(s.unit, []);
+  statesOf.get(s.unit).push(s);
+}
+const stateAt = (id, t) => lastBy(statesOf.get(id) || [], t);
+const reportsOf = {};
+for (const [s, list] of Object.entries(D.pictures || {})) {
+  const m = new Map();
+  for (const r of list) { if (!m.has(r.label)) m.set(r.label, []); m.get(r.label).push(r); }
+  reportsOf[s] = m;
+}
+/* A report loses one step of confidence for each stale_s seconds since it was made. */
+const aged = (r, t) => Math.max(0, LEVEL[r.sight] - (D.stale_s ? Math.floor(Math.max(0, t - r.reported) / D.stale_s) : 0));
+const fights = [];
+for (const list of statesOf.values()) {
+  let from = null;
+  for (const s of list) {
+    if (s.contact != null && from == null) from = s.t;
+    else if (s.contact == null && from != null) { fights.push([from, s.t]); from = null; }
+  }
+  if (from != null) fights.push([from, D.end]);
+}
+const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
+/* A unit standing still, by its posture; a paused move reads as halted. */
+const STILL = {holding: 'Holding', probing: 'Probing', attacking: 'Attacking', withdrawing: 'Withdrawing', reorganizing: 'Reorganizing'};
+const STAR = (() => {
+  let d = '';
+  for (let i = 0; i < 24; i++) { const a = Math.PI * i / 12, r = i % 2 ? 17 : 25; d += (i ? 'L' : 'M') + (r * Math.sin(a)).toFixed(1) + ' ' + (-r * Math.cos(a)).toFixed(1); }
+  return d + 'Z';
+})();
+
 $('t0').textContent = stamp(D.start);
 $('t1').textContent = stamp(D.end);
 const range = $('time');
@@ -231,6 +283,7 @@ range.min = D.start; range.max = D.end;
 const span = Math.max(1, D.end - D.start);
 const pct = t => ((t - D.start) / span * 100).toFixed(3) + '%';
 $('lane').innerHTML =
+  fights.map(([a, b]) => `<div class="fight" style="left:${pct(a)};width:calc(${pct(b)} - ${pct(a)})"></div>`).join('') +
   D.conditions.map(c => `<div class="wx" style="left:${pct(c.from)};width:calc(${pct(c.until)} - ${pct(c.from)})" title="${esc(c.kind)}, ${stamp(c.from)} to ${stamp(c.until)}"></div>`).join('') +
   D.events.filter(e => e.unit).map(e => `<span class="tick ${esc(e.to)}" style="left:${pct(e.t)}"></span>`).join('');
 
@@ -249,6 +302,7 @@ if (D.view === 'master') {
   });
 }
 const visible = u => !side || u.side === side;
+const viewer = () => side || (D.view === 'master' ? null : D.view);
 const shownEvent = e => !side || e.to === 'public' || e.to === side;
 
 /* Places and sites, once. */
@@ -281,7 +335,7 @@ const build = () => {
     const c = u.side === 'nato' ? 'var(--nato)' : 'var(--russia)';
     const r = (u.footprint_m || 0) / 2 / MPP;
     trails.push(`<g id="tr-${esc(u.id)}"><circle class="fp" r="${r}" fill="${c}" fill-opacity=".12" stroke="${c}" stroke-opacity=".5" stroke-width="1" vector-effect="non-scaling-stroke"/><polyline class="ahead" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 5" stroke-opacity=".8" vector-effect="non-scaling-stroke"/><polyline class="done" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>`);
-    marks.push(`<g id="mk-${esc(u.id)}" class="mk"><circle class="sel" r="21" fill="var(--now)" stroke="var(--sym)" stroke-width="1.2" visibility="hidden"/>${symbol(u)}<text x="19" y="5" font-size="13" font-weight="700" fill="var(--sym)" stroke-width="3.5">${esc(u.id)}</text></g>`);
+    marks.push(`<g id="mk-${esc(u.id)}" class="mk"><path class="burst" d="${STAR}" fill="var(--fight)" stroke="var(--sym)" stroke-width="1" stroke-linejoin="round" visibility="hidden"/><circle class="sel" r="21" fill="var(--now)" stroke="var(--sym)" stroke-width="1.2" visibility="hidden"/>${symbol(u)}<text x="19" y="5" font-size="13" font-weight="700" fill="var(--sym)" stroke-width="3.5">${esc(u.id)}</text></g>`);
   }
   $('trails').innerHTML = trails.join('');
   $('marks').innerHTML = marks.join('');
@@ -289,7 +343,8 @@ const build = () => {
   for (const u of units) {
     if (!visible(u)) continue;
     const g = $('tr-' + u.id);
-    parts.set(u.id, {fp: g.querySelector('.fp'), ahead: g.querySelector('.ahead'), done: g.querySelector('.done'), mark: $('mk-' + u.id), k: -1});
+    const mark = $('mk-' + u.id);
+    parts.set(u.id, {fp: g.querySelector('.fp'), ahead: g.querySelector('.ahead'), done: g.querySelector('.done'), mark, burst: mark.querySelector('.burst'), k: -1});
   }
   $('unitlist').innerHTML = units.filter(visible).map(u => `<li><button type="button" data-unit="${esc(u.id)}" aria-pressed="${u.id === selected}"><svg viewBox="-17 -16 34 34" aria-hidden="true">${symbol(u)}</svg><span><b>${esc(u.id)}</b> ${esc(u.name)}</span><small id="st-${esc(u.id)}"></small></button></li>`).join('') || '<li class="empty">No units on this side.</li>';
   $('log').innerHTML = D.events.map((e, i) => shownEvent(e)
@@ -331,6 +386,79 @@ const zoom = (factor, cx, cy) => {
 };
 const NICE = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
 
+/* An enemy unit as a side's report shows it: the side's frame with no type inside, since a report does not say what the enemy is. */
+const ghost = (enemy, lvl) => {
+  const c = enemy === 'nato' ? 'var(--nato)' : 'var(--russia)';
+  const frame = enemy === 'nato' ? '<rect x="-13" y="-9" width="26" height="18" rx="1"/>' : '<path d="M0 -14L14 0L0 14L-14 0Z"/>';
+  return `<g fill="var(--halo)" fill-opacity=".75" stroke="${c}" stroke-width="2" stroke-linejoin="round">${frame}</g>` +
+    (lvl < 2 ? `<text y="5" font-size="14" font-weight="800" text-anchor="middle" fill="${c}" stroke-width="0">?</text>` : '');
+};
+const drawReports = kk => {
+  const g = $('reports'), v = viewer(), list = v && reportsOf[v];
+  if (!list) { if (g.firstChild) g.innerHTML = ''; return; }
+  const enemy = v === 'nato' ? 'russia' : 'nato', c = enemy === 'nato' ? 'var(--nato)' : 'var(--russia)';
+  const items = [];
+  for (const [name, history] of list) {
+    const r = lastBy(history, t); if (!r) continue;
+    const lvl = aged(r, t);
+    const now = `${AGED[lvl]}${r.moving ? ', moving' : ''}${r.in_view ? '' : ', out of view'}`;
+    const [cx, cy] = px(r.x, r.y);
+    items.push({name, r, lvl, now, cx, cy, sx: cx / kk, sy: cy / kk});
+  }
+  /* Each label sits left of its report; one that would cover another label or report moves down or up, with a line back to it. */
+  const taken = items.map(o => ({l: o.sx - 15, r: o.sx + 15, t: o.sy - 15, b: o.sy + 15}));
+  for (const o of items.sort((a, b) => a.sy - b.sy)) {
+    const right = o.sx - 19, left = right - Math.max(o.name.length * 8, o.now.length * 6.5);
+    const free = dy => !taken.some(q => left < q.r && q.l < right && o.sy + dy - 13 < q.b && q.t < o.sy + dy + 19);
+    o.dy = [0, 34, -34, 68, -68, 102, -102].find(free) ?? 0;
+    taken.push({l: left, r: right, t: o.sy + o.dy - 13, b: o.sy + o.dy + 19});
+  }
+  const out = [];
+  for (const {name, r, lvl, now, cx, cy, dy} of items) {
+    const half = r.sq / 2, w = (r.sq / MPP).toFixed(1), [x0, y0] = px(r.x - half, r.y + half);
+    const lead = dy ? `<line x1="-13" y1="0" x2="-18" y2="${dy > 0 ? dy - 12 : dy + 18}" stroke="var(--sym)" stroke-width="1.2"/>` : '';
+    out.push(`<g opacity="${[0.35, 0.55, 0.8, 1][lvl]}"><title>${esc(name)}: ${esc(r.sight)} at ${esc(r.grid)}, ${esc(stamp(r.reported))}; now ${esc(now)}</title>` +
+      `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w}" height="${w}" fill="${c}" fill-opacity=".08" stroke="${c}" stroke-width="1.6" vector-effect="non-scaling-stroke"${r.in_view ? '' : ' stroke-dasharray="7 5"'}/>` +
+      `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) scale(${kk})">${ghost(enemy, lvl)}${lead}` +
+      `<text x="-19" y="${dy}" font-size="13" font-weight="700" fill="var(--sym)" stroke-width="3.5" text-anchor="end">${esc(name)}</text>` +
+      `<text x="-19" y="${dy + 15}" font-size="12" fill="var(--sym)" stroke-width="3.5" text-anchor="end">${esc(now)}</text></g></g>`);
+  }
+  g.innerHTML = out.join('');
+};
+const drawSight = kk => {
+  const g = $('sightlines');
+  if (viewer() || !(D.sight || []).length) { if (g.firstChild) g.innerHTML = ''; return; }
+  const out = [];
+  for (const s of D.sight) {
+    if (s.from > t || (s.until != null && s.until <= t)) continue;
+    const w = byUnit.get(s.w), u = byUnit.get(s.u); if (!w || !u) continue;
+    const [ax, ay] = px(...at(w, t)), [bx, by] = px(...at(u, t));
+    const len = Math.hypot(bx - ax, by - ay) || 1, ox = -(by - ay) / len * 2.5 * kk, oy = (bx - ax) / len * 2.5 * kk;
+    const dash = DASH[s.sight] ? ` stroke-dasharray="${DASH[s.sight]}"` : '';
+    out.push(`<line x1="${(ax + ox).toFixed(1)}" y1="${(ay + oy).toFixed(1)}" x2="${(bx + ox).toFixed(1)}" y2="${(by + oy).toFixed(1)}" stroke="${w.side === 'nato' ? 'var(--nato)' : 'var(--russia)'}" stroke-width="1.8" stroke-linecap="round" vector-effect="non-scaling-stroke"${dash}><title>${esc(s.w)} sees ${esc(s.u)}: ${esc(s.sight)}</title></line>`);
+  }
+  g.innerHTML = out.join('');
+};
+const drawContacts = kk => {
+  const g = $('contacts');
+  if (viewer() || !(D.contacts || []).length) { if (g.firstChild) g.innerHTML = ''; return; }
+  const out = [];
+  for (const c of D.contacts) {
+    if (c.from > t || (c.until != null && c.until <= t)) continue;
+    const here = [];
+    for (const id of c.units) {
+      const u = byUnit.get(id), s = stateAt(id, t);
+      if (u && s && s.contact === c.id) here.push(px(...at(u, t)));
+    }
+    if (!here.length) here.push(px(c.x, c.y));
+    const X = here.reduce((a, p) => a + p[0], 0) / here.length, Y = here.reduce((a, p) => a + p[1], 0) / here.length;
+    /* Between its units when they stand apart on screen, above them when they are close together. */
+    const apart = Math.max(...here.map(p => Math.hypot(p[0] - X, p[1] - Y))) / kk > 60;
+    out.push(`<text x="${X.toFixed(1)}" y="${(Y - (apart ? 0 : 34) * kk).toFixed(1)}" font-size="${(14 * kk).toFixed(2)}" font-weight="750" fill="var(--sym)" stroke-width="${(4 * kk).toFixed(2)}" text-anchor="middle">Contact ${esc(c.id)}</text>`);
+  }
+  g.innerHTML = out.join('');
+};
+
 /* Drawing a moment. */
 let t = D.start, lastCurrent = -2;
 const draw = () => {
@@ -346,6 +474,8 @@ const draw = () => {
     const [x, y, i] = at(u, t), [sx, sy] = px(x, y);
     p.mark.setAttribute('transform', `translate(${sx.toFixed(2)} ${sy.toFixed(2)}) scale(${kk})`);
     p.mark.querySelector('.sel').setAttribute('visibility', u.id === selected ? 'visible' : 'hidden');
+    const state = stateAt(u.id, t);
+    p.burst.setAttribute('visibility', state && state.contact != null ? 'visible' : 'hidden');
     p.fp.setAttribute('cx', sx); p.fp.setAttribute('cy', sy);
     if (p.k !== i) {
       p.k = i;
@@ -361,12 +491,20 @@ const draw = () => {
     const st = $('st-' + u.id);
     if (st) {
       const here = grid(x, y);
+      let text;
       if (leg) {
         const last = leg.plan[leg.plan.length - 1];
-        st.textContent = `Moving to ${grid(last[1], last[2])}, due ${stamp(Math.ceil(last[0])).replace(/^D\d+ /, '')}. Now ${here}`;
-      } else st.textContent = (u.legs.some(l => l.start <= t) ? 'Halted at ' : 'Waiting at ') + here;
+        const verb = state && state.posture === 'withdrawing' ? 'Falling back' : 'Moving';
+        text = `${verb} to ${grid(last[1], last[2])}, due ${stamp(Math.ceil(last[0])).replace(/^D\d+ /, '')}. Now ${here}`;
+      } else {
+        const still = D.contact && state && STILL[state.posture];
+        text = `${still || (u.legs.some(l => l.start <= t) ? 'Halted' : 'Waiting')} at ${here}`;
+      }
+      if (D.contact && state) text += `. ${cap(state.strength)}, ${state.readiness}, ${state.preparation}${state.contact != null ? `; in contact ${state.contact}` : ''}`;
+      st.textContent = text;
     }
   }
+  drawReports(kk); drawSight(kk); drawContacts(kk);
   const m = 110 * kk * MPP, nice = NICE.filter(n => n <= m).pop() || 50;
   $('scaleline').style.width = (nice / MPP / kk).toFixed(0) + 'px';
   $('scalelabel').textContent = nice >= 1000 ? `${nice / 1000} km` : `${nice} m`;
@@ -461,14 +599,14 @@ $('all').addEventListener('click', () => fitTo(0, 0, PW, PH));
 const ro = new ResizeObserver(() => draw());
 ro.observe(svg);
 
-/* Open at the busiest moment of the run, paused. */
+/* Open at the first contact, or else at the busiest moment of the run, paused. */
 let best = [-1, D.start];
 for (let i = 0; i <= 400; i++) {
   const s = D.start + span * i / 400;
   const n = units.filter(u => legAt(u, s)).length;
   if (n > best[0]) best = [n, s];
 }
-t = Math.round(best[1]);
+t = fights.length ? Math.min(...fights.map(f => f[0])) : Math.round(best[1]);
 $('readout').textContent = `${F.zone_band} grid: point at the map`;
 build(); icon(); fitUnits();
 }

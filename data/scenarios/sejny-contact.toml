@@ -1,0 +1,175 @@
+# Sejny, contact test: an engine test script on the real terrain map.
+#
+# A Russian forward detachment comes up from the south-east, over the DK16
+# bridge and north along road 663, into a NATO company team holding the
+# south of Sejny. It tests sight and contact on the map: who sees whom,
+# from distance, line of sight, cover and weather; contacts opened by
+# sight and weapon range; reports with grid references, each side seeing
+# only its own; and units falling back away from the enemy. It is a test
+# fixture for the code, not a designed scenario, and the rule owner may
+# replace it. Run it, and write a replay to watch in a web browser, with:
+#
+#     cargo run --release -p olive-drab -- run data/scenarios/sejny-contact.toml --replay sejny-contact.html
+#
+# Paths are relative to this file. Grid references are MGRS, as on the
+# map: FE 5374 9773 is the 10 m square in 100 km square FE, zone 34U.
+
+name = "Sejny, contact test"
+terrain = "../map/sejny"
+stats = "../rules/stats.toml"
+# Units see and fight each other. The map keeps the sector rules'
+# response windows and dice (timing.toml), and their band (J3),
+# consequences (J4) and default responses (J5) (judgment.toml).
+judgment = "../rules/judgment.toml"
+timing = "../rules/timing.toml"
+# The same seed always gives the same run; `--seed` tries another.
+seed = 7
+start = "08:00"
+end = "10:30"
+
+[sides.nato]
+name = "NATO company team in Sejny"
+
+[sides.russia]
+name = "Russian forward detachment"
+
+[[units]]
+id = "N1"
+name = "1st platoon"
+side = "nato"
+type = "infantry"
+at = "FE 5371 9758"
+
+[[units]]
+id = "N2"
+name = "2nd platoon"
+side = "nato"
+type = "infantry"
+at = "FE 5400 9600"
+
+[[units]]
+id = "N3"
+name = "tank platoon"
+side = "nato"
+type = "tank"
+at = "FE 5300 9600"
+
+[[units]]
+id = "N4"
+name = "supply column"
+side = "nato"
+type = "truck"
+at = "FE 4900 9800"
+
+[[units]]
+id = "R1"
+name = "tank platoon"
+side = "russia"
+type = "tank"
+at = "FE 5650 9400"
+
+[[units]]
+id = "R2"
+name = "motor rifle platoon"
+side = "russia"
+type = "infantry"
+at = "FE 5550 9450"
+
+[[units]]
+id = "R3"
+name = "amphibious carrier platoon"
+side = "russia"
+type = "tracked-carrier"
+at = "FE 5600 9500"
+
+[[units]]
+id = "R4"
+name = "supply trucks"
+side = "russia"
+type = "truck"
+at = "FE 5640 9380"
+
+# Fog from 09:15 cuts everyone's sight to 15% and slows movement.
+
+[[conditions]]
+kind = "poor_visibility"
+from = "09:15"
+until = "10:30"
+
+# Orders, as in the movement test, with a standing instruction for
+# contact: `on_contact` names one response from the decision menu (hold,
+# probe, attack, prepare, reserve, commit or withdraw), and may add
+# `withdraw_at`, a strength at which the unit withdraws instead, and
+# `withdraw_to`, where it withdraws to. A unit whose side knows of an enemy
+# near that place, or with no place named, falls back away from the enemy
+# (J6). A unit with no instruction takes the default response for its
+# position (J5) when a response window closes.
+
+[[orders]]
+at = "08:00"
+unit = "N1"
+action = "hold"
+purpose = "Hold the police headquarters, from inside the building."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "08:00"
+unit = "N2"
+action = "hold"
+purpose = "Screen road 663 from the woods south of town, and fall back to the police headquarters once seen."
+on_contact = { response = "withdraw", withdraw_to = "FE 5365 9745" }
+
+[[orders]]
+at = "08:00"
+unit = "R1"
+action = "move"
+to = "FE 5371 9758"
+via = ["FE 5460 9367"]
+purpose = "Cross the Marycha on the DK16 bridge, then drive up road 663 for the police headquarters."
+on_contact = { response = "attack" }
+
+[[orders]]
+at = "08:05"
+unit = "R2"
+action = "move"
+to = "FE 5378 9528"
+purpose = "Seize the bridge on the minor road south of town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "08:10"
+unit = "R3"
+action = "move"
+to = "FE 5400 9620"
+via = ["FE 5378 9528"]
+purpose = "Follow the motor rifle platoon over the southern bridge, then feel for the enemy in the woods beyond."
+on_contact = { response = "probe" }
+
+[[orders]]
+at = "08:30"
+unit = "R4"
+action = "move"
+to = "FE 5450 9351"
+purpose = "Bring fuel up to the DK16 bridge."
+
+[[orders]]
+at = "08:00"
+unit = "N3"
+action = "hold"
+purpose = "Overwatch road 663 and the southern bridge from the open hill west of the valley."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "09:00"
+unit = "N4"
+action = "move"
+to = "FE 5373 9800"
+purpose = "Bring supplies from the west to the fire station."
+
+[[orders]]
+at = "09:15"
+unit = "R2"
+action = "move"
+to = "FE 5371 9758"
+purpose = "Under cover of the fog, clear the police headquarters on foot."
+on_contact = { response = "attack", withdraw_at = "depleted" }

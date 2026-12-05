@@ -1,12 +1,14 @@
 # PLACEHOLDER unit and terrain stats, for moving on a terrain map.
 #
 # Every number in this file is a placeholder, proposed with free movement
-# (step 3 of the plan "Free movement on real terrain"). None of them has
-# been decided by the rule owner. crates/README.md lists them as S1 to S6
-# with the open questions, and crates/sim/src/field/stats.rs explains how
-# the engine uses each one. Change a number here and the next run uses it.
+# and with sight and contact (steps 3 and 4 of the plan "Free movement on
+# real terrain"). None of them has been decided by the rule owner.
+# crates/README.md lists them as S1 to S9 with the open questions, and
+# crates/sim/src/field/stats.rs explains how the engine uses each one.
+# Change a number here and the next run uses it.
 #
 # Speeds are in km/h. Times are in seconds unless the name says minutes.
+# Distances and heights are in metres.
 
 # ---------------------------------------------------------------------------
 # Ways of moving on land: on foot, wheeled and tracked. Each has the same
@@ -95,14 +97,76 @@ barriers = { hedge = 20, tree_row = 5, escarpment = 120, embankment = 20, cuttin
 # movement aid, when two conditions hold only the larger slowing applies,
 # on roads and off them, and the weather when an order starts holds for
 # the whole move.
+#
+# S7, `sight`: while a condition holds, units see only this share of the
+# distance they see in clear weather. When two conditions hold, the
+# shorter sight applies.
 
 [weather.heavy_rain]
 roads = 1.1
 off_road = 1.3
+sight = 0.5
 
 [weather.poor_visibility]
 roads = 1.2
 off_road = 1.3
+sight = 0.15
+
+# ---------------------------------------------------------------------------
+# S7, sight: a unit sees an enemy unit when nothing blocks the line from
+# its eyes (its type's `eye_m` above the ground) to the top of the enemy
+# (the enemy type's `height_m` above the ground): no hill, building or
+# treetop on the terrain map rises into it. And the enemy must be no
+# farther than
+#
+#     the watcher's sight_m
+#     x the enemy's size
+#     x the cover share for the ground the enemy stands in
+#     x still, if the enemy is not moving
+#     x the weather's sight
+#
+# A target that is moving, or fighting in the same contact as the
+# watcher, counts as moving: firing gives a unit away.
+#
+# A sighting within `confirmed` of that distance is confirmed, within
+# `reported` of it reported, and beyond that only suspected. A report
+# gives the enemy's place to 10 m when confirmed, 100 m when reported and
+# 1 km when suspected.
+#
+# A side gets a new report of an enemy it keeps in view when it starts or
+# stops moving, is seen more surely, or has moved `report_moved_m` since
+# the last report.
+#
+#   Ground: open = fields, roads, water and the like; trees = woods,
+#   orchards and scrub; built = buildings, yards and gardens.
+
+[sight]
+cover = { open = 1.0, trees = 0.2, built = 0.3 }
+still = 0.5
+confirmed = 0.33
+reported = 0.67
+report_moved_m = 500
+
+# ---------------------------------------------------------------------------
+# S9, contact on the map. A contact starts when two enemy units come so
+# close that the ground they cover touches (each covers a circle as wide
+# as its type's footprint_m), or when a unit sees an enemy, at reported or
+# better, within its own weapon_m (S8).
+#
+# Two enemy units in a contact stay engaged while their footprints,
+# added up, still reach from one to the other, or while one sees the
+# other within its weapon_m, at suspected or better.
+#
+# `fall_back_m`: a unit that gives ground or withdraws falls back about
+# this far, away from the enemy: back the way it came if it can, else
+# toward cover and its own side. When its contact ends, a move the
+# contact paused does not resume if the rest of its route passes this
+# close to an enemy its side knows of, or to an enemy unit it fought,
+# unless it was attacking; nor if the unit is broken. The order closes
+# and the unit holds.
+
+[contact]
+fall_back_m = 500
 
 # ---------------------------------------------------------------------------
 # S6, unit types. Each unit in a scenario names one.
@@ -122,12 +186,27 @@ off_road = 1.3
 # and climb out on the far bank. A boat's `water_kmh` is its speed.
 #
 # `footprint_m` is the width of ground the unit covers. The replay draws
-# it; it does not change how the unit moves yet.
+# it; it does not change how the unit moves, but two enemy units whose
+# footprints touch are in close contact (S9).
+#
+# S7, sight: `sight_m` is how far the unit sees an enemy vehicle platoon
+# moving in the open in clear weather; `eye_m` how high its eyes are;
+# `height_m` how tall it stands, so how high an enemy must see to see it;
+# `size` how big a target it makes, beside a vehicle platoon's 1.
+#
+# S8, weapons: `weapon_m` is how far its weapons reach. 0 means it has no
+# weapons to fight with: it never starts a contact by seeing an enemy,
+# and in a contact it withdraws unless told otherwise.
 
 [types.infantry]
 name = "infantry platoon on foot"
 moves = "foot"
 footprint_m = 100
+sight_m = 1500
+eye_m = 1.7
+height_m = 1.5
+size = 0.5
+weapon_m = 600
 
 [types.infantry-with-boats]
 name = "infantry platoon with assault boats"
@@ -136,11 +215,21 @@ water = "rivers"
 water_kmh = 3.0
 into_water_minutes = 10
 footprint_m = 100
+sight_m = 1500
+eye_m = 1.7
+height_m = 1.5
+size = 0.5
+weapon_m = 600
 
 [types.truck]
 name = "truck column"
 moves = "wheeled"
 footprint_m = 150
+sight_m = 1000
+eye_m = 2.5
+height_m = 3.0
+size = 1.0
+weapon_m = 0
 
 [types.wheeled-carrier]
 name = "amphibious wheeled carrier platoon"
@@ -149,6 +238,11 @@ water = "rivers_and_lakes"
 water_kmh = 9.0
 into_water_minutes = 5
 footprint_m = 150
+sight_m = 2000
+eye_m = 2.5
+height_m = 2.5
+size = 1.0
+weapon_m = 1000
 
 [types.tracked-carrier]
 name = "amphibious tracked carrier platoon"
@@ -157,14 +251,29 @@ water = "rivers_and_lakes"
 water_kmh = 7.0
 into_water_minutes = 5
 footprint_m = 150
+sight_m = 2000
+eye_m = 2.5
+height_m = 2.3
+size = 1.0
+weapon_m = 1500
 
 [types.tank]
 name = "tank platoon"
 moves = "tracked"
 footprint_m = 200
+sight_m = 3000
+eye_m = 2.6
+height_m = 2.4
+size = 1.0
+weapon_m = 2000
 
 [types.patrol-boat]
 name = "patrol boat"
 moves = "boat"
 water_kmh = 20.0
 footprint_m = 30
+sight_m = 2000
+eye_m = 3.0
+height_m = 2.5
+size = 0.8
+weapon_m = 800

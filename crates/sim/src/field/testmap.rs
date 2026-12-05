@@ -11,7 +11,8 @@
 //! - A footpath crosses the river 150 m north, over a footbridge.
 //! - Jezioro Testowe, a lake, lies from 300 to 380 m east and 200 to
 //!   280 m north.
-//! - Woods cover 40 to 120 m east, 100 to 200 m north.
+//! - Woods cover 40 to 120 m east, 100 to 200 m north, with trees 15 m
+//!   tall.
 //! - A hedge runs north from the south edge to 120 m north, 300 m east.
 //! - A ridge with 58% slopes runs south to north from 300 m north to the
 //!   north edge, rising from 120 m east to a crest at 140 m and falling
@@ -24,8 +25,9 @@ use olive_drab_terrain::{
     Point, Road, RoadKind, Surface, Terrain, Water, WaterKind, Watercourse, WatercourseKind,
 };
 
+use super::scenario::{ContactRules, Scenario};
 use super::stats::Stats;
-use crate::testutil::data_dir;
+use crate::testutil::{data_dir, judgment, timing};
 
 const WIDTH: usize = 80;
 const HEIGHT: usize = 120;
@@ -39,6 +41,42 @@ pub(crate) fn m(x: f64, y: f64) -> Point {
 /// The stats file in `data/rules`.
 pub(crate) fn stats() -> Stats {
     Stats::load(&data_dir().join("rules/stats.toml")).expect("the stats file loads")
+}
+
+/// A point's grid reference on the valley, to the metre.
+pub(crate) fn grid(p: Point) -> String {
+    valley().frame().grid_ref(p, 5)
+}
+
+/// A unit for a scenario file.
+pub(crate) fn unit(id: &str, side: &str, kind: &str, at: Point) -> String {
+    format!(
+        "[[units]]\nid = \"{id}\"\nname = \"{id} of the test\"\nside = \"{side}\"\ntype = \"{kind}\"\nat = \"{}\"\n",
+        grid(at)
+    )
+}
+
+/// The sector rules that contact on the map keeps, from `data/rules`.
+pub(crate) fn contact_rules() -> ContactRules {
+    ContactRules {
+        judgment: judgment(),
+        timing: timing(),
+    }
+}
+
+/// An hour on the valley from 08:00, with `rest` for its units,
+/// weather and orders. With `contact`, units see and fight each other,
+/// with the dice's seed 7.
+pub(crate) fn valley_scenario(rest: &str, contact: bool, stats: Stats) -> crate::Result<Scenario> {
+    let contact_line = if contact {
+        "seed = 7"
+    } else {
+        "contact = false"
+    };
+    let text = format!(
+        "name = \"Valley test\"\nterrain = \"unused\"\nstats = \"unused\"\nstart = \"08:00\"\nend = \"09:00\"\n{contact_line}\n\n[sides.nato]\nname = \"Blue force\"\n\n[sides.russia]\nname = \"Red force\"\n\n{rest}"
+    );
+    Scenario::parse_on(&text, valley(), stats, contact.then(contact_rules))
 }
 
 /// Sets the cover of the cells between the west, south, east and north
@@ -90,6 +128,11 @@ pub(crate) fn valley() -> Terrain {
     paint(&mut t, [200, 0, 215, 600], Cover::River);
     paint(&mut t, [300, 200, 380, 280], Cover::Lake);
     paint(&mut t, [40, 100, 120, 200], Cover::Woods);
+    for column in 40 / 5..120 / 5 {
+        for from_south in 100 / 5..200 / 5 {
+            t.surface.set(column, HEIGHT - 1 - from_south, 150);
+        }
+    }
     // The ridge: from one 5 m column to the next it climbs or falls
     // 2.9 m, a 58% grade.
     for column in 24..32 {

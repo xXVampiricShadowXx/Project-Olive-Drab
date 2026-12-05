@@ -24,7 +24,10 @@ fn other(e: impl std::fmt::Display) -> Failure {
 /// Runs a scenario on a terrain map and prints its log and where each
 /// unit ended up.
 pub fn run(args: &RunArgs, out: &mut impl Write) -> Result<(), Failure> {
-    let scenario = Scenario::load(&args.scenario).map_err(other)?;
+    let mut scenario = Scenario::load(&args.scenario).map_err(other)?;
+    if let Some(seed) = args.seed {
+        scenario.seed = seed;
+    }
     let mut world = World::from_scenario(scenario);
     world.run();
     report(&world, args, out)
@@ -39,12 +42,16 @@ fn report(world: &World, args: &RunArgs, out: &mut impl Write) -> Result<(), Fai
         Some(side) => format!("what the {side} commander sees"),
         None => "the master record".to_string(),
     };
-    writeln!(out, "{}: {whose}", world.name())?;
-    if args.seed.is_some() {
-        writeln!(
-            out,
-            "No dice are rolled on a terrain map yet, so --seed changes nothing."
-        )?;
+    if world.has_contact() {
+        writeln!(out, "{}: {whose}, seed {}", world.name(), world.seed())?;
+    } else {
+        writeln!(out, "{}: {whose}", world.name())?;
+        if args.seed.is_some() {
+            writeln!(
+                out,
+                "Units do not see or fight each other in this scenario, so --seed changes nothing."
+            )?;
+        }
     }
     writeln!(out)?;
     for entry in &view {
@@ -74,23 +81,40 @@ fn report(world: &World, args: &RunArgs, out: &mut impl Write) -> Result<(), Fai
         .max()
         .unwrap_or(4)
         .max(4);
-    writeln!(
-        out,
-        "  Unit  Side    {:<width$}  Position      Moved",
-        "Type"
-    )?;
+    // Where units see and fight, the table adds each unit's state.
+    let fights = world.has_contact();
+    let head = format!("  Unit  Side    {:<width$}  Position      Moved", "Type");
+    if fights {
+        writeln!(out, "{head}     State")?;
+    } else {
+        writeln!(out, "{head}")?;
+    }
     for (unit, kind) in world.units().zip(&kinds) {
         if args.side.is_some_and(|s| unit.side != s) {
             continue;
         }
-        writeln!(
-            out,
+        let line = format!(
             "  {:<5} {:<7} {kind:<width$}  {:<13} {}",
             unit.id,
             unit.side.label(),
             world.grid(unit.at),
             distance(unit.moved_m(world.now()))
-        )?;
+        );
+        if fights {
+            let mut state = format!(
+                "{}, {}, {}, {}",
+                unit.strength.label(),
+                unit.readiness.label(),
+                unit.preparation.label(),
+                unit.posture.label()
+            );
+            if let Some(contact) = unit.contact {
+                state.push_str(&format!(", in contact {contact}"));
+            }
+            writeln!(out, "{line:<w$}  {state}", w = head.len() + 3)?;
+        } else {
+            writeln!(out, "{line}")?;
+        }
     }
 
     if let Some(path) = &args.json {
@@ -290,7 +314,7 @@ mod tests {
     use std::sync::OnceLock;
 
     use olive_drab_sim::units::Side;
-    use serde_json::Value;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -316,6 +340,18 @@ mod tests {
         WORLD.get_or_init(|| {
             let path = repo("data/scenarios/sejny-movement.toml");
             let scenario = Scenario::load(&path).expect("the Sejny movement script loads");
+            let mut world = World::from_scenario(scenario);
+            world.run();
+            world
+        })
+    }
+
+    /// The Sejny contact test script, run once for all the tests.
+    fn contact_run() -> &'static World {
+        static WORLD: OnceLock<World> = OnceLock::new();
+        WORLD.get_or_init(|| {
+            let path = repo("data/scenarios/sejny-contact.toml");
+            let scenario = Scenario::load(&path).expect("the Sejny contact script loads");
             let mut world = World::from_scenario(scenario);
             world.run();
             world
@@ -381,6 +417,58 @@ mod tests {
         );
         assert!(out.contains("\n  N4    NATO    patrol boat"), "{out}");
         assert!(!out.contains("Russia"), "NATO sees no Russian unit: {out}");
+
+        // Units pass each other unseen here, so a seed changes nothing.
+        let args = RunArgs {
+            seed: Some(3),
+            ..args
+        };
+        let out = text(|out| report(sejny_run(), &args, out));
+        assert!(
+            out.starts_with(
+                "Sejny, movement test: what the NATO commander sees\n\
+                 Units do not see or fight each other in this scenario, so --seed changes nothing.\n"
+            ),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn a_contact_run_prints_its_seed_and_each_units_state() {
+        let args = RunArgs {
+            scenario: repo("data/scenarios/sejny-contact.toml"),
+            seed: None,
+            side: None,
+            json: None,
+            replay: None,
+        };
+        let out = text(|out| report(contact_run(), &args, out));
+        assert!(
+            out.starts_with("Sejny, contact test: the master record, seed 7\n"),
+            "{out}"
+        );
+        let table = &out[out.find("Units at D1 10:30:").expect("the table")..];
+        let head = table.lines().nth(1).expect("a heading");
+        assert!(head.ends_with("Moved     State"), "{table}");
+        let n1 = table
+            .lines()
+            .find(|l| l.starts_with("  N1 "))
+            .expect("N1's line");
+        assert!(
+            n1.ends_with("fresh, steady, unprepared, holding, in contact 7"),
+            "{table}"
+        );
+
+        // --seed rolls other dice.
+        let args = RunArgs {
+            seed: Some(8),
+            ..args
+        };
+        let out = text(|out| run(&args, out));
+        assert!(
+            out.starts_with("Sejny, contact test: the master record, seed 8\n"),
+            "{out}"
+        );
     }
 
     /// The JSON data inside a replay page.
@@ -420,5 +508,62 @@ mod tests {
         assert_eq!(units.len(), 4);
         assert!(units.iter().all(|u| u["side"] == "russia"));
         assert!(!data["events"].to_string().contains("N3"));
+        assert_eq!(data["contact"], false);
+    }
+
+    #[test]
+    fn the_replay_shows_who_saw_whom_and_each_sides_picture() {
+        let world = contact_run();
+        let data = replay_data(&replay::page(world, None).unwrap_or_else(|e| panic!("{e}")));
+        assert_eq!(data["contact"], true);
+        assert_eq!(data["seed"], 7);
+        assert_eq!(data["stale_s"], 1800);
+        let sight = data["sight"].as_array().expect("sight");
+        assert!(
+            sight
+                .iter()
+                .any(|s| s["w"] == "N3" && s["u"] == "R1" && s["sight"] == "reported"),
+            "{sight:?}"
+        );
+        let contacts = data["contacts"].as_array().expect("contacts");
+        assert_eq!(contacts.len(), 7);
+        assert_eq!(contacts[0]["units"], json!(["N3", "R1"]));
+        assert!(
+            data["pictures"]["nato"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty())
+        );
+        assert!(
+            data["pictures"]["russia"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty())
+        );
+        assert!(
+            data["states"]
+                .as_array()
+                .expect("states")
+                .iter()
+                .any(|s| s["unit"] == "N3" && s["strength"] == "broken")
+        );
+
+        // NATO's replay holds NATO's picture only, and no record of who
+        // saw whom.
+        let data =
+            replay_data(&replay::page(world, Some(Side::Nato)).unwrap_or_else(|e| panic!("{e}")));
+        assert!(data["sight"].as_array().is_some_and(Vec::is_empty));
+        assert!(data["contacts"].as_array().is_some_and(Vec::is_empty));
+        let pictures = data["pictures"].as_object().expect("pictures");
+        assert_eq!(pictures.keys().collect::<Vec<_>>(), ["nato"]);
+        let picture = pictures["nato"].to_string();
+        for id in ["R1", "R2", "R3", "R4"] {
+            assert!(!picture.contains(&format!("\"{id}\"")), "{picture}");
+        }
+        assert!(
+            data["states"]
+                .as_array()
+                .expect("states")
+                .iter()
+                .all(|s| s["unit"].as_str().is_some_and(|u| u.starts_with('N')))
+        );
     }
 }

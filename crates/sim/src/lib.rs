@@ -38,8 +38,8 @@
 //! | Every GM judgment call, as a placeholder formula | [`judgment`] |
 //! | The event log | [`events`] |
 //!
-//! Free movement on a real terrain map, located by grid reference instead
-//! of sectors, lives in [`field`].
+//! Free movement, sight and contact on a real terrain map, located by
+//! grid reference instead of sectors, live in [`field`].
 
 pub mod clock;
 pub mod contact;

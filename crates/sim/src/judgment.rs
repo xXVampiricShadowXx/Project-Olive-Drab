@@ -278,7 +278,7 @@ pub struct BandSide {
 }
 
 /// The band decision for one exchange, with its reasons.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct BandCall {
     pub favored: Option<Side>,
     pub nato: Option<Advantage>,
