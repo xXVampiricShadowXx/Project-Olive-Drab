@@ -224,6 +224,7 @@ const at = (u, t) => {
   const T = u.T;
   let lo = 0, hi = T.length - 1;
   if (t >= T[hi]) return [u.X[hi], u.Y[hi], hi];
+  if (t < T[0]) return [u.X[0], u.Y[0], 0];
   while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (T[mid] <= t) lo = mid; else hi = mid - 1; }
   const j = lo + 1, f = T[j] > T[lo] ? (t - T[lo]) / (T[j] - T[lo]) : 1;
   return [u.X[lo] + (u.X[j] - u.X[lo]) * f, u.Y[lo] + (u.Y[j] - u.Y[lo]) * f, lo];
@@ -649,7 +650,8 @@ const icon = () => {
 };
 const frame = now => {
   if (!playing) return;
-  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  /* A frame's time can be a moment earlier than the key or click that started playback, so never step back. */
+  const dt = Math.max(0, Math.min(0.25, (now - last) / 1000)); last = now;
   t = Math.min(D.end, t + dt * +$('speed').value);
   draw();
   if (t >= D.end) { playing = false; icon(); return; }
