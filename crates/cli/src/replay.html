@@ -198,11 +198,20 @@ aside{display:block}
 {
 const $ = id => document.getElementById(id);
 const svg = $('map'), enc = new TextEncoder(), dec = new TextDecoder();
-let x = null;
+let x = null, stopped = false;
 const read = (p, n) => dec.decode(new Uint8Array(x.memory.buffer, p, n));
 const put = s => { const b = enc.encode(s), p = x.input(b.length); new Uint8Array(x.memory.buffer, p, b.length).set(b); return b.length; };
-const act = s => x.act(put(s));
-const say = m => { console.error(m); $('about').textContent = m; };
+/* Calls the viewer, unless it has stopped: after a failure its state can't be trusted. */
+const call = (f, ...a) => { if (!stopped) x[f](...a); };
+const act = s => { if (!stopped) x.act(put(s)); };
+/* Says why the replay can't play, in place of the run's description, and turns the controls off. The first reason stays. */
+const stop = m => {
+  console.error(m);
+  if (stopped) return;
+  stopped = true;
+  $('about').textContent = m;
+  for (const el of document.querySelectorAll('button, input, select')) el.disabled = true;
+};
 /* Scrolls the log box so that the current line shows. */
 const keep = li => {
   const lb = $('logbox');
@@ -225,19 +234,23 @@ const apply = (p, n) => {
   }
 };
 const box = () => svg.getBoundingClientRect();
-const wasm = Uint8Array.from(atob($('viewer').textContent.trim()), c => c.charCodeAt(0));
-WebAssembly.instantiate(wasm, {env: {
-  apply,
-  fail: (p, n) => say(read(p, n)),
-  request_frame: () => requestAnimationFrame(t => x.frame(t)),
-  now: () => performance.now(),
-}}).then(({instance}) => {
+/* Anything that stops the start, even before the promise, comes to the catch below. */
+new Promise(started => {
+  if (typeof WebAssembly !== 'object') throw new Error('this browser has WebAssembly turned off');
+  const wasm = Uint8Array.from(atob($('viewer').textContent.trim()), c => c.charCodeAt(0));
+  started(WebAssembly.instantiate(wasm, {env: {
+    apply,
+    fail: (p, n) => stop(read(p, n)),
+    request_frame: () => requestAnimationFrame(t => call('frame', t)),
+    now: () => performance.now(),
+  }}));
+}).then(({instance}) => {
   x = instance.exports;
   const b = box();
   x.init(put($('data').textContent), b.width, b.height);
   $('play').addEventListener('click', () => act('play'));
-  $('time').addEventListener('input', e => x.scrub(+e.target.value));
-  $('speed').addEventListener('change', e => x.speed(+e.target.value));
+  $('time').addEventListener('input', e => call('scrub', +e.target.value));
+  $('speed').addEventListener('change', e => call('speed', +e.target.value));
   document.addEventListener('keydown', e => {
     if (e.key === ' ' && !e.target.closest('button,select,input,summary')) { e.preventDefault(); act('play'); }
   });
@@ -246,15 +259,15 @@ WebAssembly.instantiate(wasm, {env: {
   $('log').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) act('log:' + li.dataset.i); });
   for (const id of ['zin', 'zout', 'fit', 'all']) $(id).addEventListener('click', () => act(id));
   /* Pointers on the map, in CSS pixels from its top left: down, move, up, leave. */
-  const point = (kind, e) => { const r = box(); x.pointer(kind, e.pointerId, e.clientX - r.left, e.clientY - r.top); };
+  const point = (kind, e) => { const r = box(); call('pointer', kind, e.pointerId, e.clientX - r.left, e.clientY - r.top); };
   svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); point(0, e); });
   svg.addEventListener('pointermove', e => point(1, e));
   svg.addEventListener('pointerup', e => point(2, e));
   svg.addEventListener('pointercancel', e => point(2, e));
   svg.addEventListener('pointerleave', e => point(3, e));
-  svg.addEventListener('wheel', e => { e.preventDefault(); const r = box(); x.wheel(e.deltaY, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
-  new ResizeObserver(() => { const r = box(); x.resize(r.width, r.height); }).observe(svg);
-}).catch(e => say(`The replay viewer could not start: ${e.message}`));
+  svg.addEventListener('wheel', e => { e.preventDefault(); const r = box(); call('wheel', e.deltaY, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
+  new ResizeObserver(() => { const r = box(); call('resize', r.width, r.height); }).observe(svg);
+}).catch(e => stop(`The replay can't play, because its viewer could not start: ${e.message}`));
 }
 </script>
 </body>

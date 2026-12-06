@@ -4,13 +4,15 @@
 //!
 //! It calls rustc itself: the viewer has no dependencies, and a second
 //! cargo inside this build would wait for the lock this one holds. It runs
-//! the `rustc` on the path, not one named by an environment variable such
-//! as RUSTC, so that nothing in the environment can choose the program it
-//! runs. Under rustup that is the same toolchain as the build's, and the
-//! repository's rust-toolchain.toml asks rustup for the WebAssembly target.
+//! the rustc beside the cargo that compiled this script, which is the
+//! build's own toolchain even when `rustc` is not on the path, or else the
+//! `rustc` on the path. It does not run the compiler that the RUSTC
+//! environment variable names, so that no variable read while the script
+//! runs can choose the program it starts. The repository's
+//! rust-toolchain.toml asks rustup for the WebAssembly target.
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
 
 fn main() {
@@ -20,7 +22,14 @@ fn main() {
         eprintln!("Cargo did not say where to put the replay viewer (OUT_DIR).");
         exit(1);
     };
-    let built = Command::new("rustc")
+    let beside_cargo =
+        Path::new(env!("CARGO")).with_file_name(format!("rustc{}", env::consts::EXE_SUFFIX));
+    let rustc = if beside_cargo.is_file() {
+        beside_cargo.as_path()
+    } else {
+        Path::new("rustc")
+    };
+    let built = Command::new(rustc)
         .args([
             "--edition=2024",
             "--crate-type=cdylib",
@@ -40,14 +49,21 @@ fn main() {
         Ok(status) if status.success() => {}
         Ok(_) => {
             eprintln!(
-                "Could not build the replay viewer for WebAssembly. If rustc says the \
+                "Could not build the replay viewer for WebAssembly with {}. If it says the \
                  wasm32-unknown-unknown target may not be installed, run \
-                 `rustup target add wasm32-unknown-unknown`."
+                 `rustup target add wasm32-unknown-unknown` for this build's toolchain.",
+                rustc.display()
             );
             exit(1);
         }
         Err(e) => {
-            eprintln!("Could not run rustc to build the replay viewer: {e}");
+            eprintln!(
+                "Could not run rustc to build the replay viewer: {e}. The build looks for \
+                 {}, beside the cargo that runs it, and then for `rustc` on the path; it \
+                 does not run the compiler that RUSTC names. Put that toolchain's rustc on \
+                 the path, or install Rust with rustup (https://rustup.rs).",
+                beside_cargo.display()
+            );
             exit(1);
         }
     }
