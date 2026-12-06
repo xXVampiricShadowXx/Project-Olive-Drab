@@ -16,7 +16,8 @@ fn with_repo(files: &[(&str, &str)], check: impl FnOnce(&Path)) {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let repo = loop {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("olive-links-{}-{id}", std::process::id()));
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("olive-links-{}-{id}", std::process::id()));
         match fs::create_dir(&path) {
             Ok(()) => break TempRepo(path),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,

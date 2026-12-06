@@ -4,16 +4,25 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-fn documents(dir: &Path, root: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
+fn documents(
+    dir: &Path,
+    root: &Path,
+    cargo_scratch: &Path,
+    found: &mut Vec<PathBuf>,
+) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
-        if name == ".git" || name == "node_modules" || (dir == root && name == "target") {
+        let path = entry.path();
+        if name == ".git"
+            || name == "node_modules"
+            || (dir == root && name == "target")
+            || path == cargo_scratch
+        {
             continue;
         }
-        let path = entry.path();
         if entry.file_type()?.is_dir() {
-            documents(&path, root, found)?;
+            documents(&path, root, cargo_scratch, found)?;
         } else if name.to_string_lossy().ends_with(".md") && !path.is_dir() {
             found.push(path);
         }
@@ -100,7 +109,11 @@ fn read(path: &Path) -> String {
 pub(super) fn validate(root: &Path) -> Vec<String> {
     let root = root.canonicalize().expect("resolve repository root");
     let mut paths = Vec::new();
-    documents(&root, &root, &mut paths).expect("list repository Markdown files");
+    // Custom Cargo target directories can put temporary test fixtures inside the checkout.
+    let cargo_scratch = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .canonicalize()
+        .expect("resolve Cargo test scratch directory");
+    documents(&root, &root, &cargo_scratch, &mut paths).expect("list repository Markdown files");
     paths.sort();
     let mut failures = Vec::new();
     let mut cache = HashMap::new();
