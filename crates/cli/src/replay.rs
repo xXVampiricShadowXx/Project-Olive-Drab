@@ -11,6 +11,8 @@
 use std::path::Path;
 
 use olive_drab_sim::field::World;
+use olive_drab_sim::field::control::HOLDS_AT_START;
+use olive_drab_sim::field::log::{Event, outcome_text};
 use olive_drab_sim::field::world::Unit;
 use olive_drab_sim::units::Side;
 use olive_drab_terrain::{DM_PER_M, Point};
@@ -109,20 +111,86 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
             })
         })
         .collect();
-    let sites: Vec<Value> = terrain
-        .sites
+    // The map's sites: its objectives, each with its place in the
+    // control record, then its protected sites.
+    let control = world.control();
+    let mut sites: Vec<Value> = control
+        .objectives
         .iter()
-        .filter_map(|s| {
-            let p = frame.point_of(&s.grid_ref).ok()?;
-            let [x, y] = metres(p);
-            Some(json!({
-                "name": s.name,
-                "kind": s.kind,
-                "tier": s.tier,
-                "ref": world.grid(p),
+        .enumerate()
+        .map(|(i, o)| {
+            let [x, y] = metres(o.at);
+            json!({
+                "name": o.name,
+                "kind": o.kind,
+                "tier": o.tier,
+                "ref": world.grid(o.at),
                 "x": tenths(x),
                 "y": tenths(y),
-            }))
+                "obj": i,
+            })
+        })
+        .collect();
+    sites.extend(control.protected.iter().map(|p| {
+        let [x, y] = metres(p.at);
+        json!({
+            "name": p.name,
+            "kind": p.kind,
+            "tier": "protected",
+            "ref": world.grid(p.at),
+            "x": tenths(x),
+            "y": tenths(y),
+        })
+    }));
+    // Who holds the objectives, as the day goes: public, as control
+    // changes are in the rules. The result comes from the log.
+    let control_data = world.objectives_in_play().then(|| {
+        let changes: Vec<Value> = control
+            .changes
+            .iter()
+            .map(|c| {
+                json!({
+                    "t": c.at.seconds(),
+                    "i": c.objective,
+                    "holder": c.hold.holder.label().to_lowercase(),
+                    "contested": c.hold.contested,
+                })
+            })
+            .collect();
+        let text = |wanted: fn(&Event) -> bool| {
+            world
+                .events()
+                .iter()
+                .rev()
+                .find(|e| wanted(&e.event))
+                .map(|e| e.text.clone())
+        };
+        let result = control
+            .result
+            .as_ref()
+            .map(|r| outcome_text(r.outcome, r.unable, &r.tally, r.decided_by));
+        json!({
+            "start": HOLDS_AT_START.label().to_lowercase(),
+            "changes": changes,
+            "result": result,
+            "secondary": text(|e| matches!(e, Event::SecondaryConditions { .. })),
+        })
+    });
+    // Each side's ways on and off the map.
+    let ways: Vec<Value> = scenario
+        .ways
+        .iter()
+        .filter(|(s, _)| shown(**s))
+        .flat_map(|(s, list)| {
+            list.iter().map(move |w| {
+                let ([x0, y0], [x1, y1]) = (metres(w.from), metres(w.to));
+                json!({
+                    "side": s.label().to_lowercase(),
+                    "name": w.name,
+                    "from": [tenths(x0), tenths(y0)],
+                    "to": [tenths(x1), tenths(y1)],
+                })
+            })
         })
         .collect();
     let places: Vec<Value> = terrain
@@ -248,12 +316,16 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
         "map": terrain.manifest.name,
         "view": side.map_or("master".to_string(), |s| s.label().to_lowercase()),
         "start": scenario.start.seconds(),
-        "end": scenario.end.seconds(),
+        // A day that ended early, because a side could no longer field a
+        // force, ends there.
+        "end": if world.has_ended() { world.now() } else { scenario.end }.seconds(),
         "frame": grid_frame(world, width_px),
         "sides": sides,
         "units": units,
         "events": events,
         "sites": sites,
+        "control": control_data,
+        "ways": ways,
         "places": places,
         "conditions": conditions,
         "credits": credits(&terrain.manifest.sources),
@@ -361,10 +433,30 @@ fn unit(world: &World, u: &Unit) -> Value {
         })
         .collect();
     let [x, y] = metres(u.start);
+    // When it comes onto the map, and by which way, if it is not there
+    // from the start; and when and how it left.
+    let scenario = world.scenario();
+    let arrives = scenario
+        .units
+        .iter()
+        .find(|s| s.id == u.id)
+        .and_then(|s| s.arrives)
+        .map(|t| {
+            json!({
+                "t": t.seconds(),
+                "way": scenario.nearest_way(u.side, u.start).map(|w| w.name.clone()),
+            })
+        });
+    let left = u
+        .left
+        .as_ref()
+        .map(|d| json!({ "t": d.at.seconds(), "way": d.way }));
     json!({
         "id": u.id,
         "name": u.name,
         "side": u.side.label().to_lowercase(),
+        "arrives": arrives,
+        "left": left,
         "type": u.kind,
         "type_name": kind.map(|k| k.name.clone()),
         "moves": kind.map(|k| k.moves.label()),

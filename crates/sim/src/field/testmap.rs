@@ -19,10 +19,14 @@
 //!   again by 160 m: too steep for trucks even on the diagonal, not for
 //!   tanks.
 //! - With [`with_ford`], a ford crosses the river 550 m north.
+//! - With [`with_pond`], a pond lies from 255 to 285 m east and 395 to
+//!   435 m north: its west shore runs through the middle of 10 m squares.
+//! - With [`with_sites`], objectives and protected sites stand on it.
 
 use olive_drab_terrain::{
     Barrier, BarrierKind, Cover, Crossing, CrossingKind, FORMAT, Features, Frame, Grid, Manifest,
-    Point, Road, RoadKind, Surface, Terrain, Water, WaterKind, Watercourse, WatercourseKind,
+    Point, Road, RoadKind, Site, Surface, Terrain, Tier, Water, WaterKind, Watercourse,
+    WatercourseKind,
 };
 
 use super::scenario::{ContactRules, Scenario};
@@ -68,6 +72,17 @@ pub(crate) fn contact_rules() -> ContactRules {
 /// weather and orders. With `contact`, units see and fight each other,
 /// with the dice's seed 7.
 pub(crate) fn valley_scenario(rest: &str, contact: bool, stats: Stats) -> crate::Result<Scenario> {
+    scenario_on(valley(), rest, contact, stats)
+}
+
+/// An hour from 08:00 on `terrain`, a version of the valley, as
+/// [`valley_scenario`] sets it up.
+pub(crate) fn scenario_on(
+    terrain: Terrain,
+    rest: &str,
+    contact: bool,
+    stats: Stats,
+) -> crate::Result<Scenario> {
     let contact_line = if contact {
         "seed = 7"
     } else {
@@ -76,7 +91,7 @@ pub(crate) fn valley_scenario(rest: &str, contact: bool, stats: Stats) -> crate:
     let text = format!(
         "name = \"Valley test\"\nterrain = \"unused\"\nstats = \"unused\"\nstart = \"08:00\"\nend = \"09:00\"\n{contact_line}\n\n[sides.nato]\nname = \"Blue force\"\n\n[sides.russia]\nname = \"Red force\"\n\n{rest}"
     );
-    Scenario::parse_on(&text, valley(), stats, contact.then(contact_rules))
+    Scenario::parse_on(&text, terrain, stats, contact.then(contact_rules))
 }
 
 /// Sets the cover of the cells between the west, south, east and north
@@ -227,4 +242,39 @@ pub(crate) fn with_ford() -> Terrain {
         source: "a test".into(),
     });
     t
+}
+
+/// The valley with a pond from 255 to 285 m east and 395 to 435 m north.
+pub(crate) fn with_pond() -> Terrain {
+    let mut t = valley();
+    paint(&mut t, [255, 395, 285, 435], Cover::Lake);
+    t
+}
+
+/// The valley with sites on it: each a name, a kind, a tier and a place.
+pub(crate) fn with_sites(sites: &[(&str, &str, Tier, Point)]) -> Terrain {
+    let mut t = valley();
+    let frame = *t.frame();
+    t.sites = sites
+        .iter()
+        .map(|(name, kind, tier, at)| Site {
+            name: (*name).into(),
+            kind: (*kind).into(),
+            tier: *tier,
+            grid_ref: frame.grid_ref(*at, 5),
+            sources: vec![],
+        })
+        .collect();
+    t
+}
+
+/// NATO's ways on and off the valley, for a scenario file: Polna, where
+/// it leaves the valley to the east, and a stretch of the north edge.
+pub(crate) fn nato_ways() -> String {
+    format!(
+        "\n[[sides.nato.ways]]\nname = \"Polna east\"\nat = \"{}\"\n\n[[sides.nato.ways]]\nname = \"the north edge\"\nfrom = \"{}\"\nto = \"{}\"\n",
+        grid(m(399.0, 50.0)),
+        grid(m(230.0, 599.0)),
+        grid(m(399.0, 599.0)),
+    )
 }

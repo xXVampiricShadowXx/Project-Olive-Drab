@@ -39,6 +39,9 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:env(safe-area
 .tick{position:absolute;top:3px;bottom:3px;width:2px;margin-left:-1px;border-radius:1px;background:var(--muted)}
 .tick.nato{background:var(--nato)}
 .tick.russia{background:var(--russia)}
+.take{position:absolute;bottom:2px;width:7px;height:7px;margin-left:-3.5px;transform:rotate(45deg);border:1px solid var(--sym)}
+.take.nato{background:var(--nato)}
+.take.russia{background:var(--russia)}
 .scrub input{position:absolute;left:0;right:0;top:0;width:100%;height:38px;margin:0;background:none;-webkit-appearance:none;appearance:none;cursor:pointer}
 .scrub input::-webkit-slider-runnable-track{height:38px;background:none}
 .scrub input::-moz-range-track{height:38px;background:none}
@@ -58,7 +61,24 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:0;
 .readout{position:absolute;left:12px;bottom:12px;background:color-mix(in srgb,var(--bg) 90%,transparent);border:1px solid var(--rule);border-radius:6px;padding:4px 8px;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .scalebar{position:absolute;right:12px;bottom:12px;background:color-mix(in srgb,var(--bg) 90%,transparent);border:1px solid var(--rule);border-radius:6px;padding:4px 8px 6px;font-size:13px;text-align:center}
 .scalebar i{display:block;height:6px;border:2px solid var(--ink);border-top:0;margin-top:2px}
-aside{display:grid;grid-template-rows:minmax(0,auto) minmax(0,1fr);overflow:hidden}
+aside{display:grid;grid-template-rows:auto minmax(0,auto) minmax(0,1fr);overflow:hidden}
+.score{border-bottom:1px solid var(--rule);padding-bottom:12px}
+.tally{display:grid;grid-template-columns:max-content minmax(60px,1fr) max-content;gap:6px 10px;align-items:center;padding:0 16px;font-size:14px}
+.tally .tname small{color:var(--muted);font-variant-numeric:tabular-nums}
+.tbar{display:flex;height:12px;border-radius:3px;overflow:hidden;background:var(--panel);border:1px solid var(--rule)}
+.tbar i{display:block;height:100%}
+.tbar .nato{background:var(--nato)}
+.tbar .russia{background:var(--russia)}
+.tnum{font-variant-numeric:tabular-nums;white-space:nowrap}
+.tnum b{font-weight:700}
+.tnum .nato{color:var(--nato)}
+.tnum .russia{color:var(--russia)}
+.tnum em{font-style:normal;color:var(--fight);font-weight:650}
+.result{margin:10px 16px 0;font-size:14px;max-width:60ch}
+.result.final{font-weight:600}
+.result small{display:block;margin-top:4px;font-size:13px;font-weight:400;color:var(--muted)}
+aside.scored{grid-template-rows:auto minmax(0,1fr) minmax(0,1.3fr)}
+aside.scored .units{max-height:none}
 aside h2{font-size:16px;margin:0;padding:12px 16px 8px;letter-spacing:-.01em}
 .units{border-bottom:1px solid var(--rule);overflow:auto;max-height:46svh}
 .unitlist,.log{list-style:none;margin:0;padding:0 8px 10px}
@@ -128,6 +148,7 @@ aside{display:block}
       <g id="view">
         {{LAND}}
         <g id="places"></g>
+        <g id="ways"></g>
         <g id="sites"></g>
         <g id="reports"></g>
         <g id="trails"></g>
@@ -146,11 +167,17 @@ aside{display:block}
     <div class="scalebar"><span id="scalelabel"></span><i id="scaleline"></i></div>
   </section>
   <aside>
+    <section class="score" id="score" hidden>
+      <h2>Objectives</h2>
+      <div class="tally" id="tally"></div>
+      <p class="result" id="result"></p>
+    </section>
     <section class="units">
       <h2>Units</h2>
       <ul class="unitlist" id="unitlist"></ul>
       <details class="key"><summary>Map key</summary>
-        <p>A blue rectangle is a NATO unit and a red diamond a Russian one. Inside, a cross is infantry, an oval is tracked, two wheels underneath are wheeled, a hull is a boat, and a wave underneath means it can cross water. The pale ring is the ground the unit covers. A solid line is where it has been, a dashed line where its order takes it next. Diamonds on the map are objectives, darkest for primary; rings are protected sites.</p>
+        <p>A blue rectangle is a NATO unit and a red diamond a Russian one. Inside, a cross is infantry, an oval is tracked, two wheels underneath are wheeled, a hull is a boat, and a wave underneath means it can cross water. The pale ring is the ground the unit covers. A solid line is where it has been, a dashed line where its order takes it next.</p>
+        <p id="key-sites"></p>
         <p id="key-contact" hidden>An orange star behind a unit means it is in a contact, and orange on the time bar marks when. With both sides shown, a thin line runs from each unit to every enemy unit it sees, in the watcher's colour: solid when the sighting is confirmed, dashed when reported, dotted when only suspected. Two units that see each other show two lines. With one side shown, you see that side's picture instead: an outlined symbol in a square for each report of the enemy, 10 m across when confirmed, 100 m when reported and 1 km when suspected, fading as the report ages. A dashed square is an enemy out of view, where it was last reported.</p>
       </details>
       <p class="credit" id="credit" hidden></p>
@@ -225,14 +252,19 @@ const symbol = u => {
 };
 
 /* The page's text. */
+const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
 $('name').textContent = D.name;
 const forces = [D.sides.nato, D.sides.russia].filter(Boolean).join(' against the ');
 const whose = D.view === 'master' ? 'The whole picture, both sides' : `What the ${D.view === 'nato' ? 'NATO' : 'Russian'} commander sees`;
 const how = D.contact
   ? `Units move by the engine's placeholder stats, see each other by distance, line of sight and cover, and fight by the contact procedure's response windows and dice, seed ${D.seed}.`
   : `Units move and cross water by the engine's placeholder stats; in this scenario they do not see or fight each other.`;
-$('about').textContent = `${forces ? forces + ', on' : 'On'} the ${D.map} terrain map from ${stamp(D.start)} to ${stamp(D.end)}. ${whose}. ${how}`;
+const goal = D.control ? ` ${cap(D.control.start === 'nato' ? 'NATO' : 'Russia')} holds every objective at the start; a unit standing on one, out of a fight, takes it for its side.` : '';
+$('about').textContent = `${forces ? forces + ', on' : 'On'} the ${D.map} terrain map from ${stamp(D.start)} to ${stamp(D.end)}. ${whose}. ${how}${goal}`;
 $('key-contact').hidden = !D.contact;
+$('key-sites').textContent = D.control
+  ? 'Diamonds on the map are objectives, largest for primary and smallest for tertiary, filled in the colour of the side that holds them, with an orange ring while units of both sides stand on one. Rings are protected sites, never objectives. An arrow or a dashed band at the map\'s edge in a side\'s colour is one of its ways on or off the map.'
+  : 'Diamonds on the map are objectives, largest and darkest for primary; rings are protected sites.';
 if ((D.credits || []).length) { $('credit').textContent = `Map data: ${D.credits.join(' ')}`; $('credit').hidden = false; }
 /* Sight and contact: unit states, each side's reports, and who sees whom. */
 const LEVEL = {none: 0, suspected: 1, reported: 2, confirmed: 3};
@@ -267,7 +299,6 @@ for (const list of statesOf.values()) {
   }
   if (from != null) fights.push([from, D.end]);
 }
-const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
 /* A unit standing still, by its posture; a paused move reads as halted. */
 const STILL = {holding: 'Holding', probing: 'Probing', attacking: 'Attacking', withdrawing: 'Withdrawing', reorganizing: 'Reorganizing'};
 const STAR = (() => {
@@ -275,6 +306,21 @@ const STAR = (() => {
   for (let i = 0; i < 24; i++) { const a = Math.PI * i / 12, r = i % 2 ? 17 : 25; d += (i ? 'L' : 'M') + (r * Math.sin(a)).toFixed(1) + ' ' + (-r * Math.cos(a)).toFixed(1); }
   return d + 'Z';
 })();
+
+/* Objectives: who holds each one at a moment, and the moments one changed hands. */
+const holdsOf = new Map(), takes = [];
+if (D.control) {
+  const holder = new Map();
+  for (const c of D.control.changes) {
+    if (!holdsOf.has(c.i)) holdsOf.set(c.i, []);
+    holdsOf.get(c.i).push(c);
+    if (c.holder !== (holder.get(c.i) || D.control.start)) takes.push(c);
+    holder.set(c.i, c.holder);
+  }
+}
+const holdAt = (i, t) => lastBy(holdsOf.get(i) || [], t) || {holder: D.control.start, contested: false};
+const TIERS = ['primary', 'secondary', 'tertiary'];
+const objectives = D.sites.filter(s => s.obj != null);
 
 $('t0').textContent = stamp(D.start);
 $('t1').textContent = stamp(D.end);
@@ -285,7 +331,8 @@ const pct = t => ((t - D.start) / span * 100).toFixed(3) + '%';
 $('lane').innerHTML =
   fights.map(([a, b]) => `<div class="fight" style="left:${pct(a)};width:calc(${pct(b)} - ${pct(a)})"></div>`).join('') +
   D.conditions.map(c => `<div class="wx" style="left:${pct(c.from)};width:calc(${pct(c.until)} - ${pct(c.from)})" title="${esc(c.kind)}, ${stamp(c.from)} to ${stamp(c.until)}"></div>`).join('') +
-  D.events.filter(e => e.unit).map(e => `<span class="tick ${esc(e.to)}" style="left:${pct(e.t)}"></span>`).join('');
+  D.events.filter(e => e.unit).map(e => `<span class="tick ${esc(e.to)}" style="left:${pct(e.t)}"></span>`).join('') +
+  takes.map(c => `<span class="take ${esc(c.holder)}" style="left:${pct(c.t)}" title="${esc(objectives.find(o => o.obj === c.i)?.name)} taken by ${c.holder === 'nato' ? 'NATO' : 'Russia'}, ${stamp(c.t)}"></span>`).join('');
 
 /* Whose picture: the whole record can be filtered to one side. */
 let side = null;
@@ -298,7 +345,7 @@ if (D.view === 'master') {
     const b = e.target.closest('button'); if (!b) return;
     side = b.dataset.side || null;
     for (const o of views.children) o.setAttribute('aria-pressed', String(o === b));
-    build(); draw();
+    drawWays(); build(); draw();
   });
 }
 const visible = u => !side || u.side === side;
@@ -312,13 +359,60 @@ $('places').innerHTML = D.places
   .filter(p => p.kind === 'town' || p.kind === 'village')
   .map(p => { const [x, y] = px(p.x, p.y); return label(x, y, p.name, p.kind === 'town' ? 15 : 12, p.kind === 'town' ? 700 : 500, '#3b3f30'); }).join('');
 const tierFill = {primary: 'var(--sym)', secondary: '#6b6f5c', tertiary: 'var(--halo)'};
+const tierSize = {primary: 8, secondary: 6, tertiary: 4.5};
+const sideFill = {nato: 'var(--nato)', russia: 'var(--russia)'};
 $('sites').innerHTML = D.sites.map(s => {
-  const [x, y] = px(s.x, s.y);
+  const [x, y] = px(s.x, s.y), r = tierSize[s.tier] || 6;
   const shape = s.tier === 'protected'
     ? '<circle r="4" fill="none" stroke="#6b6f5c" stroke-width="1.5"/>'
-    : `<path d="M0 -6L6 0L0 6L-6 0Z" fill="${tierFill[s.tier] || 'var(--halo)'}" stroke="var(--sym)" stroke-width="1.2"/>`;
-  return `<g class="site" data-x="${x}" data-y="${y}"><title>${esc(s.name)}, ${esc(s.tier)}, ${esc(s.ref)}</title>${shape}</g>`;
+    : `<circle class="ring" r="${r + 5}" fill="none" stroke="var(--fight)" stroke-width="3" visibility="hidden"/><path class="obj" d="M0 ${-r}L${r} 0L0 ${r}L${-r} 0Z" fill="${tierFill[s.tier] || 'var(--halo)'}" stroke="var(--sym)" stroke-width="1.2"/>`;
+  const what = s.tier === 'protected' ? 'protected site' : `${s.tier} objective`;
+  return `<g class="site"${s.obj != null ? ` data-obj="${s.obj}"` : ''} data-x="${x}" data-y="${y}"><title>${esc(s.name)} (${esc(s.kind)}), ${what}, ${esc(s.ref)}</title>${shape}</g>`;
 }).join('');
+/* A way is a place on the map's edge, drawn as an arrow pointing off the map, or a stretch of the edge, drawn as a dashed band. */
+const drawWays = () => {
+  const out = [];
+  for (const w of D.ways || []) {
+    if (side && w.side !== side) continue;
+    const c = sideFill[w.side];
+    const [ax, ay] = px(...w.from), [bx, by] = px(...w.to);
+    const [mx, my] = [(w.from[0] + w.to[0]) / 2, (w.from[1] + w.to[1]) / 2];
+    /* The edge it lies on, and the way off the map from there, in screen terms. */
+    /* West and east, the name reads inside the map; south and north, along the edge outside it. */
+    const edges = [[mx, 180, 'start', 16, 4], [F.width_m - mx, 0, 'end', -16, 4], [my, 90, 'middle', 0, 22], [F.height_m - my, -90, 'middle', 0, -14]];
+    const [, rot, anchor, lx, ly] = edges.reduce((a, b) => (b[0] < a[0] ? b : a));
+    const [cx, cy] = px(mx, my);
+    let mark = `<path d="M-2 -8L10 0L-2 8Z" fill="${c}" stroke="var(--sym)" stroke-width="1.2" stroke-linejoin="round" transform="rotate(${rot})"/>`;
+    if (ax !== bx || ay !== by) {
+      out.push(`<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="${c}" stroke-width="6" stroke-dasharray="12 7" stroke-opacity=".75" vector-effect="non-scaling-stroke"><title>${esc(w.name)}</title></line>`);
+      mark = '';
+    }
+    out.push(`<g class="way" data-x="${cx.toFixed(1)}" data-y="${cy.toFixed(1)}"><title>${esc(w.name)}: a way on and off the map for ${w.side === 'nato' ? 'NATO' : 'Russia'}</title>${mark}<text x="${lx}" y="${ly}" font-size="12" font-weight="650" fill="var(--sym)" stroke-width="3.5" text-anchor="${anchor}">${esc(w.name)}</text></g>`);
+  }
+  $('ways').innerHTML = out.join('');
+};
+/* The objectives panel: who holds how many of each tier at the moment shown, and the result at the end. */
+let lastTally = '';
+const drawScore = () => {
+  if (!D.control) return;
+  const rows = TIERS.map(tier => {
+    const r = {tier, nato: 0, russia: 0, contested: 0, total: 0};
+    for (const o of objectives) if (o.tier === tier) { const h = holdAt(o.obj, t); r.total++; r[h.holder]++; if (h.contested) r.contested++; }
+    return r;
+  }).filter(r => r.total);
+  const end = t >= D.end && D.control.result;
+  const key = JSON.stringify(rows) + end;
+  if (key === lastTally) return;
+  lastTally = key;
+  $('tally').innerHTML = rows.map(r => `<span class="tname">${cap(r.tier)} <small>${r.total}</small></span>` +
+    `<span class="tbar" role="img" aria-label="NATO ${r.nato}, Russia ${r.russia}"><i class="nato" style="width:${(r.nato / r.total * 100).toFixed(1)}%"></i><i class="russia" style="width:${(r.russia / r.total * 100).toFixed(1)}%"></i></span>` +
+    `<span class="tnum"><b class="nato">${r.nato}</b> NATO, <b class="russia">${r.russia}</b> Russia${r.contested ? `, <em>${r.contested} contested</em>` : ''}</span>`).join('');
+  const res = $('result');
+  res.classList.toggle('final', !!end);
+  res.textContent = end ? D.control.result : 'A side that holds every primary objective at the end, none of them contested, wins the day.';
+  if (end && D.control.secondary) { const sm = document.createElement('small'); sm.textContent = D.control.secondary; res.append(sm); }
+};
+if (D.control) { $('score').hidden = false; $('score').parentElement.classList.add('scored'); }
 if (!document.getElementById('land')) {
   const r = document.createElementNS(NS, 'rect');
   r.setAttribute('width', PW); r.setAttribute('height', PH); r.setAttribute('fill', 'var(--panel)');
@@ -469,9 +563,25 @@ const draw = () => {
     el.setAttribute('font-size', el.dataset.size * kk); el.setAttribute('stroke-width', 3.5 * kk);
   }
   for (const el of $('sites').children) el.setAttribute('transform', `translate(${el.dataset.x} ${el.dataset.y}) scale(${kk})`);
+  /* A way's name shows once the map is drawn at 14 m to a screen pixel or closer: on a phone's whole map they would cover the town. */
+  const named = kk * MPP <= 14;
+  for (const el of $('ways').children) if (el.dataset.x) {
+    el.setAttribute('transform', `translate(${el.dataset.x} ${el.dataset.y}) scale(${kk})`);
+    el.querySelector('text').setAttribute('visibility', named ? 'visible' : 'hidden');
+  }
+  for (const el of $('sites').children) {
+    if (el.dataset.obj == null || !D.control) continue;
+    const h = holdAt(+el.dataset.obj, t);
+    el.querySelector('.obj').setAttribute('fill', sideFill[h.holder]);
+    el.querySelector('.ring').setAttribute('visibility', h.contested ? 'visible' : 'hidden');
+  }
+  drawScore();
   for (const u of units) {
     const p = parts.get(u.id); if (!p) continue;
     const [x, y, i] = at(u, t), [sx, sy] = px(x, y);
+    const before = u.arrives && t < u.arrives.t, gone = u.left && t >= u.left.t;
+    p.mark.setAttribute('visibility', before || gone ? 'hidden' : 'visible');
+    p.fp.setAttribute('visibility', before || gone ? 'hidden' : 'visible');
     p.mark.setAttribute('transform', `translate(${sx.toFixed(2)} ${sy.toFixed(2)}) scale(${kk})`);
     p.mark.querySelector('.sel').setAttribute('visibility', u.id === selected ? 'visible' : 'hidden');
     const state = stateAt(u.id, t);
@@ -501,6 +611,8 @@ const draw = () => {
         text = `${still || (u.legs.some(l => l.start <= t) ? 'Halted' : 'Waiting')} at ${here}`;
       }
       if (D.contact && state) text += `. ${cap(state.strength)}, ${state.readiness}, ${state.preparation}${state.contact != null ? `; in contact ${state.contact}` : ''}`;
+      if (before) text = `Comes onto the map at ${stamp(u.arrives.t).replace(/^D\d+ /, '')}${u.arrives.way ? ` by ${u.arrives.way}` : ''}`;
+      if (gone) text = `Left the map by ${u.left.way} at ${stamp(u.left.t).replace(/^D\d+ /, '')}`;
       st.textContent = text;
     }
   }
@@ -608,7 +720,7 @@ for (let i = 0; i <= 400; i++) {
 }
 t = fights.length ? Math.min(...fights.map(f => f[0])) : Math.round(best[1]);
 $('readout').textContent = `${F.zone_band} grid: point at the map`;
-build(); icon(); fitUnits();
+drawWays(); build(); icon(); fitUnits();
 }
 </script>
 </body>

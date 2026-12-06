@@ -1,10 +1,11 @@
 # PLACEHOLDER unit and terrain stats, for moving on a terrain map.
 #
-# Every number in this file is a placeholder, proposed with free movement
-# and with sight and contact (steps 3 and 4 of the plan "Free movement on
-# real terrain"). None of them has been decided by the rule owner.
-# crates/README.md lists them as S1 to S9 with the open questions, and
-# crates/sim/src/field/stats.rs explains how the engine uses each one.
+# Every number in this file is a placeholder, proposed with free movement,
+# with sight and contact, and with objectives (steps 3, 4 and 5 of the
+# plan "Free movement on real terrain"). None of them has been decided by
+# the rule owner. crates/README.md lists them as S1 to S10 with the open
+# questions, and crates/sim/src/field/stats.rs explains how the engine
+# uses each one.
 # Change a number here and the next run uses it.
 #
 # Speeds are in km/h. Times are in seconds unless the name says minutes.
@@ -164,9 +165,38 @@ report_moved_m = 500
 # close to an enemy its side knows of, or to an enemy unit it fought,
 # unless it was attacking; nor if the unit is broken. The order closes
 # and the unit holds.
+#
+# `ends_after_s`: a contact ends once no two of its units on opposite
+# sides have been engaged for this many seconds. A moment out of sight,
+# such as a unit falling back past a house, does not end the fight, so
+# the same units do not open a new contact, with a fresh exchange,
+# seconds later. Units out of each other's reach do not fight: in that
+# lull, an exchange that comes due waits until two units are engaged
+# again. 0 ends a contact the moment nobody in it is engaged.
 
 [contact]
 fall_back_m = 500
+ends_after_s = 60
+
+# ---------------------------------------------------------------------------
+# S10, objectives on the map. NATO holds every objective at the start (the
+# rule owner's decision). A unit that can hold ground (`holds_ground`
+# below) stands on an objective when it is within `hold_m` of it, not
+# moving and not broken. A side takes an objective when one of its units
+# stands on it, not in a contact, and no enemy unit does: a unit still
+# fighting has not won the ground yet. While units of both sides stand
+# there, fighting or not, it is contested, and the side that held it
+# still holds it. Nobody standing there changes nothing: the last side to
+# hold it keeps it.
+#
+# `protected_m`: when units fight, an exchange in which a unit stands
+# within this distance of a protected site, such as a church, a school or
+# a hospital, counts as fire on that site. The master record notes each
+# one for a later laws-of-war layer; protected sites are never objectives.
+
+[control]
+hold_m = 100
+protected_m = 100
 
 # ---------------------------------------------------------------------------
 # S6, unit types. Each unit in a scenario names one.
@@ -197,6 +227,11 @@ fall_back_m = 500
 # S8, weapons: `weapon_m` is how far its weapons reach. 0 means it has no
 # weapons to fight with: it never starts a contact by seeing an enemy,
 # and in a contact it withdraws unless told otherwise.
+#
+# S10, holding ground: `holds_ground = true` makes the unit an infantry
+# presence that can take and hold an objective: infantry, and the carriers
+# that bring their own infantry. Without it, as for tanks, trucks and
+# boats, a unit never takes, holds or contests one.
 
 [types.infantry]
 name = "infantry platoon on foot"
@@ -207,6 +242,7 @@ eye_m = 1.7
 height_m = 1.5
 size = 0.5
 weapon_m = 600
+holds_ground = true
 
 [types.infantry-with-boats]
 name = "infantry platoon with assault boats"
@@ -220,6 +256,7 @@ eye_m = 1.7
 height_m = 1.5
 size = 0.5
 weapon_m = 600
+holds_ground = true
 
 [types.truck]
 name = "truck column"
@@ -243,6 +280,7 @@ eye_m = 2.5
 height_m = 2.5
 size = 1.0
 weapon_m = 1000
+holds_ground = true
 
 [types.tracked-carrier]
 name = "amphibious tracked carrier platoon"
@@ -256,6 +294,7 @@ eye_m = 2.5
 height_m = 2.3
 size = 1.0
 weapon_m = 1500
+holds_ground = true
 
 [types.tank]
 name = "tank platoon"

@@ -7,8 +7,10 @@
 //! seen its own labels, such as "enemy 1". Only the master record says
 //! which unit saw which, and why.
 
+use olive_drab_terrain::Tier;
 use serde::Serialize;
 
+use super::control::{ByTier, Outcome, Preservation, Tally};
 use crate::clock::Time;
 use crate::dice::{Category, Relationship};
 use crate::events::{Visibility, capitalized, list};
@@ -50,6 +52,14 @@ pub enum Event {
         name: String,
         /// Each unit and where it stands, such as `N1 at FE 5374 9773`.
         units: Vec<String>,
+        /// Its ways on and off the map, each with its grid reference.
+        ways: Vec<String>,
+    },
+    /// At the start: the side that holds every objective (C1).
+    ObjectivesHeld {
+        side: Side,
+        /// How many objectives of each tier, primary first.
+        total: ByTier,
     },
     ConditionStarted {
         condition: ConditionKind,
@@ -72,6 +82,8 @@ pub enum Event {
         /// Where it stops, when that is short of where it was sent.
         stops_short: Option<String>,
         replaces: Option<String>,
+        /// The way it leaves the map by, for an order to leave.
+        leaves_by: Option<String>,
     },
     HoldOrdered {
         order: String,
@@ -206,6 +218,12 @@ pub enum Event {
         russia_roll: u8,
         relationship: Relationship,
     },
+    /// An exchange came due while no two units in the contact were
+    /// engaged: it waits until some are.
+    ExchangeWaits {
+        contact: ContactId,
+        number: u32,
+    },
     Consequence {
         contact: ContactId,
         unit: UnitId,
@@ -231,6 +249,44 @@ pub enum Event {
         distance_m: u32,
         takes: String,
         arrives: String,
+        /// The way it leaves the map by, for an order to leave.
+        leaves_by: Option<String>,
+    },
+    /// A unit comes onto the map by one of its side's ways.
+    EnteredMap {
+        unit: UnitId,
+        at: String,
+        way: String,
+    },
+    /// A unit leaves the map by one of its side's ways: a formal
+    /// withdrawal from the scenario (C3).
+    LeftMap {
+        unit: UnitId,
+        order: String,
+        way: String,
+        at: String,
+    },
+    /// An objective changes hands, or starts or stops being contested
+    /// (C1).
+    ObjectiveChanged {
+        objective: String,
+        kind: String,
+        tier: Tier,
+        at: String,
+        /// The side that holds it now.
+        holder: Side,
+        contested: bool,
+        /// The side that held it before, when it changed hands.
+        taken_from: Option<Side>,
+    },
+    /// Master record only: an exchange fought within reach of protected
+    /// sites counts as fire on them, for a later laws-of-war layer (C5).
+    ProtectedSiteFire {
+        contact: ContactId,
+        number: u32,
+        /// Each unit and the protected site it fought near, such as `R2
+        /// 40 m from Kościół (church)`.
+        near: Vec<String>,
     },
     OrderClosed {
         order: String,
@@ -247,6 +303,91 @@ pub enum Event {
         /// Contacts still open: their last state stands.
         unresolved: Vec<ContactId>,
     },
+    /// The day's result on the objectives (C2, C3).
+    DayResult {
+        outcome: Outcome,
+        /// The side that could no longer field a force, when the result
+        /// came at once.
+        unable: Option<Side>,
+        tally: Tally,
+        /// For a draw with a stronger side: the tier that decided it.
+        decided_by: Option<Tier>,
+    },
+    /// The secondary conditions (C4).
+    SecondaryConditions {
+        preservation: Option<Preservation>,
+        /// Each side that got every unit that is not broken off the map.
+        evacuation: Vec<(Side, Vec<UnitId>)>,
+    },
+}
+
+/// Objective counts as words: `7 primary, 12 secondary and 15 tertiary`.
+fn by_tier(counts: &ByTier) -> String {
+    format!(
+        "{} primary, {} secondary and {} tertiary",
+        counts[0], counts[1], counts[2]
+    )
+}
+
+/// The day's result in words, without the tally: `Result: a draw. ...`.
+pub fn outcome_text(
+    outcome: Outcome,
+    unable: Option<Side>,
+    tally: &Tally,
+    decided_by: Option<Tier>,
+) -> String {
+    let primaries = tally.total[0];
+    match (outcome, unable) {
+        (Outcome::Win(side), Some(out)) => format!(
+            "Result: {out} can no longer field a force: every unit of it that can hold ground is broken or has left the map. {side} holds every primary objective, so {side} wins at once."
+        ),
+        (Outcome::Win(side), None) => format!(
+            "Result: {side} holds every primary objective, none of them contested, and wins."
+        ),
+        (Outcome::Draw(stronger), _) => {
+            let contested = tally.contested[0];
+            let mut text = format!(
+                "Result: a draw. {contested} of the {primaries} primary objectives {} contested.",
+                if contested == 1 { "is" } else { "are" }
+            );
+            match (stronger, decided_by) {
+                (Some(side), Some(tier)) => {
+                    let why = match tier {
+                        Tier::Primary => "holding more primary objectives".to_string(),
+                        Tier::Secondary => {
+                            "holding as many primary objectives and more secondary ones"
+                                .to_string()
+                        }
+                        _ => "holding as many primary and secondary objectives and more tertiary ones".to_string(),
+                    };
+                    text += &format!(
+                        " {side} has the stronger position, {why}: a narrative result, not a win."
+                    );
+                }
+                _ => {
+                    text += " Neither side has the stronger position: both hold as many objectives of every tier."
+                }
+            }
+            text
+        }
+        (Outcome::NoWin, _) => format!(
+            "Result: neither side wins. NATO holds {} of the {primaries} primary objectives and Russia {}, and none is contested.",
+            tally.nato[0], tally.russia[0]
+        ),
+    }
+}
+
+/// Who holds how many objectives, and how many are contested.
+fn tally_text(t: &Tally) -> String {
+    let mut text = format!(
+        "Objectives held: NATO {}; Russia {}.",
+        by_tier(&t.nato),
+        by_tier(&t.russia)
+    );
+    if t.contested.iter().any(|n| *n > 0) {
+        text += &format!(" Contested among them: {}.", by_tier(&t.contested));
+    }
+    text
 }
 
 impl Event {
@@ -266,7 +407,9 @@ impl Event {
             | Event::FallingBack { unit, .. }
             | Event::ContactLeft { unit, .. }
             | Event::OrderResumed { unit, .. }
-            | Event::OrderClosed { unit, .. } => Some(unit),
+            | Event::OrderClosed { unit, .. }
+            | Event::EnteredMap { unit, .. }
+            | Event::LeftMap { unit, .. } => Some(unit),
             Event::Seen { watcher, .. } => Some(watcher),
             _ => None,
         }
@@ -288,9 +431,23 @@ impl Event {
                     "Scenario \"{name}\" starts on the {map} terrain map. It ends at {ends}."
                 ),
             },
-            Event::SideBriefed { side, name, units } => {
-                format!("{side}: {name}. Units {}.", list(units))
+            Event::SideBriefed {
+                side,
+                name,
+                units,
+                ways,
+            } => {
+                let mut text = format!("{side}: {name}. Units {}.", list(units));
+                if !ways.is_empty() {
+                    text += &format!(" Ways on and off the map: {}.", ways.join("; "));
+                }
+                text
             }
+            Event::ObjectivesHeld { side, total } => format!(
+                "{side} holds all {} objectives at the start: {}.",
+                total.iter().sum::<u32>(),
+                by_tier(total)
+            ),
             Event::ConditionStarted { condition } => {
                 format!("{} begins.", capitalized(condition.label()))
             }
@@ -309,8 +466,14 @@ impl Event {
                 crossings,
                 stops_short,
                 replaces,
+                leaves_by,
             } => {
-                let mut text = format!("Order {order} accepted: {unit} moves to {to}");
+                let mut text = match leaves_by {
+                    Some(way) => format!(
+                        "Order {order} accepted: {unit} leaves the map by {way}, moving to {to}"
+                    ),
+                    None => format!("Order {order} accepted: {unit} moves to {to}"),
+                };
                 if !via.is_empty() {
                     text += &format!(" by way of {}", via.join(", then "));
                 }
@@ -512,6 +675,9 @@ impl Event {
                 "Contact {contact}, exchange {number}: NATO rolled {nato_roll}, Russia rolled {russia_roll}: {}.",
                 relationship.label()
             ),
+            Event::ExchangeWaits { contact, number } => format!(
+                "Contact {contact}, exchange {number} waits: no unit in it is within reach of an enemy unit in it."
+            ),
             Event::Consequence {
                 contact,
                 unit,
@@ -549,9 +715,57 @@ impl Event {
                 distance_m,
                 takes,
                 arrives,
+                leaves_by,
+            } => {
+                let mut text = format!(
+                    "{unit} resumed order {order}: {} to go to {to}, in {takes}, arriving at {arrives}",
+                    super::route::distance(f64::from(*distance_m))
+                );
+                if let Some(way) = leaves_by {
+                    text += &format!(", to leave the map by {way}");
+                }
+                text + "."
+            }
+            Event::EnteredMap { unit, at, way } => {
+                format!("{unit} comes onto the map at {at}, by {way}.")
+            }
+            Event::LeftMap {
+                unit,
+                order,
+                way,
+                at,
             } => format!(
-                "{unit} resumed order {order}: {} to go to {to}, in {takes}, arriving at {arrives}.",
-                super::route::distance(f64::from(*distance_m))
+                "{unit} left the map by {way} at {at}, completing order {order}: a formal withdrawal from the scenario."
+            ),
+            Event::ObjectiveChanged {
+                objective,
+                kind,
+                tier,
+                at,
+                holder,
+                contested,
+                taken_from,
+            } => {
+                let what = format!("{objective} ({kind}, a {} objective at {at})", tier.label());
+                match (taken_from, contested) {
+                    (Some(from), _) => format!("{holder} takes {what} from {from}."),
+                    (None, true) => format!(
+                        "{} is contested: units of both sides stand there. {holder} still holds it.",
+                        capitalized(&what)
+                    ),
+                    (None, false) => format!(
+                        "{} is no longer contested: {holder} holds it.",
+                        capitalized(&what)
+                    ),
+                }
+            }
+            Event::ProtectedSiteFire {
+                contact,
+                number,
+                near,
+            } => format!(
+                "Contact {contact}, exchange {number} counts as fire on protected sites: {}. Noted for a later laws-of-war layer.",
+                near.join("; ")
             ),
             Event::OrderClosed {
                 order,
@@ -568,6 +782,62 @@ impl Event {
                     text += &format!(" Contact {c} is unresolved; its last state stands.");
                 }
                 text
+            }
+            Event::DayResult {
+                outcome,
+                unable,
+                tally,
+                decided_by,
+            } => format!(
+                "{} {}",
+                outcome_text(*outcome, *unable, tally, *decided_by),
+                tally_text(tally)
+            ),
+            Event::SecondaryConditions {
+                preservation,
+                evacuation,
+            } => {
+                let preservation = match preservation {
+                    Some(p) => {
+                        let shares = format!(
+                            "{} of its {} strength points ({}%) to {}'s {} of {} ({}%)",
+                            p.kept.points,
+                            p.kept.of,
+                            p.kept.pct(),
+                            p.side.other(),
+                            p.other_kept.points,
+                            p.other_kept.of,
+                            p.other_kept.pct()
+                        );
+                        if p.achieved {
+                            format!("Preservation achieved: {} won keeping {shares}.", p.side)
+                        } else {
+                            format!("No preservation: {} won but kept {shares}.", p.side)
+                        }
+                    }
+                    None => "No preservation: nobody won.".to_string(),
+                };
+                let evacuation = if evacuation.is_empty() {
+                    "No evacuation: no side that did not win got all its unbroken units off the map."
+                        .to_string()
+                } else {
+                    evacuation
+                        .iter()
+                        .map(|(side, units)| {
+                            format!(
+                                "Evacuation achieved by {side}: {}, {}, left the map.",
+                                list(units),
+                                if units.len() == 1 {
+                                    "its only unbroken unit"
+                                } else {
+                                    "all its unbroken units"
+                                }
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                };
+                format!("Secondary conditions. {preservation} {evacuation}")
             }
         }
     }

@@ -34,6 +34,7 @@ use olive_drab_terrain::Point;
 use olive_drab_terrain::query::distance_m;
 
 use super::contact::Contact;
+use super::control::Control;
 pub use super::log::{ContactId, Entry, Event};
 use super::picture::Picture;
 use super::route::{Description, Mover, Route, distance, duration};
@@ -90,6 +91,24 @@ pub struct Unit {
     /// True while it gives ground or withdraws out of a contact: that
     /// move is the contact's own, so no contact pauses it.
     pub(super) falling_back: bool,
+    /// When it comes onto the map, while it has not yet.
+    pub arrives: Option<Time>,
+    /// When and how it left the map, once it has: a formal withdrawal.
+    pub left: Option<Departure>,
+    /// The order taking it off the map, and the way it leaves by, while
+    /// it carries the order out.
+    pub(super) leaving: Option<(String, String)>,
+}
+
+/// A unit's formal withdrawal from the scenario (C3): it left the map by
+/// one of its side's ways, on an order to leave by it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Departure {
+    pub at: Time,
+    /// The way it left by, such as `road 653 west, toward Suwałki`.
+    pub way: String,
+    /// The order it left on.
+    pub order: String,
 }
 
 /// An order waiting for a unit's contact to end.
@@ -139,6 +158,11 @@ impl Leg {
 impl Unit {
     pub fn is_moving(&self) -> bool {
         self.moving.is_some()
+    }
+
+    /// Whether it is on the map now: it has arrived and has not left.
+    pub fn on_map(&self) -> bool {
+        self.arrives.is_none() && self.left.is_none()
     }
 
     /// Whether it is on the move at `t`.
@@ -235,6 +259,8 @@ pub(super) enum Wake {
         starts: bool,
     },
     Script(usize),
+    /// A unit comes onto the map.
+    Enter(usize),
     Crossing {
         unit: usize,
         token: u64,
@@ -288,6 +314,8 @@ pub struct World {
     open_spans: BTreeMap<(usize, usize), usize>,
     look_due: Option<Time>,
     states: Vec<StateChange>,
+    /// The objectives and protected sites, and who holds what.
+    pub(super) control: Control,
 }
 
 /// A line of sight as last worked out: where the watcher and the target
@@ -320,8 +348,12 @@ impl World {
                 owed_s: 0,
                 start_token: None,
                 falling_back: false,
+                arrives: u.arrives,
+                left: None,
+                leaving: None,
             })
             .collect();
+        let control = Control::new(&scenario.terrain);
         let mut world = World {
             now: scenario.start,
             units,
@@ -342,11 +374,12 @@ impl World {
             open_spans: BTreeMap::new(),
             look_due: None,
             states: Vec::new(),
+            control,
             scenario,
         };
 
-        // The end comes first at its moment, then the weather, then
-        // orders.
+        // The end comes first at its moment, then the weather, then units
+        // coming onto the map, then orders.
         let (start, end) = (world.scenario.start, world.scenario.end);
         world.schedule(end, Wake::End);
         for c in world.scenario.conditions.clone() {
@@ -367,6 +400,11 @@ impl World {
                         },
                     );
                 }
+            }
+        }
+        for unit in 0..world.units.len() {
+            if let Some(at) = world.units[unit].arrives {
+                world.schedule(at, Wake::Enter(unit));
             }
         }
         for i in 0..world.scenario.orders.len() {
@@ -391,15 +429,29 @@ impl World {
                 .units
                 .iter()
                 .filter(|u| u.side == side)
-                .map(|u| format!("{} at {}", u.id, world.grid(u.at)))
+                .map(|u| match u.arrives {
+                    None => format!("{} at {}", u.id, world.grid(u.at)),
+                    Some(t) => format!(
+                        "{} coming onto the map at {} at {}",
+                        u.id,
+                        world.grid(u.at),
+                        clock::format(t)
+                    ),
+                })
+                .collect();
+            let ways = world.scenario.ways[&side]
+                .iter()
+                .map(|w| world.way_text(w))
                 .collect();
             let briefing = Event::SideBriefed {
                 side,
                 name: world.scenario.sides[&side].clone(),
                 units,
+                ways,
             };
             world.log(Visibility::Side(side), briefing);
         }
+        world.brief_objectives();
         // Units first look once everything due at the start has happened,
         // so that instructions given at the start count in a contact.
         world.look_due = Some(start);
@@ -461,6 +513,12 @@ impl World {
 
     pub fn end(&self) -> Time {
         self.scenario.end
+    }
+
+    /// Whether the run is over: at the scenario's end, or earlier when a
+    /// side could no longer field a force (C3).
+    pub fn has_ended(&self) -> bool {
+        self.ended
     }
 
     /// The dice's seed.
@@ -564,6 +622,7 @@ impl World {
                 let order = self.scenario.orders[i].order.clone();
                 self.order(order, false);
             }
+            Wake::Enter(unit) => self.enter(unit),
             Wake::Crossing {
                 unit,
                 token,
@@ -608,6 +667,10 @@ impl World {
                 self.run_exchange(contact, number);
             }
             self.check_disengagement();
+            self.check_control();
+            if self.ended {
+                return;
+            }
             if self.look_due.is_none() && self.needs_look() {
                 let at = self.now.plus_seconds(LOOK_EVERY_S);
                 if at < self.scenario.end {
@@ -619,15 +682,17 @@ impl World {
         self.record_states();
     }
 
-    /// Whether units must keep looking: while a unit is on the move, and
+    /// Whether units must keep looking: while a unit is on the move,
     /// while a side has an enemy in view, so that its reports say when
-    /// the enemy was last seen.
+    /// the enemy was last seen, and while a contact is open, so that it
+    /// ends when its lull has lasted.
     fn needs_look(&self) -> bool {
         self.units.iter().any(|u| u.is_moving())
             || self
                 .sides
                 .values()
                 .any(|p| p.entries().any(|(_, s)| s.in_view))
+            || self.contacts.values().any(|c| c.is_open())
     }
 
     /// Records each unit's state where it has changed.
@@ -700,7 +765,7 @@ impl World {
             for w in 0..n {
                 for t in 0..n {
                     let (uw, ut) = (&self.units[w], &self.units[t]);
-                    if uw.side == ut.side {
+                    if uw.side == ut.side || !uw.on_map() || !ut.on_map() {
                         continue;
                     }
                     let motion = if moving[t] {
@@ -811,7 +876,15 @@ impl World {
         u.moving = None;
         u.posture = Posture::Holding;
         let fell_back = std::mem::take(&mut u.falling_back);
+        let leaves_by = u.leaving.take_if(|(o, _)| *o == order).map(|(_, way)| way);
         let (id, side) = (u.id.clone(), u.side);
+        if let Some(way) = leaves_by
+            && short.is_none()
+            && u.contact.is_none()
+        {
+            self.leave_map(unit, order, way);
+            return;
+        }
         let event = Event::Arrived {
             unit: id,
             order,
@@ -902,6 +975,11 @@ impl World {
             planned: rest.clone(),
             route: rest,
         };
+        let leaves_by = self.units[unit]
+            .leaving
+            .as_ref()
+            .filter(|(o, _)| *o == order)
+            .map(|(_, way)| way.clone());
         let event = Event::OrderResumed {
             order,
             unit: self.units[unit].id.clone(),
@@ -909,6 +987,7 @@ impl World {
             distance_m: leg.route.length_m().round() as u32,
             takes: duration(leg.route.seconds()),
             arrives: clock::format(leg.end()),
+            leaves_by,
         };
         self.log(Visibility::Side(self.units[unit].side), event);
         self.start_leg(unit, leg, &description);
@@ -935,9 +1014,23 @@ impl World {
             .expect("the scenario checked the unit");
         self.arrive_if_due(unit);
         let side = self.units[unit].side;
+        if let Some(gone) = &self.units[unit].left {
+            let event = Event::OrderReturned {
+                order: order.id,
+                unit: order.unit,
+                reason: format!(
+                    "it left the map by {} at {}",
+                    gone.way,
+                    clock::format(gone.at)
+                ),
+            };
+            self.log(Visibility::Side(side), event);
+            return;
+        }
         // An order replaces the unit's last one, with its instruction for
-        // contact.
+        // contact, and any order to leave the map.
         self.units[unit].on_contact = order.on_contact.clone();
+        self.units[unit].leaving = None;
 
         if self.units[unit].contact.is_some() || self.units[unit].falling_back {
             self.order_in_contact(unit, order);
@@ -1002,9 +1095,114 @@ impl World {
                         planned: route.clone(),
                         route,
                     };
-                    self.set_off(unit, leg, to, &via, &description, replaces);
+                    self.set_off(unit, leg, to, &via, &description, replaces, None);
                 }
             },
+            Action::Leave {
+                by,
+                via,
+                at_least_minutes,
+            } => {
+                let way = self.scenario.ways[&side]
+                    .iter()
+                    .find(|w| w.name == by)
+                    .expect("the scenario checked the way")
+                    .clone();
+                let to = way.nearest(here);
+                match self.plan(unit, here, &via, to, at_least_minutes) {
+                    Err(reason) => {
+                        let event = Event::OrderReturned {
+                            order: id,
+                            unit: name,
+                            reason,
+                        };
+                        self.log(Visibility::Side(side), event);
+                    }
+                    Ok((route, _)) if !route.reached => {
+                        let reason = format!(
+                            "it can get no nearer than {} to {}, at {}, so it cannot leave the map there",
+                            distance(distance_m(route.end(), to)),
+                            by,
+                            self.grid(to)
+                        );
+                        let event = Event::OrderReturned {
+                            order: id,
+                            unit: name,
+                            reason,
+                        };
+                        self.log(Visibility::Side(side), event);
+                    }
+                    Ok((route, _)) if route.length_m() < 1.0 => self.leave_map(unit, id, by),
+                    Ok((route, description)) => {
+                        let leg = Leg {
+                            order: id.clone(),
+                            start: self.now,
+                            planned: route.clone(),
+                            route,
+                        };
+                        self.set_off(unit, leg, to, &via, &description, replaces, Some(&by));
+                        self.units[unit].leaving = Some((id, by));
+                    }
+                }
+            }
+        }
+    }
+
+    /// A unit comes onto the map, by the nearest of its side's ways.
+    fn enter(&mut self, unit: usize) {
+        let u = &mut self.units[unit];
+        u.arrives = None;
+        let (id, side, at) = (u.id.clone(), u.side, u.at);
+        let way = self
+            .scenario
+            .nearest_way(side, at)
+            .map(|w| w.name.clone())
+            .unwrap_or_default();
+        let event = Event::EnteredMap {
+            unit: id,
+            at: self.grid(at),
+            way,
+        };
+        self.log(Visibility::Side(side), event);
+    }
+
+    /// A unit leaves the map by a way: a formal withdrawal (C3). It takes
+    /// no further part.
+    fn leave_map(&mut self, unit: usize, order: String, way: String) {
+        let now = self.now;
+        let u = &mut self.units[unit];
+        u.left = Some(Departure {
+            at: now,
+            way: way.clone(),
+            order: order.clone(),
+        });
+        u.leaving = None;
+        u.waiting = None;
+        u.on_contact = None;
+        u.owed_s = 0;
+        u.start_token = None;
+        let (id, side, at) = (u.id.clone(), u.side, u.at);
+        let event = Event::LeftMap {
+            unit: id,
+            order,
+            way,
+            at: self.grid(at),
+        };
+        self.log(Visibility::Side(side), event);
+    }
+
+    /// A way as a commander reads it: its name and grid reference, or
+    /// the two ends of the stretch.
+    pub(super) fn way_text(&self, w: &super::scenario::Way) -> String {
+        if w.from == w.to {
+            format!("{} at {}", w.name, self.grid(w.from))
+        } else {
+            format!(
+                "{}, from {} to {}",
+                w.name,
+                self.grid(w.from),
+                self.grid(w.to)
+            )
         }
     }
 
@@ -1020,6 +1218,7 @@ impl World {
             .map(|w| w.order_id().to_string());
         self.units[unit].owed_s = 0;
         self.units[unit].start_token = None;
+        self.units[unit].leaving = None;
         if order.action == Action::Hold && !self.units[unit].falling_back {
             let event = Event::HoldOrdered {
                 order: order.id,
@@ -1033,6 +1232,7 @@ impl World {
         let task = match &order.action {
             Action::Move { to, .. } => format!("moves to {}", self.grid(*to)),
             Action::Hold => "holds where it stops".to_string(),
+            Action::Leave { by, .. } => format!("leaves the map by {by}"),
         };
         let event = Event::OrderWaits {
             order: order.id.clone(),
@@ -1063,7 +1263,9 @@ impl World {
         Ok((route, description))
     }
 
-    /// Starts a unit on a move.
+    /// Starts a unit on a move: to leave the map by a way, when
+    /// `leaves_by` names one.
+    #[allow(clippy::too_many_arguments)]
     fn set_off(
         &mut self,
         unit: usize,
@@ -1072,6 +1274,7 @@ impl World {
         via: &[Point],
         description: &Description,
         replaces: Option<String>,
+        leaves_by: Option<&str>,
     ) {
         let stops_short = (!leg.route.reached).then(|| {
             let asked = *leg.route.asked.last().expect("a route goes somewhere");
@@ -1094,6 +1297,7 @@ impl World {
             crossings: description.crossings.iter().map(|c| c.planned()).collect(),
             stops_short,
             replaces,
+            leaves_by: leaves_by.map(String::from),
         };
         let side = self.units[unit].side;
         self.log(Visibility::Side(side), event);
@@ -1125,11 +1329,27 @@ impl World {
         u.moving = Some(token);
     }
 
-    /// Ends the scenario. Units still moving stop where they are.
+    /// Ends the scenario at its end time.
     fn finish(&mut self) {
-        let mut moving = Vec::new();
+        self.finish_with(None);
+    }
+
+    /// Ends the scenario now, because a side can no longer field a force
+    /// while the other holds every primary objective (C3).
+    pub(super) fn finish_early(&mut self, unable: Side) {
+        self.finish_with(Some(unable));
+    }
+
+    /// Ends the scenario. Units due to arrive now arrive, and may take an
+    /// objective in this last moment (C1); units still moving stop where
+    /// they are. Then comes the result on the objectives.
+    fn finish_with(&mut self, unable: Option<Side>) {
         for unit in 0..self.units.len() {
             self.arrive_if_due(unit);
+        }
+        self.update_holds();
+        let mut moving = Vec::new();
+        for unit in 0..self.units.len() {
             if self.stop(unit).is_some() {
                 moving.push(self.units[unit].id.clone());
             }
@@ -1149,6 +1369,7 @@ impl World {
             Visibility::Public,
             Event::ScenarioEnded { moving, unresolved },
         );
+        self.declare_result(unable);
         self.record_states();
         self.ended = true;
     }
@@ -1158,7 +1379,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::field::stats::Stats;
-    use crate::field::testmap::{grid, m, stats, unit, valley_scenario};
+    use crate::field::testmap::{grid, m, nato_ways, stats, unit, valley_scenario};
 
     fn scenario(rest: &str) -> crate::Result<Scenario> {
         valley_scenario(rest, false, stats())
@@ -1450,28 +1671,30 @@ mod tests {
     /// first: a moving platoon on foot is seen to 750 m and reported
     /// within 502 m, inside R1's weapons' reach of 600 m.
     fn meeting(extra: &str, fall_back_m: f64) -> World {
-        fighting(
-            &format!(
-                "{}{}{}{}{extra}",
-                unit("N1", "nato", "infantry", m(250.0, 20.0)),
-                unit("R1", "russia", "infantry", m(250.0, 560.0)),
-                order(
-                    "08:00",
-                    "R1",
-                    "hold",
-                    "on_contact = { response = \"hold\" }"
-                ),
-                order(
-                    "08:01",
-                    "N1",
-                    "move",
-                    &format!(
-                        "to = \"{}\"\non_contact = {{ response = \"hold\" }}",
-                        grid(m(250.0, 100.0))
-                    )
-                ),
+        fighting(&meeting_text(extra), fall_back_m)
+    }
+
+    /// The units and orders of [`meeting`], and `extra`.
+    fn meeting_text(extra: &str) -> String {
+        format!(
+            "{}{}{}{}{extra}",
+            unit("N1", "nato", "infantry", m(250.0, 20.0)),
+            unit("R1", "russia", "infantry", m(250.0, 560.0)),
+            order(
+                "08:00",
+                "R1",
+                "hold",
+                "on_contact = { response = \"hold\" }"
             ),
-            fall_back_m,
+            order(
+                "08:01",
+                "N1",
+                "move",
+                &format!(
+                    "to = \"{}\"\non_contact = {{ response = \"hold\" }}",
+                    grid(m(250.0, 100.0))
+                )
+            ),
         )
     }
 
@@ -1547,7 +1770,7 @@ mod tests {
     #[test]
     fn when_the_contact_ends_the_paused_move_goes_on() {
         // Fog cuts sight to 15%: the two platoons lose each other, and
-        // N1's move goes on.
+        // once that lull has lasted a minute (S9), N1's move goes on.
         let mut world = meeting(
             "\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"08:10\"\nuntil = \"09:00\"\n",
             200.0,
@@ -1556,7 +1779,7 @@ mod tests {
         let master = texts(&world);
         assert!(
             master.contains(
-                &"Contact 1 ended: no unit in it is within reach of an enemy unit in it any more."
+                &"Contact 1 ended: no unit in it has been within reach of an enemy unit in it for 1 min."
                     .to_string()
             ),
             "{master:#?}"
@@ -1582,7 +1805,7 @@ mod tests {
                 .next()
                 .and_then(|c| c.ended_at)
                 .map(clock::format),
-            Some("D1 08:10".to_string())
+            Some("D1 08:11".to_string())
         );
     }
 
@@ -1878,5 +2101,249 @@ mod tests {
         assert_eq!(world.contacts().count(), 0);
         assert!(world.sight_spans().is_empty());
         assert!(texts(&world)[0].ends_with("terrain map. It ends at D1 09:00."));
+    }
+
+    #[test]
+    fn a_contact_outlasts_a_moment_out_of_sight() {
+        // Fog for 30 s: R1 loses sight of N1, and finds it again before
+        // the lull has lasted a minute (S9). The contact goes on, with no
+        // new one and no extra exchange.
+        let fog = "\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"08:10\"\nuntil = \"08:10:30\"\n";
+        let mut world = meeting(fog, 200.0);
+        world.run();
+        let contacts: Vec<&Contact> = world.contacts().collect();
+        assert_eq!(contacts.len(), 1, "{:#?}", texts(&world));
+        assert!(contacts[0].is_open());
+        assert_eq!(contacts[0].exchanges, 2);
+
+        // With no lull, the contact ends the moment R1 loses sight of N1,
+        // and a new one opens, with an exchange at once, when it sees N1
+        // again.
+        let mut stats = stats();
+        stats.contact.fall_back_m = 200.0;
+        stats.contact.ends_after_s = 0.0;
+        let mut world =
+            World::from_scenario(valley_scenario(&meeting_text(fog), true, stats).expect("loads"));
+        world.run();
+        let contacts: Vec<&Contact> = world.contacts().collect();
+        assert_eq!(contacts.len(), 2, "{:#?}", texts(&world));
+        assert_eq!(
+            contacts[0].ended_at.map(clock::format),
+            Some("D1 08:10".to_string())
+        );
+        assert!(
+            texts(&world).contains(
+                &"Contact 1 ended: no unit in it is within reach of an enemy unit in it any more."
+                    .to_string()
+            ),
+            "{:#?}",
+            texts(&world)
+        );
+    }
+
+    #[test]
+    fn an_exchange_due_in_a_lull_waits_until_units_are_engaged_again() {
+        let rolled = |world: &World| -> Vec<Time> {
+            world
+                .events()
+                .iter()
+                .filter(|e| matches!(e.event, Event::ExchangeRolled { .. }))
+                .map(|e| e.at)
+                .collect()
+        };
+        // In the clear, the second exchange comes a window after the
+        // first.
+        let mut clear = meeting("", 200.0);
+        clear.run();
+        let clear_rolls = rolled(&clear);
+        let due = clear_rolls[1];
+
+        // Fog from 20 s before it until 20 s after: R1 loses sight of N1,
+        // so when the exchange is due nobody in the contact is within
+        // reach of an enemy. It waits, and comes when R1 sees N1 again as
+        // the fog lifts. The lull is too short to end the contact.
+        let (from, until) = (Time::from_seconds(due.seconds() - 20), due.plus_seconds(20));
+        let mut world = meeting(
+            &format!(
+                "\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"{}\"\nuntil = \"{}\"\n",
+                clock::format(from),
+                clock::format(until)
+            ),
+            200.0,
+        );
+        world.run();
+        let master = texts(&world);
+        let rolls = rolled(&world);
+        assert_eq!(rolls.len(), 2, "{master:#?}");
+        assert_eq!(rolls[0], clear_rolls[0]);
+        assert_eq!(clock::format(rolls[1]), clock::format(until), "{master:#?}");
+        let waits: Vec<&String> = master
+            .iter()
+            .filter(|t| t.starts_with("Contact 1, exchange 2 waits"))
+            .collect();
+        assert_eq!(
+            waits,
+            ["Contact 1, exchange 2 waits: no unit in it is within reach of an enemy unit in it."],
+            "{master:#?}"
+        );
+        let contacts: Vec<&Contact> = world.contacts().collect();
+        assert_eq!(contacts.len(), 1, "{master:#?}");
+        assert!(contacts[0].is_open());
+        assert_eq!(contacts[0].exchanges, 2);
+    }
+
+    #[test]
+    fn a_contact_lasts_until_its_units_have_fallen_back() {
+        // In fog, N1 walks into R1 and withdraws back the way it came.
+        // Halfway there it is out of reach, but the contact stays open
+        // until it gets where it was going, so the move cannot run into a
+        // new contact with R1.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}{}{FOG}",
+                unit("N1", "nato", "infantry", m(250.0, 20.0)),
+                unit("R1", "russia", "infantry", m(250.0, 400.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:01",
+                    "N1",
+                    "move",
+                    &format!(
+                        "to = \"{}\"\non_contact = {{ response = \"withdraw\" }}",
+                        grid(m(250.0, 500.0))
+                    )
+                ),
+            ),
+            200.0,
+        );
+        world.run();
+        let (order, set_off) = world
+            .events()
+            .iter()
+            .find_map(|e| match &e.event {
+                Event::FallingBack { unit, order, .. } if unit == "N1" => {
+                    Some((order.clone(), e.at))
+                }
+                _ => None,
+            })
+            .expect("N1 falls back");
+        let got_there = world
+            .events()
+            .iter()
+            .find_map(|e| match &e.event {
+                Event::Arrived { unit, order: o, .. } if unit == "N1" && *o == order => Some(e.at),
+                _ => None,
+            })
+            .expect("N1 gets where it falls back to");
+        let contacts: Vec<&Contact> = world.contacts().collect();
+        assert_eq!(contacts.len(), 1, "{:#?}", texts(&world));
+        let ended = contacts[0].ended_at.expect("the contact ends");
+        assert!(
+            set_off < got_there && got_there <= ended,
+            "fell back from {} to {}, contact ended {}",
+            clock::format(set_off),
+            clock::format(got_there),
+            clock::format(ended)
+        );
+        assert_eq!(world.unit("N1").expect("N1").contact, None);
+    }
+
+    #[test]
+    fn units_come_onto_the_map_and_leave_it_by_their_ways() {
+        let rest = format!(
+            "{}{}{}arrives = \"08:30\"\n{}{}{}",
+            nato_ways(),
+            unit("N1", "nato", "truck", m(150.0, 20.0)),
+            unit("N2", "nato", "truck", m(399.0, 50.0)),
+            order("08:05", "N1", "leave", "by = \"Polna east\""),
+            order(
+                "08:30",
+                "N2",
+                "move",
+                &format!("to = \"{}\"", grid(m(350.0, 50.0)))
+            ),
+            order("08:40", "N1", "hold", ""),
+        );
+        let mut world = World::from_scenario(scenario(&rest).expect("the scenario loads"));
+        let nato = side_texts(&world, Side::Nato);
+        let briefing = nato
+            .iter()
+            .find(|t| t.starts_with("NATO: Blue force."))
+            .expect("a briefing");
+        assert!(
+            briefing.contains("N2 coming onto the map at FE 4839 9305 at D1 08:30"),
+            "{briefing}"
+        );
+        assert!(
+            briefing.ends_with(
+                "Ways on and off the map: Polna east at FE 4839 9305; the north edge, from FE 4823 9359 to FE 4839 9359."
+            ),
+            "{briefing}"
+        );
+
+        // N2 is off the map until it comes on at 08:30.
+        world.advance_to(clock::parse("08:29").expect("a time"));
+        assert!(!world.unit("N2").expect("N2").on_map());
+        world.run();
+        let n2 = world.unit("N2").expect("N2");
+        assert!(n2.on_map());
+        assert!(distance_m(n2.at, m(350.0, 50.0)) < 1.0);
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.contains(&"N2 comes onto the map at FE 4839 9305, by Polna east.".to_string()),
+            "{nato:#?}"
+        );
+
+        // N1 drives east along Polna, over the bridge, and off the map:
+        // it takes no further part.
+        let n1 = world.unit("N1").expect("N1");
+        assert!(!n1.on_map());
+        let left = n1.left.as_ref().expect("N1 left the map");
+        assert_eq!(
+            (left.way.as_str(), left.order.as_str()),
+            ("Polna east", "N1-1")
+        );
+        assert!(
+            nato.iter().any(|t| t.starts_with(
+                "Order N1-1 accepted: N1 leaves the map by Polna east, moving to FE 4839 9305, "
+            )),
+            "{nato:#?}"
+        );
+        assert!(
+            nato.contains(&"N1 left the map by Polna east at FE 4839 9305, completing order N1-1: a formal withdrawal from the scenario.".to_string()),
+            "{nato:#?}"
+        );
+        assert!(
+            nato.contains(&format!(
+                "Order N1-2 for N1 returned: it left the map by Polna east at {}.",
+                clock::format(left.at)
+            )),
+            "{nato:#?}"
+        );
+    }
+
+    #[test]
+    fn a_unit_off_the_map_is_neither_seen_nor_fought() {
+        // R1 waits off the map, 30 m from N1, until 08:30.
+        let mut world = fighting(
+            &format!(
+                "\n[[sides.russia.ways]]\nname = \"Polna east\"\nat = \"{}\"\n{}{}arrives = \"08:30\"\n",
+                grid(m(399.0, 50.0)),
+                unit("N1", "nato", "infantry", m(370.0, 60.0)),
+                unit("R1", "russia", "infantry", m(399.0, 50.0)),
+            ),
+            200.0,
+        );
+        world.advance_to(clock::parse("08:29:59").expect("a time"));
+        assert_eq!(world.contacts().count(), 0);
+        assert!(world.picture(Side::Nato).sightings().is_empty());
+        world.advance_to(clock::parse("08:30").expect("a time"));
+        let contact = world.contacts().next().expect("a contact once R1 comes");
+        assert_eq!(clock::format(contact.opened_at), "D1 08:30");
     }
 }

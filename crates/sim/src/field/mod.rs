@@ -16,35 +16,47 @@
 //! movement alone. The sector engine in the rest of this crate is
 //! untouched.
 //!
+//! Where units fight, they fight for the map's tiered objectives, which
+//! NATO holds at the start, and the day ends with a result on them. Each
+//! side has ways on and off the map, on its edge: units come onto the map
+//! by them during the day, and leave it by them in a formal withdrawal.
+//!
 //! ## How a run works
 //!
 //! 1. A [`Scenario`] file names the terrain map, the stats file, the
-//!    sides, the units with their types and grid references, the weather
-//!    and a script of timed orders, with standing instructions for
-//!    contact.
+//!    sides with their ways on and off the map, the units with their
+//!    types, grid references and when they come onto the map, the
+//!    weather and a script of timed orders, with standing instructions
+//!    for contact.
 //! 2. [`World::from_scenario`] places the units and schedules the script.
 //! 3. [`World::run`] jumps from one scheduled moment to the next, to the
 //!    second: an order arrives, a unit reaches a river crossing, a unit
-//!    arrives, a response window closes, an exchange is due. While a unit
-//!    moves or an enemy is in view, units look about them every
+//!    arrives, a unit comes onto the map, a response window closes, an
+//!    exchange is due. While a unit moves, an enemy is in view or a
+//!    contact is open, units look about them every
 //!    [`world::LOOK_EVERY_S`] seconds. In between, each unit's position
 //!    is worked out from its route, so it can be asked for at any moment.
+//!    After each moment, the engine works out who holds each objective.
+//! 4. At the end, or earlier when a side can no longer field a force, it
+//!    gives the day's result on the objectives.
 //!
 //! ## Where each rule lives
 //!
 //! | Rule | Module |
 //! |---|---|
-//! | Unit and terrain stats, S1 to S9 | [`stats`], numbers in `data/rules/stats.toml` |
+//! | Unit and terrain stats, S1 to S10 | [`stats`], numbers in `data/rules/stats.toml` |
 //! | Crossing rules: bridges, footbridges, fords, rivers and lakes | [`costmap`] |
 //! | Routes, slope and the time a move takes | [`route`] |
 //! | Who sees whom (J2) | [`sight`] |
 //! | Each side's reports and picture of the enemy | [`picture`] |
 //! | When a contact starts (J1), its exchanges, falling back (J6) | [`contact`] |
-//! | Scenario files on a terrain map | [`scenario`] |
-//! | Orders, moving units and looking about | [`world`] |
+//! | Objectives, who holds them, the day's result, fire on protected sites (C1 to C5) | [`control`] |
+//! | Scenario files on a terrain map, and each side's ways on and off it | [`scenario`] |
+//! | Orders, moving units, coming onto the map and leaving it, looking about | [`world`] |
 //! | The event log, and who may see each entry | [`log`] |
 
 pub mod contact;
+pub mod control;
 pub mod costmap;
 pub mod log;
 pub mod picture;
