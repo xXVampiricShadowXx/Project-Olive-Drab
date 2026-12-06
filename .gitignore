@@ -1,7 +1,9 @@
-# Private GM state
+# Private GM state, and map exports the retired renderer may have left on disk
 GAME.toml
 game.toml
 *.game.toml
+map-exports/
+map-output/
 __pycache__/
 *.py[cod]
 
