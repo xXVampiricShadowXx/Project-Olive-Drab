@@ -6,14 +6,19 @@
 //! folder with no server and no network. Its map is the `land` drawing of
 //! the terrain package's `preview.svg`, which `olive-drab-mapgen` draws
 //! at 5 m to a pixel; the units, their tracks and the log come from the
-//! run. The template is `replay.html`, beside this file.
+//! run. The template is `replay.html`, beside this file. The page plays
+//! the run with the replay viewer, crates/viewer, which `build.rs` builds
+//! for WebAssembly and the page carries in base64.
 
 use std::path::Path;
 
+use olive_drab_sim::clock::Time;
 use olive_drab_sim::field::World;
 use olive_drab_sim::field::control::HOLDS_AT_START;
 use olive_drab_sim::field::log::{Event, outcome_text};
+use olive_drab_sim::field::picture::Sighting;
 use olive_drab_sim::field::world::Unit;
+use olive_drab_sim::judgment::{Judgment, Sight};
 use olive_drab_sim::units::Side;
 use olive_drab_terrain::{DM_PER_M, Point};
 use serde_json::{Value, json};
@@ -21,6 +26,10 @@ use serde_json::{Value, json};
 use crate::Failure;
 
 const TEMPLATE: &str = include_str!("replay.html");
+/// The replay viewer, built for WebAssembly by `build.rs`.
+const VIEWER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/viewer.wasm"));
+/// Metres to a pixel of the map when there is no map picture.
+const PLAIN_M_PER_PX: f64 = 5.0;
 
 /// Writes the replay of a finished run. With a side, it holds only what
 /// that side's commander may see: their own units and their own view of
@@ -39,7 +48,16 @@ pub fn page(world: &World, side: Option<Side>) -> Result<String, Failure> {
         .and_then(|svg| land_group(&svg));
     let (land, px) = match land {
         Some((group, width_px)) => (group, Some(width_px)),
-        None => (String::new(), None),
+        // With no map picture, plain ground the size of the map.
+        None => {
+            let frame = world.scenario().terrain.frame();
+            let ground = format!(
+                r#"<rect width="{}" height="{}" fill="var(--panel)"/>"#,
+                f64::from(frame.width_m) / PLAIN_M_PER_PX,
+                f64::from(frame.height_m) / PLAIN_M_PER_PX
+            );
+            (ground, None)
+        }
     };
     let data = data(world, side, px);
     // Inside a script element, "</" must not appear as it is.
@@ -48,9 +66,28 @@ pub fn page(world: &World, side: Option<Side>) -> Result<String, Failure> {
         .replace("</", "<\\/");
     let title = format!("{} replay", world.name());
     Ok(TEMPLATE
+        .replace("{{VIEWER}}", &base64(VIEWER))
         .replace("{{TITLE}}", &escape(&title))
         .replace("{{LAND}}", &land)
         .replace("{{DATA}}", &data))
+}
+
+/// Bytes as base64 text, with padding.
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let n = (b(0) << 16) | (b(1) << 8) | b(2);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(DIGITS[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// The `land` group of a map preview, and its width in pixels.
@@ -92,6 +129,13 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
     let terrain = &scenario.terrain;
     let frame = *terrain.frame();
     let shown = |s: Side| side.is_none_or(|v| v == s);
+    // A day that ended early, because a side could no longer field a
+    // force, ends there.
+    let end = if world.has_ended() {
+        world.now()
+    } else {
+        scenario.end
+    };
 
     let units: Vec<Value> = world
         .units()
@@ -263,16 +307,23 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
     } else {
         Vec::new()
     };
+    // Each entry of a side's picture holds until the next one for the same
+    // enemy, and loses confidence as it ages by the engine's rule (J2).
+    let judgment = scenario.contact.as_ref().map(|r| &r.judgment);
     let pictures: serde_json::Map<String, Value> = Side::BOTH
         .into_iter()
         .filter(|s| shown(*s))
         .map(|s| {
-            let history: Vec<Value> = world
-                .picture(s)
-                .history
+            let entries = &world.picture(s).history;
+            let history: Vec<Value> = entries
                 .iter()
-                .map(|(t, r)| {
+                .enumerate()
+                .map(|(i, (t, r))| {
                     let (x, y) = point(r.at);
+                    let until = entries[i + 1..]
+                        .iter()
+                        .find(|(_, next)| next.label == r.label)
+                        .map_or(end, |(t, _)| *t);
                     json!({
                         "t": t.seconds(),
                         "label": r.label,
@@ -284,6 +335,7 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
                         "reported": r.reported_at.seconds(),
                         "moving": r.moving,
                         "in_view": r.in_view,
+                        "aged": aging(judgment, r, *t, until),
                     })
                 })
                 .collect();
@@ -306,19 +358,13 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
             })
         })
         .collect();
-    let stale_s = scenario
-        .contact
-        .as_ref()
-        .map(|r| r.judgment.observation.stale_after_minutes * 60);
 
     json!({
         "name": world.name(),
         "map": terrain.manifest.name,
         "view": side.map_or("master".to_string(), |s| s.label().to_lowercase()),
         "start": scenario.start.seconds(),
-        // A day that ended early, because a side could no longer field a
-        // force, ends there.
-        "end": if world.has_ended() { world.now() } else { scenario.end }.seconds(),
+        "end": end.seconds(),
         "frame": grid_frame(world, width_px),
         "sides": sides,
         "units": units,
@@ -331,12 +377,43 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
         "credits": credits(&terrain.manifest.sources),
         "contact": world.has_contact(),
         "seed": world.has_contact().then(|| world.seed()),
-        "stale_s": stale_s,
         "sight": sight,
         "contacts": contacts,
         "pictures": pictures,
         "states": states,
     })
+}
+
+/// How sure a report is as it ages, by the engine's rule (J2), from `from`
+/// until `until`: the level at `from`, then each moment it changes, as
+/// `[seconds, level]`. The rule counts whole minutes since the report, so
+/// the level can change only on those. With no contact rules, a report
+/// never ages.
+fn aging(judgment: Option<&Judgment>, r: &Sighting, from: Time, until: Time) -> Vec<Value> {
+    let at =
+        |t: Time| judgment.map_or(r.sight, |j| j.aged(r.sight, t.minutes_since(r.reported_at)));
+    let mut level = at(from);
+    let mut steps = vec![json!([from.seconds(), level.label()])];
+    if judgment.is_none() {
+        return steps;
+    }
+    let mut minute = from.minutes_since(r.reported_at) + 1;
+    loop {
+        // A report that has lost all confidence can lose no more.
+        if level == Sight::Nothing {
+            return steps;
+        }
+        let t = r.reported_at.plus_minutes(minute);
+        if t >= until {
+            return steps;
+        }
+        let now = at(t);
+        if now != level {
+            steps.push(json!([t.seconds(), now.label()]));
+            level = now;
+        }
+        minute += 1;
+    }
 }
 
 /// The credits the map's sources ask for, one for each set of terms: the
@@ -482,6 +559,24 @@ mod tests {
         assert!(group.ends_with("<path d=\"M0 0H1\"/>\n</g>"));
         assert_eq!(width, 2000.0);
         assert_eq!(land_group("<svg></svg>"), None);
+    }
+
+    #[test]
+    fn base64_reads_back() {
+        for (bytes, text) in [
+            (&b""[..], ""),
+            (b"f", "Zg=="),
+            (b"fo", "Zm8="),
+            (b"foo", "Zm9v"),
+            (b"foob", "Zm9vYg=="),
+            (b"fooba", "Zm9vYmE="),
+            (b"foobar", "Zm9vYmFy"),
+            (b"\0asm\xff", "AGFzbf8="),
+        ] {
+            assert_eq!(base64(bytes), text);
+        }
+        // The viewer is WebAssembly: "\0asm" first.
+        assert!(base64(VIEWER).starts_with("AGFzbQ"));
     }
 
     #[test]
