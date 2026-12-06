@@ -40,7 +40,9 @@
 //! that is not broken is still falling back. So a moment out of sight,
 //! such as a unit falling back past a house, does not end the fight, and
 //! the same units do not open a new contact, with a fresh exchange,
-//! seconds later. Units engaged again end the lull.
+//! seconds later. Units engaged again end the lull. Units out of each
+//! other's reach do not fight, so an exchange due in a lull waits, a look
+//! at a time, until units in the contact are engaged again.
 //!
 //! **Orders in contact.** Every unit in a new contact stops where it is,
 //! and the rest of its move waits until the unit leaves the contact (see
@@ -120,7 +122,7 @@ use super::route::{Description, Route, distance, duration};
 use super::scenario::OnContact;
 use super::sight::hiding_at;
 use super::stats::Hiding;
-use super::world::{Leg, Waiting, Wake, World};
+use super::world::{LOOK_EVERY_S, Leg, Waiting, Wake, World};
 use crate::clock::{self, Time};
 use crate::dice::{Category, Relationship};
 use crate::events::Visibility;
@@ -162,6 +164,9 @@ pub struct Contact {
     /// engaged, while that lasts. The contact ends once it has lasted
     /// `ends_after_s` (S9).
     pub(super) lull_since: Option<Time>,
+    /// Whether the exchange due is waiting for units in it to be engaged
+    /// again.
+    pub(super) exchange_waits: bool,
 }
 
 impl Contact {
@@ -508,6 +513,7 @@ impl World {
                 next_exchange: first,
                 surprised: surprised.clone(),
                 lull_since: None,
+                exchange_waits: false,
             },
         );
         for &u in units {
@@ -714,7 +720,10 @@ impl World {
         }
     }
 
-    /// A scheduled exchange is due.
+    /// A scheduled exchange is due. Units out of each other's reach do
+    /// not fight: in a lull, the exchange waits until units in the
+    /// contact are engaged again, or the lull is over and the contact
+    /// ends.
     pub(super) fn run_exchange(&mut self, id: ContactId, number: u32) {
         let Some(c) = self.contacts.get(&id) else {
             return;
@@ -722,13 +731,45 @@ impl World {
         if !c.is_open() || c.exchanges + 1 != number || c.next_exchange != self.now {
             return; // A stale wake: the contact ended, merged or moved its exchange.
         }
-        if !self.note_lull(id) && self.lull_over(id) {
-            let reason = self.out_of_reach(id);
-            self.end_contact(id, &reason);
+        if !self.note_lull(id) {
+            if self.lull_over(id) {
+                let reason = self.out_of_reach(id);
+                self.end_contact(id, &reason);
+            } else {
+                self.put_off_exchange(id, number);
+            }
             return;
+        }
+        if let Some(c) = self.contacts.get_mut(&id) {
+            c.exchange_waits = false;
         }
         self.refresh_contact_reports(id);
         self.resolve_exchange(id);
+    }
+
+    /// Puts a due exchange off to the next look, when units in the
+    /// contact may be engaged again. The first time, the log says so.
+    fn put_off_exchange(&mut self, id: ContactId, number: u32) {
+        let at = self.now.plus_seconds(LOOK_EVERY_S);
+        let c = self.contacts.get_mut(&id).expect("an open contact");
+        c.next_exchange = at;
+        let first = !std::mem::replace(&mut c.exchange_waits, true);
+        if first {
+            self.log(
+                Visibility::Public,
+                Event::ExchangeWaits {
+                    contact: id,
+                    number,
+                },
+            );
+        }
+        self.schedule(
+            at,
+            Wake::Exchange {
+                contact: id,
+                number,
+            },
+        );
     }
 
     /// Before each exchange: a side knows that the enemy units engaged

@@ -134,13 +134,46 @@ pub enum Outcome {
     NoWin,
 }
 
-/// Preservation for the side that wins (C4): the shares of their
-/// strength points both sides kept, in whole per cent.
+/// What a side kept of its strength (C4): its units' strength points
+/// now, out of a fresh unit's for every unit of it in the scenario.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Kept {
+    pub points: u32,
+    pub of: u32,
+}
+
+impl Kept {
+    /// The share in whole per cent, for showing. Shares are compared
+    /// unrounded, with [`Kept::more_than`].
+    pub fn pct(self) -> u32 {
+        if self.of == 0 {
+            return 0;
+        }
+        (f64::from(self.points) * 100.0 / f64::from(self.of)).round() as u32
+    }
+
+    /// Whether this is a larger share than `other`, compared exactly, by
+    /// cross-multiplying. A side with no units kept none.
+    pub fn more_than(self, other: Kept) -> bool {
+        let share = |k: Kept| {
+            if k.of == 0 {
+                (0, 1)
+            } else {
+                (u64::from(k.points), u64::from(k.of))
+            }
+        };
+        let ((a, of_a), (b, of_b)) = (share(self), share(other));
+        a * of_b > b * of_a
+    }
+}
+
+/// Preservation for the side that wins (C4): what both sides kept of
+/// their strength.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Preservation {
     pub side: Side,
-    pub kept_pct: u32,
-    pub other_kept_pct: u32,
+    pub kept: Kept,
+    pub other_kept: Kept,
     pub achieved: bool,
 }
 
@@ -285,6 +318,20 @@ impl World {
         if !self.objectives_in_play() {
             return;
         }
+        self.update_holds();
+        for side in Side::BOTH {
+            if !self.can_field(side) && self.control.holds_every_primary(side.other()) {
+                self.finish_early(side);
+                return;
+            }
+        }
+    }
+
+    /// C1: who holds each objective now, from the units standing on them.
+    pub(super) fn update_holds(&mut self) {
+        if !self.objectives_in_play() {
+            return;
+        }
         let now = self.now;
         let hold_m = self.scenario.stats.control.hold_m;
         let places = self.places();
@@ -354,13 +401,6 @@ impl World {
             };
             self.log(Visibility::Public, event);
         }
-
-        for side in Side::BOTH {
-            if !self.can_field(side) && self.control.holds_every_primary(side.other()) {
-                self.finish_early(side);
-                return;
-            }
-        }
     }
 
     /// Whether a side can still field a force (C3): at least one of its
@@ -403,12 +443,12 @@ impl World {
 
         let preservation = match outcome {
             Outcome::Win(side) => {
-                let (kept, other) = (self.kept_pct(side), self.kept_pct(side.other()));
+                let (kept, other) = (self.kept(side), self.kept(side.other()));
                 Some(Preservation {
                     side,
-                    kept_pct: kept,
-                    other_kept_pct: other,
-                    achieved: kept > other,
+                    kept,
+                    other_kept: other,
+                    achieved: kept.more_than(other),
                 })
             }
             _ => None,
@@ -440,25 +480,22 @@ impl World {
         }
     }
 
-    /// The share of its strength points a side kept, in whole per cent:
-    /// each unit's points now, over a fresh unit's, for every unit in the
-    /// scenario.
-    fn kept_pct(&self, side: Side) -> u32 {
+    /// What a side kept of its strength points: each unit's points now,
+    /// out of a fresh unit's, for every unit in the scenario.
+    fn kept(&self, side: Side) -> Kept {
         let Some(rules) = self.scenario.contact.as_ref() else {
-            return 0;
+            return Kept { points: 0, of: 0 };
         };
         let judgment = &rules.judgment;
         let units: Vec<&super::world::Unit> =
             self.units.iter().filter(|u| u.side == side).collect();
-        let full: u32 = units.len() as u32 * judgment.strength_points(Strength::Fresh);
-        if full == 0 {
-            return 0;
+        Kept {
+            points: units
+                .iter()
+                .map(|u| judgment.strength_points(u.strength))
+                .sum(),
+            of: units.len() as u32 * judgment.strength_points(Strength::Fresh),
         }
-        let kept: u32 = units
-            .iter()
-            .map(|u| judgment.strength_points(u.strength))
-            .sum();
-        (f64::from(kept) * 100.0 / f64::from(full)).round() as u32
     }
 
     /// Logs the day's result and the secondary conditions, and keeps the
@@ -528,6 +565,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock;
     use crate::field::log::outcome_text;
     use crate::field::testmap::{grid, m, scenario_on, stats, unit, with_sites};
     use crate::field::world::Departure;
@@ -684,7 +722,7 @@ mod tests {
         assert_eq!(
             result
                 .preservation
-                .map(|p| (p.kept_pct, p.other_kept_pct, p.achieved)),
+                .map(|p| (p.kept.pct(), p.other_kept.pct(), p.achieved)),
             Some((100, 100, false))
         );
         let r1 = index(&world, "R1");
@@ -692,7 +730,7 @@ mod tests {
         let result = world.day_result(None);
         let preservation = result.preservation.expect("NATO won");
         assert!(preservation.achieved);
-        assert!(preservation.other_kept_pct < 100);
+        assert!(preservation.other_kept.pct() < 100);
 
         // Russia holds one bridge: neither side wins.
         world.control.holds[0].holder = Side::Russia;
@@ -725,6 +763,75 @@ mod tests {
             sentence(&result),
             "Result: a draw. 1 of the 2 primary objectives is contested. Neither side has the stronger position: both hold as many objectives of every tier."
         );
+    }
+
+    #[test]
+    fn a_unit_that_gets_there_as_the_day_ends_takes_the_objective() {
+        // R1 walks to Polna bridge slowly enough to get there at 09:00,
+        // the moment the day ends. It still takes the bridge, so NATO
+        // does not hold every primary objective.
+        let mut world = world(&format!(
+            "{}\n[[orders]]\nat = \"08:29:59\"\nunit = \"R1\"\naction = \"move\"\nto = \"{}\"\nat_least_minutes = 30\n",
+            unit("R1", "russia", "infantry", m(330.0, 50.0)),
+            grid(m(225.0, 50.0)),
+        ));
+        world.run();
+        let texts: Vec<&str> = world.events().iter().map(|e| e.text.as_str()).collect();
+        let n = texts.len();
+        assert!(texts[n - 5].starts_with("R1 arrived at FE "), "{texts:#?}");
+        assert_eq!(
+            texts[n - 4..n - 1],
+            [
+                "Russia takes Polna bridge (road bridge over the Marycha, a primary objective at FE 4820 9305) from NATO.",
+                "The scenario ends.",
+                "Result: neither side wins. NATO holds 1 of the 2 primary objectives and Russia 1, and none is contested. Objectives held: NATO 1 primary, 2 secondary and 2 tertiary; Russia 1 primary, 0 secondary and 0 tertiary.",
+            ]
+        );
+        let arrived = &world.events()[n - 5];
+        assert_eq!(clock::format(arrived.at), "D1 09:00");
+        let result = world.control().result.as_ref().expect("a result");
+        assert_eq!(result.outcome, Outcome::NoWin);
+        assert_eq!(result.tally.russia, [1, 0, 0]);
+    }
+
+    #[test]
+    fn preservation_compares_the_shares_kept_unrounded() {
+        // NATO's seven platoons keep 19 of their 21 strength points and
+        // Russia's ten 27 of 30: 90% each to the whole per cent, but NATO
+        // kept the larger share.
+        let mut rest = String::new();
+        for i in 0..7 {
+            let x = 10.0 + 10.0 * f64::from(i);
+            rest += &unit(&format!("N{}", i + 1), "nato", "infantry", m(x, 580.0));
+        }
+        for i in 0..10 {
+            let x = 250.0 + 10.0 * f64::from(i);
+            rest += &unit(&format!("R{}", i + 1), "russia", "infantry", m(x, 580.0));
+        }
+        let mut world = world(&rest);
+        let (n7, r10) = (index(&world, "N7"), index(&world, "R10"));
+        world.units[n7].strength = Strength::Depleted;
+        world.units[r10].strength = Strength::Broken;
+        let result = world.day_result(None);
+        assert_eq!(result.outcome, Outcome::Win(Side::Nato));
+        let p = result.preservation.expect("NATO won");
+        assert_eq!(p.kept, Kept { points: 19, of: 21 });
+        assert_eq!(p.other_kept, Kept { points: 27, of: 30 });
+        assert_eq!((p.kept.pct(), p.other_kept.pct()), (90, 90));
+        assert!(p.achieved);
+        world.declare_result(None);
+        assert_eq!(
+            last_text(&world),
+            "Secondary conditions. Preservation achieved: NATO won keeping 19 of its 21 strength points (90%) to Russia's 27 of 30 (90%). No evacuation: no side that did not win got all its unbroken units off the map."
+        );
+
+        // The other way round, the share is smaller. Equal shares are not
+        // larger, and a side with no units kept none.
+        let kept = |points, of| Kept { points, of };
+        assert!(!kept(27, 30).more_than(kept(19, 21)));
+        assert!(!kept(9, 10).more_than(kept(27, 30)));
+        assert!(kept(1, 3).more_than(kept(0, 0)));
+        assert!(!kept(0, 0).more_than(kept(0, 3)));
     }
 
     #[test]
@@ -769,7 +876,7 @@ mod tests {
             [
                 "The scenario ends.",
                 "Result: Russia can no longer field a force: every unit of it that can hold ground is broken or has left the map. NATO holds every primary objective, so NATO wins at once. Objectives held: NATO 2 primary, 2 secondary and 2 tertiary; Russia 0 primary, 0 secondary and 0 tertiary.",
-                "Secondary conditions. Preservation achieved: NATO won keeping 100% of its strength points to Russia's 67%. No evacuation: no side that did not win got all its unbroken units off the map.",
+                "Secondary conditions. Preservation achieved: NATO won keeping 3 of its 3 strength points (100%) to Russia's 6 of 9 (67%). No evacuation: no side that did not win got all its unbroken units off the map.",
             ]
         );
         let result = world.control().result.clone().expect("a result");

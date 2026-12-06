@@ -375,10 +375,12 @@ impl Scenario {
         };
 
         let (width, height) = frame.size_dm();
-        let from_edge_m = |p: Point| {
-            let dm = p[0].min(p[1]).min(width - 1 - p[0]).min(height - 1 - p[1]);
-            f64::from(dm) / 10.0
+        // How far a point lies from each of the map's edges, west, south,
+        // east and north, in metres, and from the nearest.
+        let edges_m = |p: Point| {
+            [p[0], p[1], width - 1 - p[0], height - 1 - p[1]].map(|dm| f64::from(dm) / 10.0)
         };
+        let from_edge_m = |p: Point| edges_m(p).into_iter().fold(f64::INFINITY, f64::min);
         let mut sides = BTreeMap::new();
         let mut ways: BTreeMap<Side, Vec<Way>> = BTreeMap::new();
         for (key, s) in file.sides {
@@ -419,6 +421,18 @@ impl Scenario {
                             super::route::distance(ON_WAY_M)
                         )));
                     }
+                }
+                // A stretch runs along one edge: with both ends near the
+                // same edge, all of it is, and it does not cut across the
+                // map.
+                let (a, b) = (edges_m(from), edges_m(to));
+                if !(0..4).any(|e| a[e] <= ON_WAY_M && b[e] <= ON_WAY_M) {
+                    return Err(Error::new(format!(
+                        "{what}: {} and {} are not near the same edge of the map; a stretch must run along one edge, within {} of it",
+                        short_ref(&terrain, from),
+                        short_ref(&terrain, to),
+                        super::route::distance(ON_WAY_M)
+                    )));
                 }
                 list.push(Way {
                     name: w.name,
@@ -773,6 +787,37 @@ mod tests {
             e,
             "Russia's way \"both\" needs either `at`, for one place, or `from` and `to`, for a stretch of the map's edge"
         );
+        // Both ends lie on the map's edge, but not the same edge: the
+        // stretch would cut across the map.
+        let e = error(&way(
+            "russia",
+            "across",
+            &format!(
+                "from = \"{}\"\nto = \"{}\"",
+                grid(m(0.5, 300.0)),
+                grid(m(399.0, 300.0))
+            ),
+        ));
+        assert_eq!(
+            e,
+            "Russia's way \"across\": FE 4800 9330 and FE 4839 9330 are not near the same edge of the map; a stretch must run along one edge, within 100 m of it"
+        );
+        // Around a corner, both ends are near the same edge.
+        let s = valley_scenario(
+            &way(
+                "russia",
+                "the corner",
+                &format!(
+                    "from = \"{}\"\nto = \"{}\"",
+                    grid(m(330.0, 0.5)),
+                    grid(m(399.0, 60.0))
+                ),
+            ),
+            false,
+            stats(),
+        )
+        .expect("the scenario loads");
+        assert_eq!(s.ways[&Side::Russia].len(), 1);
         let e = error(&format!(
             "{}{}",
             nato_ways(),

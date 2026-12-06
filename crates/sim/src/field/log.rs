@@ -218,6 +218,12 @@ pub enum Event {
         russia_roll: u8,
         relationship: Relationship,
     },
+    /// An exchange came due while no two units in the contact were
+    /// engaged: it waits until some are.
+    ExchangeWaits {
+        contact: ContactId,
+        number: u32,
+    },
     Consequence {
         contact: ContactId,
         unit: UnitId,
@@ -669,6 +675,9 @@ impl Event {
                 "Contact {contact}, exchange {number}: NATO rolled {nato_roll}, Russia rolled {russia_roll}: {}.",
                 relationship.label()
             ),
+            Event::ExchangeWaits { contact, number } => format!(
+                "Contact {contact}, exchange {number} waits: no unit in it is within reach of an enemy unit in it."
+            ),
             Event::Consequence {
                 contact,
                 unit,
@@ -789,20 +798,23 @@ impl Event {
                 evacuation,
             } => {
                 let preservation = match preservation {
-                    Some(p) if p.achieved => format!(
-                        "Preservation achieved: {} won keeping {}% of its strength points to {}'s {}%.",
-                        p.side,
-                        p.kept_pct,
-                        p.side.other(),
-                        p.other_kept_pct
-                    ),
-                    Some(p) => format!(
-                        "No preservation: {} won but kept {}% of its strength points to {}'s {}%.",
-                        p.side,
-                        p.kept_pct,
-                        p.side.other(),
-                        p.other_kept_pct
-                    ),
+                    Some(p) => {
+                        let shares = format!(
+                            "{} of its {} strength points ({}%) to {}'s {} of {} ({}%)",
+                            p.kept.points,
+                            p.kept.of,
+                            p.kept.pct(),
+                            p.side.other(),
+                            p.other_kept.points,
+                            p.other_kept.of,
+                            p.other_kept.pct()
+                        );
+                        if p.achieved {
+                            format!("Preservation achieved: {} won keeping {shares}.", p.side)
+                        } else {
+                            format!("No preservation: {} won but kept {shares}.", p.side)
+                        }
+                    }
                     None => "No preservation: nobody won.".to_string(),
                 };
                 let evacuation = if evacuation.is_empty() {

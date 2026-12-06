@@ -1340,12 +1340,16 @@ impl World {
         self.finish_with(Some(unable));
     }
 
-    /// Ends the scenario. Units still moving stop where they are. Then
-    /// comes the result on the objectives.
+    /// Ends the scenario. Units due to arrive now arrive, and may take an
+    /// objective in this last moment (C1); units still moving stop where
+    /// they are. Then comes the result on the objectives.
     fn finish_with(&mut self, unable: Option<Side>) {
-        let mut moving = Vec::new();
         for unit in 0..self.units.len() {
             self.arrive_if_due(unit);
+        }
+        self.update_holds();
+        let mut moving = Vec::new();
+        for unit in 0..self.units.len() {
             if self.stop(unit).is_some() {
                 moving.push(self.units[unit].id.clone());
             }
@@ -2135,6 +2139,57 @@ mod tests {
             "{:#?}",
             texts(&world)
         );
+    }
+
+    #[test]
+    fn an_exchange_due_in_a_lull_waits_until_units_are_engaged_again() {
+        let rolled = |world: &World| -> Vec<Time> {
+            world
+                .events()
+                .iter()
+                .filter(|e| matches!(e.event, Event::ExchangeRolled { .. }))
+                .map(|e| e.at)
+                .collect()
+        };
+        // In the clear, the second exchange comes a window after the
+        // first.
+        let mut clear = meeting("", 200.0);
+        clear.run();
+        let clear_rolls = rolled(&clear);
+        let due = clear_rolls[1];
+
+        // Fog from 20 s before it until 20 s after: R1 loses sight of N1,
+        // so when the exchange is due nobody in the contact is within
+        // reach of an enemy. It waits, and comes when R1 sees N1 again as
+        // the fog lifts. The lull is too short to end the contact.
+        let (from, until) = (Time::from_seconds(due.seconds() - 20), due.plus_seconds(20));
+        let mut world = meeting(
+            &format!(
+                "\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"{}\"\nuntil = \"{}\"\n",
+                clock::format(from),
+                clock::format(until)
+            ),
+            200.0,
+        );
+        world.run();
+        let master = texts(&world);
+        let rolls = rolled(&world);
+        assert_eq!(rolls.len(), 2, "{master:#?}");
+        assert_eq!(rolls[0], clear_rolls[0]);
+        assert_eq!(clock::format(rolls[1]), clock::format(until), "{master:#?}");
+        let waits: Vec<&String> = master
+            .iter()
+            .filter(|t| t.starts_with("Contact 1, exchange 2 waits"))
+            .collect();
+        assert_eq!(
+            waits,
+            ["Contact 1, exchange 2 waits: no unit in it is within reach of an enemy unit in it."],
+            "{master:#?}"
+        );
+        let contacts: Vec<&Contact> = world.contacts().collect();
+        assert_eq!(contacts.len(), 1, "{master:#?}");
+        assert!(contacts[0].is_open());
+        assert_eq!(contacts[0].exchanges, 2);
     }
 
     #[test]

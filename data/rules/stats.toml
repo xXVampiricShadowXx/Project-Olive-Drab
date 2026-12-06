@@ -170,7 +170,9 @@ report_moved_m = 500
 # sides have been engaged for this many seconds. A moment out of sight,
 # such as a unit falling back past a house, does not end the fight, so
 # the same units do not open a new contact, with a fresh exchange,
-# seconds later. 0 ends a contact the moment nobody in it is engaged.
+# seconds later. Units out of each other's reach do not fight: in that
+# lull, an exchange that comes due waits until two units are engaged
+# again. 0 ends a contact the moment nobody in it is engaged.
 
 [contact]
 fall_back_m = 500

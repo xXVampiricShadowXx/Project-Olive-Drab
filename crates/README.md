@@ -380,7 +380,9 @@ and posture, and the contact it is still in.
   instead.
 - A contact ends once no two of its units have been engaged for a
   minute, and not while one of them is still falling back. A moment out
-  of sight does not end the fight.
+  of sight does not end the fight. Units out of each other's reach do
+  not fight: an exchange that comes due while no two of them are engaged
+  waits until two are again.
 
 ## A day on the map
 
@@ -539,7 +541,8 @@ in the [Sejny movement script](../data/scenarios/sejny-movement.toml).
 On a terrain map, each side may also list its **ways** on and off the
 map, as `[[sides.nato.ways]]` tables, each with a `name` and either `at`,
 a grid reference for one place, or `from` and `to`, the two ends of a
-stretch of the map's edge. A way must lie within 100 m of the edge. A
+stretch of the map's edge. A way must lie within 100 m of the edge, and
+a stretch along one edge: both its ends within 100 m of the same edge. A
 unit with `arrives`, a time, comes onto the map then, by its side's way
 nearest where it starts, which must be within 100 m of one, and takes
 no order before then. An order to `leave`, with `by` naming one of the
@@ -728,7 +731,7 @@ sector" in J4 means that the ground the two units cover touches.
 | J6 on the map | Where a unit falls back to | About 500 m away from the enemy: to the place its instruction names, if its side knows of no enemy within 500 m of it and the way there keeps clear of the enemy; otherwise back the way it came, if it has come at least 250 m; otherwise to the best of 16 places around it, one every 22.5 degrees, preferring the end among trees or buildings, then nearest a unit of its own side that stands farther from the enemy, then farthest from the enemy. The route may be at most twice as long, must end at least 250 m away and farther than now from every enemy unit in its contact, and keeps 500 m from every enemy its side knows of, or comes no more than 50 m nearer one already closer. |
 | S7 | Sight | How far each type sees a moving vehicle platoon in the open in clear weather: trucks 1 km, infantry 1.5 km, carriers and the patrol boat 2 km, tanks 3 km. Infantry makes half the target a vehicle does, a patrol boat 0.8. Eyes stand 1.7 m above the ground on foot and 2.5 to 3 m in vehicles and boats; targets stand from 1.5 m tall on foot to 3 m for trucks. Heavy rain halves sight, and poor visibility cuts it to 15%. A side hears again of an enemy in view when it starts or stops moving, is seen more surely, or has moved 500 m. |
 | S8 | Weapons | Infantry 600 m, the patrol boat 800 m, wheeled carriers 1 km, tracked carriers 1.5 km, tanks 2 km. Trucks have no weapons to fight with: they never start a contact by sight, and withdraw from one unless told otherwise. |
-| S9 | Contact on the map | A unit falls back about 500 m. A contact ends once no two of its units have been engaged for 60 seconds. When a contact ends, a move it paused closes instead of going on if the rest of the route passes within 500 m of an enemy the side knows of, or of an enemy unit the unit fought, unless the unit was attacking. A broken unit holds, and any order waiting for the contact to end closes. |
+| S9 | Contact on the map | A unit falls back about 500 m. A contact ends once no two of its units have been engaged for 60 seconds; until then, an exchange that comes due waits until two are engaged again. When a contact ends, a move it paused closes instead of going on if the rest of the route passes within 500 m of an enemy the side knows of, or of an enemy unit the unit fought, unless the unit was attacking. A broken unit holds, and any order waiting for the contact to end closes. |
 
 The logic is in [sight.rs](sim/src/field/sight.rs) (J2),
 [picture.rs](sim/src/field/picture.rs) (reports) and
@@ -907,7 +910,9 @@ and its way out run east into Lithuania or west, deeper into Poland.
     once no two of its units have been engaged for a minute (S9), so a
     unit that drops out of sight for a moment, such as one falling back
     past a house, does not open a new contact, with a fresh exchange,
-    seconds later. Before each exchange, a side hears again, as
+    seconds later. No exchange is fought in that minute: one that comes
+    due waits until two units are engaged again, and comes within 10
+    seconds of that. Before each exchange, a side hears again, as
     suspected, of each enemy unit it is fighting that its picture has
     lost.
 40. When a contact ends, each paused move goes on, unless the unit was
