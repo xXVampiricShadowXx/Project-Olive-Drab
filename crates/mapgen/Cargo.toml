@@ -15,5 +15,8 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 
+[dev-dependencies]
+regex = { version = "1", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
+
 [lints]
 workspace = true
