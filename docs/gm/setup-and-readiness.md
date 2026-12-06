@@ -268,21 +268,12 @@ not prove any item below is complete.
 
 - [ ] Reproduce Brackenford labels, sectors, approaches, and control pairs from
   the authoritative map document.
-- [ ] Treat the repository-built static PNG renderer as the **proposed**
-  #15 method only; the platform choice remains pending user confirmation and
-  human leak testing.
-- [ ] The GM machine is the user's PC with Python 3.12.10 available as
-  `py -3`; Pillow is not installed yet. Install it with
-  `py -3 -m pip install -r requirements-map.txt` from the repository root.
-  Copy the fictional fixture to `%USERPROFILE%\OliveDrabPrivate\game.toml`
-  outside the repository and replace **all test content** before real use.
-  From the repository root, complete an unaided `--check` and real render
-  using the concrete commands in the
-  [build sheet](shared-map-build-sheet.md).
+- [ ] Choose the #15 map method. The repository's static PNG renderer, once
+  proposed for it, was retired on 6 December 2026; the platform choice
+  remains pending user confirmation and human leak testing.
 - [ ] Keep the private game TOML, master snapshots, and backup outside the
   repository and Discord. Write `updated_at` and `released_at` with the
-  shared local time-zone offset (for example, `-07:00`). Confirm the exact
-  Discord text-channel names match the renderer's posting manifest.
+  shared local time-zone offset (for example, `-07:00`).
 - [ ] Render a GM-master PNG and separate filtered NATO and Russia PNGs with
   captions; the master is for `#gm-map-record` only.
 - [ ] Test renderer inclusion and filtering with fictional markers: each

@@ -6,7 +6,8 @@ This is the GM route, not required player reading. Players use the
 This navigation adds no rules: the
 [governing prototype sources](../reference/prototype/index.md) remain
 authoritative. Issues #14, #15, and #16 remain open external prerequisites;
-the static renderer is proposed and human verification is pending.
+the static map renderer once proposed for #15 was retired on 6 December 2026,
+so #15 has no chosen map method, and human verification is pending.
 
 ## Prepare in this order
 

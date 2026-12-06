@@ -1,4 +1,4 @@
-# Private GM state and rendered map exports
+# Private GM state, and map exports the retired renderer may have left on disk
 GAME.toml
 game.toml
 *.game.toml

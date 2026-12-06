@@ -3,10 +3,11 @@
 The [Brackenford map specification](../reference/prototype/map-and-terrain.md)
 is authoritative (map v1.0 in the
 [packet manifest](index.md#packet-manifest)); this sheet only
-implements it. A repository-built static PNG renderer is the **proposed**
-method for issue #15, pending user confirmation and human verification; no
-map or human access has been configured. If a rendering conflicts with the
-source's ASCII grid or sector tables, correct the rendering and record the
+implements it. The repository's static PNG renderer, once the **proposed**
+method for issue #15, was retired on 6 December 2026, so no method is
+chosen; no map or human access has been configured. If a rendering
+conflicts with the source's ASCII grid or sector tables, correct the
+rendering and record the
 correction against the time-stamped GM master. This proposal adds no game
 mechanics and does not change the authority of doc 12.
 
@@ -39,44 +40,9 @@ mechanics and does not change the authority of doc 12.
    records approved starting placements and the initial map version before
    adding live force markers.
 
-The GM machine is the user's PC, which has Python 3.12.10 available as
-`py -3`; Pillow is not installed yet. Install the pinned renderer dependency
-from the repository root with `py -3 -m pip install -r requirements-map.txt`.
-The GM dry run still needs to confirm that rendering works on this machine.
-In Command Prompt, from the repository root, create the private game file
-outside the repository from the fictional fixture, then **replace all test
-content** with approved live-game data before real use:
-
-```text
-mkdir "%USERPROFILE%\OliveDrabPrivate"
-copy tests\fixtures\fictional-game.toml "%USERPROFILE%\OliveDrabPrivate\game.toml"
-```
-
-Keep all private paths outside the repository. After replacing the fixture's
-test data, validate the game file and preview the five-entry posting manifest:
-
-```text
-py -3 scripts/render_map.py %USERPROFILE%\OliveDrabPrivate\game.toml --out %USERPROFILE%\OliveDrabPrivate\exports --check
-```
-
-If validation succeeds, render using the same inputs without `--check`:
-
-```text
-py -3 scripts/render_map.py %USERPROFILE%\OliveDrabPrivate\game.toml --out %USERPROFILE%\OliveDrabPrivate\exports
-```
-
-The output directory must resolve outside the repository, including through
-symlinks, and the game file must also be outside the repository (except the
-committed fictional test fixture). Write `updated_at` and each `released_at`
-with the shared local time-zone offset (for example, `-07:00`). Each
-side receives its own output folder, a PNG, and a text caption. Filenames
-include only the map version and side; every PNG banner and caption carries
-the matching version and update time. The tool refuses unknown fields,
-visibility values, confidence values, and unearned opposing markers rather
-than guessing. Do not place real personal data in the game file, fixtures, or
-repository.
-The [fictional test fixture](../../tests/fixtures/fictional-game.toml) is a
-schema example for automated tests only; it is not a live game file.
+The static renderer that built these images was retired on 6 December 2026
+and removed from the repository; its code stays in the repository history.
+Do not place real personal data in the game file or the repository.
 
 | Row | A | B | C | D | E | F |
 |---|---|---|---|---|---|---|
@@ -129,10 +95,11 @@ to that side, not GM inference. The renderer never draws private content and
 then hides or crops it. It renders each side from an allowlisted set of that
 side's own data and release records.
 
-## Proposed method, pending confirmation
+## Retired static renderer
 
-This static renderer is proposed in issue #15; user confirmation is still
-pending. It writes `nato/v{N}-nato.png` and
+This static renderer was proposed in issue #15 and retired on 6 December
+2026; this section records how it was meant to work. It wrote
+`nato/v{N}-nato.png` and
 `nato/v{N}-nato-caption.txt` for the NATO private channel,
 `russia/v{N}-russia.png` and `russia/v{N}-russia-caption.txt` for the Russia
 private channel, and `gm-master/v{N}-GM-MASTER-DO-NOT-POST.png` for
@@ -235,7 +202,6 @@ Private master TOML and snapshot location:
 NATO output/channel (exact Discord label):
 Russia output/channel (exact Discord label):
 Master output/channel: #gm-map-record
-Python 3.12.10 / `py -3` GM-machine dry run:
 Phone readability check:
 Commander account channel-boundary checks:
 Observer read-only check (if used):
