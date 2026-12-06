@@ -6,9 +6,9 @@ third for map data taken from OpenStreetMap:
 - **Code** is under the GNU Affero General Public License, version 3 or
   any later version (AGPL-3.0-or-later), with the
   [app-store permission](#for-the-code) below. The full text is in
-  [LICENSE-CODE.txt](LICENSE-CODE.txt). Code means `scripts/`, `tests/`,
-  `requirements-map.txt` and `.github/workflows/` today, and the game's code
-  once it exists.
+  [LICENSE-CODE.txt](LICENSE-CODE.txt). Code means the game's code (the
+  Rust crates in `crates/` today, and any game code added later),
+  `scripts/`, `tests/` and `.github/workflows/`.
 - **Everything else**, meaning the docs, rules, art, maps and game data,
   except the map data below, is under the Creative Commons
   Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0), with
