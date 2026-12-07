@@ -27,6 +27,7 @@ fn still(posture: &str) -> Option<&'static str> {
         "attacking" => Some("Attacking"),
         "withdrawing" => Some("Withdrawing"),
         "reorganizing" => Some("Reorganizing"),
+        "observing" => Some("Observing"),
         _ => None,
     }
 }
@@ -566,6 +567,8 @@ mod tests {
         assert_eq!(AGED[level("confirmed")], "confirmed");
         assert_eq!(AGED[level("none")], "too old to trust");
         assert_eq!(still("holding"), Some("Holding"));
+        assert_eq!(still("observing"), Some("Observing"));
+        assert_eq!(still("reorganizing"), Some("Reorganizing"));
         assert_eq!(still("moving"), None);
         assert_eq!(dash("confirmed"), "");
     }

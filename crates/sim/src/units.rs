@@ -68,6 +68,15 @@ impl Strength {
         }
     }
 
+    /// One step stronger. Fresh stays fresh.
+    pub fn stronger(self) -> Strength {
+        match self {
+            Strength::Fresh | Strength::Pressured => Strength::Fresh,
+            Strength::Depleted => Strength::Pressured,
+            Strength::Broken => Strength::Depleted,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Strength::Fresh => "fresh",
@@ -88,6 +97,15 @@ pub enum Readiness {
 }
 
 impl Readiness {
+    /// One step nearer steady: shaken to recovering, recovering to
+    /// steady. Steady stays steady.
+    pub fn recovered(self) -> Readiness {
+        match self {
+            Readiness::Shaken => Readiness::Recovering,
+            Readiness::Recovering | Readiness::Steady => Readiness::Steady,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Readiness::Steady => "steady",
@@ -133,6 +151,8 @@ pub enum Posture {
     Attacking,
     Withdrawing,
     Reorganizing,
+    /// Watching closely from where it stands, on a terrain map.
+    Observing,
 }
 
 impl Posture {
@@ -144,6 +164,7 @@ impl Posture {
             Posture::Attacking => "attacking",
             Posture::Withdrawing => "withdrawing",
             Posture::Reorganizing => "reorganizing",
+            Posture::Observing => "observing",
         }
     }
 

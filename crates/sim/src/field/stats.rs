@@ -2,7 +2,7 @@
 //! Unit and terrain stats: `data/rules/stats.toml`.
 //!
 //! Every number in the file is a placeholder for the rule owner to set,
-//! listed as S1 to S11 in `crates/README.md`:
+//! listed as S1 to S13 in `crates/README.md`:
 //!
 //! - **S1, speed:** each way of moving on land (on foot, wheeled, tracked)
 //!   has a speed on each kind of road and on each kind of land cover, and
@@ -34,6 +34,11 @@
 //! - **S11, the dark:** how much longer moving takes in twilight and at
 //!   night, and how far units see then, as for weather. [`super::light`]
 //!   says when it is light.
+//! - **S12, watching:** how much farther a unit that observes sees than
+//!   one that holds, and how much less far one that reorganizes.
+//! - **S13, recovery:** how long a unit out of contact takes to get back
+//!   a step of readiness, holding or reorganizing, and a step of
+//!   strength, reorganizing. [`super::recovery`] applies them.
 //!
 //! The crossing rules themselves are the rule owner's (4 December 2026):
 //! a road bridge carries everyone, a footbridge or a path only people on
@@ -50,6 +55,7 @@ use serde::{Deserialize, Serialize};
 use super::light::Light;
 use crate::error::{parse_toml, read_file};
 use crate::rules::ConditionKind;
+use crate::units::Posture;
 use crate::{Error, Result};
 
 /// Seconds per metre at 1 km/h.
@@ -490,6 +496,69 @@ pub struct ControlRules {
     pub protected_m: f64,
 }
 
+/// S12: how closely a unit watches, by what it does where it stands.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchRules {
+    /// A unit that observes sees this many times as far as one that
+    /// holds.
+    pub observing: f64,
+    /// A unit that reorganizes sees this share of the distance one that
+    /// holds sees.
+    pub reorganizing: f64,
+}
+
+impl WatchRules {
+    /// How many times as far as a holding unit a unit in this posture
+    /// sees.
+    pub fn factor(&self, posture: Posture) -> f64 {
+        match posture {
+            Posture::Observing => self.observing,
+            Posture::Reorganizing => self.reorganizing,
+            _ => 1.0,
+        }
+    }
+
+    fn check(&self) -> std::result::Result<(), String> {
+        if !(self.observing.is_finite() && self.observing >= 1.0) {
+            return Err(
+                "observing must be at least 1: watching closely never shortens sight".into(),
+            );
+        }
+        if !(self.reorganizing.is_finite() && self.reorganizing > 0.0 && self.reorganizing <= 1.0) {
+            return Err("reorganizing must be above 0 and at most 1".into());
+        }
+        Ok(())
+    }
+}
+
+/// S13: recovery out of contact, in whole minutes a step.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryRules {
+    /// A step of readiness, for a unit that holds.
+    pub holding_minutes: u32,
+    /// A step of readiness, for a unit that reorganizes.
+    pub reorganizing_minutes: u32,
+    /// A step of strength, for a steady unit that reorganizes.
+    pub strength_minutes: u32,
+}
+
+impl RecoveryRules {
+    fn check(&self) -> std::result::Result<(), String> {
+        for (name, value) in [
+            ("holding_minutes", self.holding_minutes),
+            ("reorganizing_minutes", self.reorganizing_minutes),
+            ("strength_minutes", self.strength_minutes),
+        ] {
+            if value == 0 {
+                return Err(format!("{name} must be above 0"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// S6: a type of unit.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -616,6 +685,8 @@ pub struct Stats {
     pub sight: SightRules,
     pub contact: ContactRules,
     pub control: ControlRules,
+    pub watch: WatchRules,
+    pub recovery: RecoveryRules,
     pub types: BTreeMap<String, UnitType>,
 }
 
@@ -680,6 +751,10 @@ impl Stats {
                 return Err(format!("[control]: {name} must be above 0"));
             }
         }
+        self.watch.check().map_err(|e| format!("[watch]: {e}"))?;
+        self.recovery
+            .check()
+            .map_err(|e| format!("[recovery]: {e}"))?;
         if self.types.is_empty() {
             return Err("there are no unit types".into());
         }
@@ -853,5 +928,32 @@ mod tests {
         let bad = text.replace("hold_m = 100", "hold_m = -1");
         let e = Stats::parse(&bad).unwrap_err().to_string();
         assert!(e.contains("[control]: hold_m must be above 0"), "{e}");
+        let bad = text.replace("observing = 1.5", "observing = 0.9");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("[watch]: observing must be at least 1"), "{e}");
+        let bad = text.replace("reorganizing = 0.5", "reorganizing = 0");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("[watch]: reorganizing must be above 0"), "{e}");
+        let bad = text.replace("strength_minutes = 120", "strength_minutes = 0");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(
+            e.contains("[recovery]: strength_minutes must be above 0"),
+            "{e}"
+        );
+        let bad = text.replace("holding_minutes = 60", "holding_minutes = 1.5");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("holding_minutes"), "{e}");
+    }
+
+    #[test]
+    fn watching_and_recovery_are_read() {
+        let s = stats();
+        assert_eq!(s.watch.factor(Posture::Observing), 1.5);
+        assert_eq!(s.watch.factor(Posture::Reorganizing), 0.5);
+        assert_eq!(s.watch.factor(Posture::Holding), 1.0);
+        assert_eq!(s.watch.factor(Posture::Attacking), 1.0);
+        assert_eq!(s.recovery.holding_minutes, 60);
+        assert_eq!(s.recovery.reorganizing_minutes, 30);
+        assert_eq!(s.recovery.strength_minutes, 120);
     }
 }

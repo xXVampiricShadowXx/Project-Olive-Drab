@@ -699,7 +699,12 @@ Orders, one a line: the side, the unit, then what it does.
   nato N1 move FE 5371 9758 via FE 5300 9700 taking 30
   russia R2 hold on contact withdraw
   nato N4 hold on contact hold withdraw at depleted withdraw to FE 5300 9800
+  nato N3 observe on contact withdraw
+  nato N5 reorganize
   nato N6 leave road 653 west, toward Suwałki
+Hold, observe and reorganize keep the unit where it is. Observing, it sees
+farther. Reorganizing, it gets back readiness sooner than holding, then
+strength, but sees less far.
 An order can go on with:
   via REF               pass this grid reference on the way; give it again
                         for more
@@ -731,6 +736,9 @@ struct OrderJson {
     side: Side,
     order: OrderText,
 }
+
+/// The orders a unit can be given, in words.
+const ORDERS: &str = "move, hold, observe, reorganize or leave";
 
 /// Words that start a part of a typed order.
 const KEYWORDS: [&str; 6] = ["via", "taking", "on", "as", "purpose", "withdraw"];
@@ -813,12 +821,14 @@ fn parse_command(line: &str) -> Result<Command, String> {
     let (unit, _) = rest.next().ok_or("name the unit after the side")?;
     let (action, _) = rest
         .next()
-        .ok_or("say what the unit does: move, hold or leave")?;
+        .ok_or_else(|| format!("say what the unit does: {ORDERS}"))?;
     let action = match action.to_lowercase().as_str() {
         "move" => ActionKind::Move,
         "hold" => ActionKind::Hold,
+        "observe" => ActionKind::Observe,
+        "reorganize" | "reorganise" => ActionKind::Reorganize,
         "leave" => ActionKind::Leave,
-        other => return Err(format!("\"{other}\" is not an order: move, hold or leave")),
+        other => return Err(format!("\"{other}\" is not an order: {ORDERS}")),
     };
     let rest: Vec<(&str, bool)> = rest.collect();
     let mut order = OrderText::new(unit, action);
@@ -853,7 +863,7 @@ fn parse_command(line: &str) -> Result<Command, String> {
             order.by = Some(by);
             i = j;
         }
-        ActionKind::Hold => {}
+        ActionKind::Hold | ActionKind::Observe | ActionKind::Reorganize => {}
     }
     while let Some(&(word, _)) = rest.get(i) {
         i += 1;
@@ -1148,6 +1158,16 @@ mod tests {
         let (_, o) = order(r#"{"side":"nato","order":{"unit":"N1","action":"hold"}}"#);
         assert_eq!(o, OrderText::new("N1", ActionKind::Hold));
 
+        let (_, o) = order("nato N3 observe on contact withdraw");
+        let mut observe = OrderText::new("N3", ActionKind::Observe);
+        observe.on_contact = hold.on_contact.clone();
+        assert_eq!(o, observe);
+        for line in ["nato N5 reorganize", "nato N5 Reorganise"] {
+            assert_eq!(order(line).1, OrderText::new("N5", ActionKind::Reorganize));
+        }
+        let (_, o) = order(r#"{"side":"nato","order":{"unit":"N5","action":"reorganize"}}"#);
+        assert_eq!(o.action, ActionKind::Reorganize);
+
         assert_eq!(parse_command("  "), Ok(Command::Nothing));
         assert_eq!(parse_command("help"), Ok(Command::Help));
         assert_eq!(parse_command("quit"), Ok(Command::Quit));
@@ -1162,10 +1182,13 @@ mod tests {
                 "\"blue\" is not a side: an order starts with nato or russia",
             ),
             ("nato", "name the unit after the side"),
-            ("nato N1", "say what the unit does: move, hold or leave"),
+            (
+                "nato N1",
+                "say what the unit does: move, hold, observe, reorganize or leave",
+            ),
             (
                 "nato N1 dig",
-                "\"dig\" is not an order: move, hold or leave",
+                "\"dig\" is not an order: move, hold, observe, reorganize or leave",
             ),
             (
                 "nato N1 move",

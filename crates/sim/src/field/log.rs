@@ -18,7 +18,7 @@ use crate::events::{Visibility, capitalized, list};
 use crate::judgment::{BandCall, Sight};
 use crate::orders::Response;
 use crate::rules::ConditionKind;
-use crate::units::{Side, UnitId};
+use crate::units::{Readiness, Side, Strength, UnitId};
 
 /// A contact's number, from 1.
 pub type ContactId = u32;
@@ -103,6 +103,21 @@ pub enum Event {
         leaves_by: Option<String>,
     },
     HoldOrdered {
+        order: String,
+        unit: UnitId,
+        at: String,
+        replaces: Option<String>,
+    },
+    /// An order to stand and watch closely: the unit sees farther (S12).
+    ObserveOrdered {
+        order: String,
+        unit: UnitId,
+        at: String,
+        replaces: Option<String>,
+    },
+    /// An order to stand and reorganize: out of contact the unit gets
+    /// back readiness, then strength (S13).
+    ReorganizeOrdered {
         order: String,
         unit: UnitId,
         at: String,
@@ -305,6 +320,24 @@ pub enum Event {
         /// 40 m from Kościół (church)`.
         near: Vec<String>,
     },
+    /// A unit resting out of contact gets back a step of readiness (S13).
+    ReadinessRecovered {
+        unit: UnitId,
+        from: Readiness,
+        to: Readiness,
+    },
+    /// A steady unit reorganizing out of contact gets back a step of
+    /// strength (S13).
+    StrengthRecovered {
+        unit: UnitId,
+        from: Strength,
+        to: Strength,
+    },
+    /// A unit that reorganizes is steady and fresh: it holds.
+    ReorganizeFinished {
+        unit: UnitId,
+        at: String,
+    },
     OrderClosed {
         order: String,
         unit: UnitId,
@@ -435,6 +468,17 @@ fn light_until(now: Light, next: Option<&NextLight>) -> String {
     format!("{state} until {change} at {}", next.at)
 }
 
+/// An order to hold, observe or reorganize where the unit stands, in
+/// words: `task` is what the unit does, such as `N1 holds at FE 5374
+/// 9773`.
+fn stand_text(order: &str, task: &str, replaces: &Option<String>) -> String {
+    let mut text = format!("Order {order} accepted: {task}.");
+    if let Some(r) = replaces {
+        text += &format!(" It stops there. Replaces order {r}.");
+    }
+    text
+}
+
 impl Event {
     /// The unit the event is about, if it is about one of the units
     /// whose side sees it.
@@ -442,6 +486,11 @@ impl Event {
         match self {
             Event::MoveOrdered { unit, .. }
             | Event::HoldOrdered { unit, .. }
+            | Event::ObserveOrdered { unit, .. }
+            | Event::ReorganizeOrdered { unit, .. }
+            | Event::ReadinessRecovered { unit, .. }
+            | Event::StrengthRecovered { unit, .. }
+            | Event::ReorganizeFinished { unit, .. }
             | Event::AlreadyThere { unit, .. }
             | Event::OrderWaits { unit, .. }
             | Event::OrderReturned { unit, .. }
@@ -563,12 +612,31 @@ impl Event {
                 unit,
                 at,
                 replaces,
-            } => {
-                let mut text = format!("Order {order} accepted: {unit} holds at {at}.");
-                if let Some(r) = replaces {
-                    text += &format!(" It stops there. Replaces order {r}.");
-                }
-                text
+            } => stand_text(order, &format!("{unit} holds at {at}"), replaces),
+            Event::ObserveOrdered {
+                order,
+                unit,
+                at,
+                replaces,
+            } => stand_text(order, &format!("{unit} observes from {at}"), replaces),
+            Event::ReorganizeOrdered {
+                order,
+                unit,
+                at,
+                replaces,
+            } => stand_text(order, &format!("{unit} reorganizes at {at}"), replaces),
+            Event::ReadinessRecovered { unit, from, to } => format!(
+                "{unit} recovers readiness: now {}, no longer {}.",
+                to.label(),
+                from.label()
+            ),
+            Event::StrengthRecovered { unit, from, to } => format!(
+                "{unit} recovers strength: now {}, no longer {}.",
+                to.label(),
+                from.label()
+            ),
+            Event::ReorganizeFinished { unit, at } => {
+                format!("{unit} has finished reorganizing: steady and fresh, it holds at {at}.")
             }
             Event::AlreadyThere {
                 order,

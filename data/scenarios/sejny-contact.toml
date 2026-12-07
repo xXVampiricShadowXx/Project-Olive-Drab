@@ -103,7 +103,10 @@ until = "10:30"
 # `withdraw_to`, where it withdraws to. A unit whose side knows of an enemy
 # near that place, or with no place named, falls back away from the enemy
 # (J6). A unit with no instruction takes the default response for its
-# position (J5) when a response window closes.
+# position (J5) when a response window closes. Besides `hold`, `observe`
+# and `reorganize` stop a unit where it is: observing, it sees farther;
+# reorganizing, it gets back its readiness and strength out of contact
+# (S12 and S13).
 
 [[orders]]
 at = "08:00"

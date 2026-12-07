@@ -20,6 +20,8 @@
 //! NATO holds at the start, and the day ends with a result on them. Each
 //! side has ways on and off the map, on its edge: units come onto the map
 //! by them during the day, and leave it by them in a formal withdrawal.
+//! Out of contact, units hold, observe or reorganize, and get back their
+//! readiness and strength.
 //!
 //! ## How a run works
 //!
@@ -32,7 +34,7 @@
 //! 3. [`World::run`] jumps from one scheduled moment to the next, to the
 //!    second: an order arrives, a unit reaches a river crossing, a unit
 //!    arrives, a unit comes onto the map, a response window closes, an
-//!    exchange is due. While a unit moves, an enemy is in view or a
+//!    exchange is due, a resting unit recovers a step. While a unit moves, an enemy is in view or a
 //!    contact is open, units look about them every
 //!    [`world::LOOK_EVERY_S`] seconds. In between, each unit's position
 //!    is worked out from its route, so it can be asked for at any moment.
@@ -46,7 +48,7 @@
 //!
 //! | Rule | Module |
 //! |---|---|
-//! | Unit and terrain stats, S1 to S11 | [`stats`], numbers in `data/rules/stats.toml` |
+//! | Unit and terrain stats, S1 to S13 | [`stats`], numbers in `data/rules/stats.toml` |
 //! | Day and night from the real sun (L1) | [`light`] |
 //! | Crossing rules: bridges, footbridges, fords, rivers and lakes | [`costmap`] |
 //! | Routes, slope and the time a move takes | [`route`] |
@@ -54,8 +56,9 @@
 //! | Each side's reports and picture of the enemy | [`picture`] |
 //! | When a contact starts (J1), its exchanges, falling back (J6) | [`contact`] |
 //! | Objectives, who holds them, the day's result, fire on protected sites (C1 to C5) | [`control`] |
+//! | Recovery out of contact: readiness and strength (S13) | [`recovery`] |
 //! | Scenario files on a terrain map, and each side's ways on and off it | [`scenario`] |
-//! | Orders, moving units, coming onto the map and leaving it, looking about | [`world`] |
+//! | Orders, moving units, coming onto the map and leaving it, looking about, how closely units watch (S12) | [`world`] |
 //! | The event log, and who may see each entry | [`log`] |
 //! | Saving a world as its orders, and playing it again | [`journal`] |
 
@@ -66,6 +69,7 @@ pub mod journal;
 pub mod light;
 pub mod log;
 pub mod picture;
+pub mod recovery;
 pub mod route;
 pub mod scenario;
 pub mod sight;
