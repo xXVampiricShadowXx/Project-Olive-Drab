@@ -7,8 +7,8 @@ movement/reporting, conditional handoff, and event closeout checks.
 Neither is a human playtest or evidence of enjoyment or balance.
 Keep the two sign-offs distinct; an unresolved failure blocks readiness
 unless a temporary workaround is recorded and accepted.
-The [operating procedure](../reference/prototype/operating-procedure.md)
-and [contact procedure](../reference/prototype/contact-and-combat.md)
+The [operating procedure](../../../reference/prototype/operating-procedure.md)
+and [contact procedure](../../../reference/prototype/contact-and-combat.md)
 remain the rules authority.
 
 ## Dry run

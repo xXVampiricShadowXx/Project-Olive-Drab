@@ -2,7 +2,7 @@
 
 Use this non-authoritative scope and evidence aid with the
 [GM preparation route](index.md#prepare-in-this-order). The
-[governing prototype sources](../reference/prototype/index.md) remain
+[governing prototype sources](../../../reference/prototype/index.md) remain
 authoritative. Scope, acceptance, rationale, and closeout remain separate
 sections so a setup failure cannot be mistaken for a rules result.
 
@@ -10,9 +10,9 @@ sections so a setup failure cannot be mistaken for a rules result.
 
 This is a navigation and acceptance aid for the existing first human test, not
 a new scenario or rules authority. Use the complete
-[Prototype Packet Index](../reference/prototype/index.md#prototype-packet) and its linked documents
+[Prototype Packet Index](../../../reference/prototype/index.md#prototype-packet) and its linked documents
 to prepare and run the session. The packet index and
-[Rule-Owner Decisions](../decisions/rule-owner-decisions.md) page identify the
+[Rule-Owner Decisions](../../../decisions/rule-owner-decisions.md) page identify the
 recorded clarifications and their related rule text. For a plain-language,
 role-by-role guide for commanders, the GM, and observers, see the
 [player playtest packet](../learn/index.md).
@@ -32,13 +32,13 @@ role-by-role guide for commanders, the GM, and observers, see the
   and rulings using the existing procedures.
 
 The sources for these boundaries are the
-[scenario](../reference/prototype/scenario.md),
-[roles](../reference/prototype/roles-and-command.md),
-[map](../reference/prototype/map-and-terrain.md),
-[operating procedure](../reference/prototype/operating-procedure.md),
-[timing aid](../reference/prototype/timing.md),
-[control and victory conditions](../reference/prototype/control-and-victory.md), and
-[contact procedure](../reference/prototype/contact-and-combat.md).
+[scenario](../../../reference/prototype/scenario.md),
+[roles](../../../reference/prototype/roles-and-command.md),
+[map](../../../reference/prototype/map-and-terrain.md),
+[operating procedure](../../../reference/prototype/operating-procedure.md),
+[timing aid](../../../reference/prototype/timing.md),
+[control and victory conditions](../../../reference/prototype/control-and-victory.md), and
+[contact procedure](../../../reference/prototype/contact-and-combat.md).
 
 ### Quick start and acceptance: Run the existing packet
 
@@ -52,7 +52,7 @@ The sources for these boundaries are the
    procedure beyond the linked rules and aids.
 3. At the Day 1 22:00 boundary, perform the final control-state check and close
    the session under the existing
-   [end-of-scenario procedure](../reference/prototype/control-and-victory.md).
+   [end-of-scenario procedure](../../../reference/prototype/control-and-victory.md).
 
 ### Quick start and acceptance: Acceptance crosswalk
 
@@ -62,20 +62,20 @@ a new pass/fail mechanic.
 
 | Acceptance area | Confirm against existing evidence | Authority |
 |---|---|---|
-| Day and participants | Setup identifies Day 1, 08:00–22:00, one company commander per side, and one GM. | [Scenario](../reference/prototype/scenario.md); [roles](../reference/prototype/roles-and-command.md) |
-| Map and objective | The map matches Brackenford's named 6-by-5 sectors; the stated objective and final control check use the published rules. | [Map](../reference/prototype/map-and-terrain.md); [control and victory](../reference/prototype/control-and-victory.md) |
-| Company representation | Each side's recorded 1–4 echelon count is represented by the corresponding subordinate-unit markers. | [Scenario](../reference/prototype/scenario.md); [GM setup](setup-and-readiness.md#setup-checklist) |
-| Routine movement | Timed routine movement uses the existing route and terrain aid; cases outside routine uncontested movement go to the GM procedure. | [Timing aid](../reference/prototype/timing.md); [operating procedure](../reference/prototype/operating-procedure.md) |
-| Communication and adjudication | Orders, reports, contacts, and temporary rulings follow the existing GM-visible channels and records; contacts use the published adjudication procedure. | [Operating procedure](../reference/prototype/operating-procedure.md); [dry run](communication-rehearsal.md#dry-run); [contact procedure](../reference/prototype/contact-and-combat.md) |
-| Test close | The GM records the final Day 1 control state and applies the existing first-test result procedure at 22:00. | [Control and victory](../reference/prototype/control-and-victory.md); [operating procedure](../reference/prototype/operating-procedure.md) |
+| Day and participants | Setup identifies Day 1, 08:00–22:00, one company commander per side, and one GM. | [Scenario](../../../reference/prototype/scenario.md); [roles](../../../reference/prototype/roles-and-command.md) |
+| Map and objective | The map matches Brackenford's named 6-by-5 sectors; the stated objective and final control check use the published rules. | [Map](../../../reference/prototype/map-and-terrain.md); [control and victory](../../../reference/prototype/control-and-victory.md) |
+| Company representation | Each side's recorded 1–4 echelon count is represented by the corresponding subordinate-unit markers. | [Scenario](../../../reference/prototype/scenario.md); [GM setup](setup-and-readiness.md#setup-checklist) |
+| Routine movement | Timed routine movement uses the existing route and terrain aid; cases outside routine uncontested movement go to the GM procedure. | [Timing aid](../../../reference/prototype/timing.md); [operating procedure](../../../reference/prototype/operating-procedure.md) |
+| Communication and adjudication | Orders, reports, contacts, and temporary rulings follow the existing GM-visible channels and records; contacts use the published adjudication procedure. | [Operating procedure](../../../reference/prototype/operating-procedure.md); [dry run](communication-rehearsal.md#dry-run); [contact procedure](../../../reference/prototype/contact-and-combat.md) |
+| Test close | The GM records the final Day 1 control state and applies the existing first-test result procedure at 22:00. | [Control and victory](../../../reference/prototype/control-and-victory.md); [operating procedure](../../../reference/prototype/operating-procedure.md) |
 
 ### Quick start and acceptance: Unsettled questions
 
 This aid does not resolve ambiguities or establish precedence, appeal limits,
 visibility delays, offline-queue rules, contest mechanics, or other rules.
 Any unresolved edge case remains open; refer to the existing
-[GM disputed-ruling guidance](../reference/prototype/roles-and-command.md) and
-[operating procedure](../reference/prototype/operating-procedure.md). Do not derive a
+[GM disputed-ruling guidance](../../../reference/prototype/roles-and-command.md) and
+[operating procedure](../../../reference/prototype/operating-procedure.md). Do not derive a
 new rule from this guide.
 ## Duration rationale
 

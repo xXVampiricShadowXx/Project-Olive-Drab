@@ -1,23 +1,20 @@
 # Documentation
 
-**First-time commander? Go to [Learn to play](learn/index.md)**, which is three
-short pages. This page is a catalog for finding things, not a reading list.
-The rules pages under `reference/` are authoritative.
+New here? Start with the [README](../README.md). This page lists the rest of
+the documentation by purpose.
 
 | You need | Go to |
 |---|---|
-| Learn the first test | [Player learning route](learn/index.md) |
-| Prepare or run a session | [GM route](gm/index.md) |
-| Observe a playtest | [Observer guide](templates/observer-guide.md) |
-| Look up a rule during play | [Quick reference](reference/quick-reference.md), [glossary](reference/glossary.md), [governing prototype catalog](reference/prototype/index.md) |
-| Blank forms | [Commander sheets](templates/commander-role-sheets.md), [briefing](templates/scenario-briefing.md), [operational records](templates/operational-records.md), [playtest report](templates/playtest-report.md) |
-| Understand the broader game | [Game concept](project/game-concept.md), [roadmap](project/roadmap.md) |
-| Check recorded decisions | [Rule-owner decisions](decisions/rule-owner-decisions.md), [design notes](decisions/design-notes.md) |
-| Revisit evidence or optional rehearsal | [AI dry run](history/2026-09-08-brackenford-ai-rules-operations-dry-run.md), [situation-band evidence](history/2026-09-10-situation-band-rehearsal-evidence.md), [fictional example](history/examples/filled-fictional-example-packet.md), [AI rehearsal](history/rehearsals/phase-4-ai-rules-operations-playtest.md), [seven-day solo rehearsal](history/rehearsals/solo-gm-seven-day-rehearsal.md) |
-| Contribute safely | [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md), [conduct](../CODE_OF_CONDUCT.md), [licenses](../LICENSING.md) |
+| What the game is meant to be | [Game concept](project/game-concept.md) |
+| Where it stands and what comes next | [Roadmap](project/roadmap.md) |
+| How the code works, and how to run it | [Game code guide](../crates/README.md) |
+| The rules the engine plays | [Rules](reference/prototype/index.md), [glossary](reference/glossary.md) |
+| Recorded decisions and unfinished ideas | [Rule-owner decisions](decisions/rule-owner-decisions.md), [design notes](decisions/design-notes.md) |
+| How to contribute | [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md), [conduct](../CODE_OF_CONDUCT.md), [licenses](../LICENSING.md) |
+| The dropped tabletop game | [Archive](archive/tabletop/index.md) |
 
-History and optional rehearsals are not current readiness evidence or
-first-test prerequisites. Snapshot/release preparation is
-[optional administration](project/snapshot-and-release-preparation.md), not
-permission to publish a release. Live Wiki navigation is a convenience;
-the repository remains the source of authority.
+The rules were written for the tabletop game, which a game master would
+have run. The engine plays them, standing in for the game master. Where
+they leave a call to the game master's judgment, the engine uses a
+placeholder formula; the game code guide lists them, with every open
+question.

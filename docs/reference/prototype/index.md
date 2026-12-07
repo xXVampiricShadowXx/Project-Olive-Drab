@@ -1,9 +1,16 @@
 # Governing prototype sources and packet materials
 
+> These rules were written for the tabletop game, which was dropped in
+> December 2026. The video game's rules engine plays them, standing in for
+> the game master. Where they leave a call to the game master's judgment,
+> the engine uses a placeholder formula: see the
+> [game code guide](../../../crates/README.md#placeholder-formulas). The
+> learning and GM pages linked below are [archived](../../archive/tabletop/index.md).
+
 This catalog preserves the prototype's rule coverage and full packet.
 It is not a required cover-to-cover player course:
-[players learn here](../../learn/index.md), and
-[GMs prepare here](../../gm/index.md#prepare-in-this-order).
+[players learn here](../../archive/tabletop/learn/index.md), and
+[GMs prepare here](../../archive/tabletop/gm/index.md#prepare-in-this-order).
 Use the rule documents below as authority, not learning summaries.
 
 ## Rules coverage
@@ -79,7 +86,7 @@ are listed on the [Rule-Owner Decisions](../../decisions/rule-owner-decisions.md
 
 This is the **assembled packet** for the **first human test**: one company
 vs. one company, one company commander per side, and one GM, on Day 1 only.
-The [GM route](../../gm/index.md#prepare-in-this-order) sets the order of
+The [GM route](../../archive/tabletop/gm/index.md#prepare-in-this-order) sets the order of
 preparation. Project status is in the [roadmap](../../project/roadmap.md).
 
 ### Prototype packet: Material catalog
@@ -96,14 +103,14 @@ when to use each source, form, and aid.
 6. [Control and victory conditions](control-and-victory.md) — the published result test.
 7. [Prototype operating procedure](operating-procedure.md) — clock, orders, reports, and continuity.
 8. [Timing and action aids](timing.md) — routine movement and action times.
-9. [GM setup checklist](../../gm/setup-and-readiness.md#setup-checklist) — prepare and start a session.
-10. [Initial scenario briefing template](../../templates/scenario-briefing.md) — fill and deliver the opening briefings.
-11. [Communication and order dry run](../../gm/communication-rehearsal.md#dry-run) — verify channels, orders, reports, and freeze/restart handling.
-12. [Final GM preflight and readiness checklist](../../gm/setup-and-readiness.md#final-preflight) — make the final go/no-go decision.
+9. [GM setup checklist](../../archive/tabletop/gm/setup-and-readiness.md#setup-checklist) — prepare and start a session.
+10. [Initial scenario briefing template](../../archive/tabletop/templates/scenario-briefing.md) — fill and deliver the opening briefings.
+11. [Communication and order dry run](../../archive/tabletop/gm/communication-rehearsal.md#dry-run) — verify channels, orders, reports, and freeze/restart handling.
+12. [Final GM preflight and readiness checklist](../../archive/tabletop/gm/setup-and-readiness.md#final-preflight) — make the final go/no-go decision.
 13. [Prototype combat and contested actions](contact-and-combat.md) — resolve contact without a full combat simulation.
-14. [Commander role sheets](../../templates/commander-role-sheets.md) — hand one private sheet to each commander.
+14. [Commander role sheets](../../archive/tabletop/templates/commander-role-sheets.md) — hand one private sheet to each commander.
 15. [Prototype roleplay layer](roleplay.md) — create a lightweight commander identity and run safe, bounded roleplay.
-16. [Quick reference](../quick-reference.md) — keep visible during play.
+16. [Quick reference](../../archive/tabletop/quick-reference.md) — keep visible during play.
 
 ### Prototype packet: Required physical or shared materials
 
@@ -128,6 +135,6 @@ The group must prepare the shared digital map from the authoritative ASCII speci
 Complete the briefing template, run the communication and order dry run, and pass
 the final GM preflight before accepting the first operational order.
 
-The [GM route](../../gm/index.md#prepare-in-this-order) links the readiness
+The [GM route](../../archive/tabletop/gm/index.md#prepare-in-this-order) links the readiness
 guide, communication rehearsal, participant briefing, packet manifest, and
-preparation tooling. Players start with [Learn to play](../../learn/index.md).
+preparation tooling. Players start with [Learn to play](../../archive/tabletop/learn/index.md).

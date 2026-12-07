@@ -1,6 +1,6 @@
 # Feedback, Issue, and Revision Framework
 
-Use the [playtest report template](../templates/playtest-report.md) for the
+Use the [playtest report template](templates/playtest-report.md) for the
 complete record. This framework turns an observation into a traceable issue
 without silently changing a rule.
 
@@ -17,13 +17,13 @@ without silently changing a rule.
 
 Use the repository's existing issue forms:
 
-- [Playtest finding](../../.github/ISSUE_TEMPLATE/playtest_finding.yml) for
+- [Playtest finding](../../../.github/ISSUE_TEMPLATE/playtest_finding.yml) for
   observed test evidence.
-- [Documentation inconsistency](../../.github/ISSUE_TEMPLATE/documentation_inconsistency.yml)
+- [Documentation inconsistency](../../../.github/ISSUE_TEMPLATE/documentation_inconsistency.yml)
   for conflicting or missing instructions.
-- [Rules question](../../.github/ISSUE_TEMPLATE/rules_question.yml) for
+- [Rules question](../../../.github/ISSUE_TEMPLATE/rules_question.yml) for
   unresolved interpretation.
-- [Feature/design proposal](../../.github/ISSUE_TEMPLATE/feature_design_proposal.yml)
+- [Feature/design proposal](../../../.github/ISSUE_TEMPLATE/feature_design_proposal.yml)
   only when evidence supports a deliberate rules or experience change.
 
 Link the issue from the report and preserve the original event record. Do not

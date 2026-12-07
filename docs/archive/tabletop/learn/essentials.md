@@ -14,15 +14,15 @@ One NATO commander and one Russia commander each direct an infantry
 subordinate unit; each has one **force marker** on the map. The count is
 recorded at setup and stays fixed. One neutral GM supervises. An optional
 Observer watches and documents; they are not a required fourth participant.
-See [scenario forces](../reference/prototype/scenario.md#initial-sides) and
-[first-test roles](../reference/prototype/roles-and-command.md#first-prototype-roles).
+See [scenario forces](../../../reference/prototype/scenario.md#initial-sides) and
+[first-test roles](../../../reference/prototype/roles-and-command.md#first-prototype-roles).
 
 The fictional town is **Brackenford**. Your objective is to secure and hold it
 through the final Day 1 check under the
-[published control rule](../reference/prototype/control-and-victory.md#primary-result-for-the-first-human-test).
+[published control rule](../../../reference/prototype/control-and-victory.md#primary-result-for-the-first-human-test).
 This is an infantry-only test, not a full combat simulation: no vehicles,
 artillery, air support, cyberwarfare, national politics, or detailed equipment.
-See [packet boundaries](../reference/prototype/index.md#prototype-packet-packet-boundaries).
+See [packet boundaries](../../../reference/prototype/index.md#prototype-packet-packet-boundaries).
 
 ## When you play
 
@@ -31,9 +31,9 @@ one scenario-clock minute; no calendar dates are fixed by the rules. You may
 check in briefly or stay longer: the GM processes accepted orders while you
 are away. At 22:00 the GM checks the final control state and closes the
 session. Orders and response deadlines do not continue past 22:00.
-Sources: [clock](../reference/prototype/operating-procedure.md#campaign-clock),
-[flexible attention](../reference/prototype/operating-procedure.md#command-hierarchy-and-unit-terminology),
-[closure](../reference/prototype/control-and-victory.md#end-of-scenario-procedure).
+Sources: [clock](../../../reference/prototype/operating-procedure.md#campaign-clock),
+[flexible attention](../../../reference/prototype/operating-procedure.md#command-hierarchy-and-unit-terminology),
+[closure](../../../reference/prototype/control-and-victory.md#end-of-scenario-procedure).
 
 ## Where you communicate
 
@@ -49,14 +49,14 @@ shared map, and notifications, and tells you when they're ready.
 Use the designated game channel and required fields for orders and reports.
 Personal direct messages are never orders, reports, rulings, map updates, or
 notifications. See
-[communication](../reference/prototype/operating-procedure.md#communication-and-chain-of-command).
+[communication](../../../reference/prototype/operating-procedure.md#communication-and-chain-of-command).
 
 ## What to notice
 
 Separate **what happened** from **what you think should change**: confusing
 fields, missed notifications, unclear authority, timing friction, meaningful
 or unmeaningful decisions, role gaps, accessibility or safety concerns.
-Record findings through the [feedback framework](../project/feedback-and-revisions.md)
+Record findings through the [feedback framework](../feedback-and-revisions.md)
 and [report template](../templates/playtest-report.md); remove names and personal
 details before wider sharing. A balance verdict is not required.
 

@@ -20,8 +20,8 @@ never rules, hidden information, resolution, or consent. It is optional:
 decline a prompt, fade to black, summarize, or request a neutral/lower-intensity
 presentation. Ask for an accessibility adjustment, break, or clarification
 at any time. Sources:
-[roleplay boundaries](../reference/prototype/roleplay.md#information-and-roleplay-boundaries),
-[safety](../reference/prototype/roleplay.md#safety-and-consent-expectations).
+[roleplay boundaries](../../../reference/prototype/roleplay.md#information-and-roleplay-boundaries),
+[safety](../../../reference/prototype/roleplay.md#safety-and-consent-expectations).
 
 ## Consent and real-life priority
 
@@ -38,7 +38,7 @@ at any time. Sources:
   Pausing is not failure, needs no apology, and must not create an in-game
   advantage or disadvantage.
 
-See [safety and consent expectations](../reference/prototype/roleplay.md#safety-and-consent-expectations).
+See [safety and consent expectations](../../../reference/prototype/roleplay.md#safety-and-consent-expectations).
 
 ## Information boundaries
 
@@ -53,14 +53,14 @@ notifications, and map updates. Use a display or role name. Do not share:
 
 Personal direct messages are not the game record. Keep your knowledge separate
 from your character's: "My commander does not know that." See
-[information boundaries](../reference/prototype/roleplay.md#information-and-roleplay-boundaries).
+[information boundaries](../../../reference/prototype/roleplay.md#information-and-roleplay-boundaries).
 
 ## Before starting
 
 Know your role, channel path, notification method, pause/hiatus signal, and
 how to contact the GM privately. The first test is **Day 1, 08:00-22:00**,
 closing after the final control-state check.
-See [clock](../reference/prototype/operating-procedure.md#campaign-clock).
+See [clock](../../../reference/prototype/operating-procedure.md#campaign-clock).
 
 No personal details, medical information, identity, availability beyond the
 handoff need, or reasons for a boundary are required.

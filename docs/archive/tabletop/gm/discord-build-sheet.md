@@ -1,7 +1,7 @@
 # Discord Build Sheet (Refs #14)
 
 This is a setup script for the human GM and server owner, not evidence that a
-server exists. The [operating procedure](../reference/prototype/operating-procedure.md)
+server exists. The [operating procedure](../../../reference/prototype/operating-procedure.md)
 and [readiness guide](setup-and-readiness.md#readiness-guide) govern communication and
 information release. Discord delivers messages; the GM's time-stamped registers
 remain authoritative. Use the first-test roles only: GM, NATO commander, Russia

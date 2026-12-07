@@ -12,7 +12,7 @@ Do not share that private material with the other side.
 
 ### Your role and authority
 
-From [what commanders do](../reference/prototype/roles-and-command.md#what-commanders-do)
+From [what commanders do](../../../reference/prototype/roles-and-command.md#what-commanders-do)
 and [shared commander instructions](../templates/commander-role-sheets.md#shared-commander-instructions):
 
 - You command **one infantry company** and directly control its **1–4 echelon
@@ -23,11 +23,11 @@ and [shared commander instructions](../templates/commander-role-sheets.md#shared
   confirmed fact.
 - You use the reference aids for **predictable, uncontested** actions. The GM
   handles contact, contest, hidden information, and edge cases
-  ([division of calculations](../reference/prototype/roles-and-command.md#division-of-calculations)).
+  ([division of calculations](../../../reference/prototype/roles-and-command.md#division-of-calculations)).
 - Before play, spend about five minutes on a light commander identity (name,
   style, motivation, one strength, one complication). It shapes how you play,
   **not** the rules or results
-  ([minimum commander creation](../reference/prototype/roleplay.md#minimum-commander-creation)).
+  ([minimum commander creation](../../../reference/prototype/roleplay.md#minimum-commander-creation)).
 
 ### Writing and sending orders
 
@@ -36,7 +36,7 @@ approved it for processing, not guaranteed success. A **standing behavior**
 is an instruction triggered by a stated situation while you are away.
 
 Send orders to the GM in your designated game channel using **every standard
-field** ([minimum order form](../reference/prototype/operating-procedure.md#minimum-order-form);
+field** ([minimum order form](../../../reference/prototype/operating-procedure.md#minimum-order-form);
 [order card](../templates/commander-role-sheets.md#order-card)):
 
 ```text
@@ -53,7 +53,7 @@ Behaviors (optional; one or more):
 Commander:
 ```
 
-Tips drawn from the [order lifecycle](../reference/prototype/operating-procedure.md#order-lifecycle):
+Tips drawn from the [order lifecycle](../../../reference/prototype/operating-procedure.md#order-lifecycle):
 
 - **One purpose per order**, addressed to one specific unit. The GM may assign
   the Order ID if you leave it blank.
@@ -67,7 +67,7 @@ Tips drawn from the [order lifecycle](../reference/prototype/operating-procedure
   non-conflicting concurrent action.
 - You may clarify an order before it starts. **A changed objective is a new
   order**, and you cannot rewrite an action after learning its result
-  ([fairness and continuity](../reference/prototype/operating-procedure.md#fairness-and-continuity-rules)).
+  ([fairness and continuity](../../../reference/prototype/operating-procedure.md#fairness-and-continuity-rules)).
 
 #### Standing behaviors (for when you step away)
 
@@ -75,7 +75,7 @@ You may attach behaviors to a movement or position order so a unit can act
 while you are away. The listed behaviors are **Continue, Prepare, Observe and
 report, Hold, Probe, Withdraw, and Engage**. Original behaviors need GM
 approval before acceptance. Each behavior must state
-([behaviors and standing orders](../reference/prototype/operating-procedure.md#behaviors-and-standing-orders)):
+([behaviors and standing orders](../../../reference/prototype/operating-procedure.md#behaviors-and-standing-orders)):
 
 ```text
 Trigger:
@@ -100,8 +100,8 @@ Use the labelled question format on your role sheet
 ### Timing basics
 
 Use the movement and routine-action tables in the
-[timing aid](../reference/prototype/timing.md#movement-aid) and
-[quick reference](../reference/quick-reference.md#common-actions--their-effects).
+[timing aid](../../../reference/prototype/timing.md#movement-aid) and
+[quick reference](../quick-reference.md#common-actions--their-effects).
 In short:
 
 - Times apply to **each ordered unit** moving along a known, uncontested route.
@@ -109,16 +109,16 @@ In short:
   next 15-minute multiple if needed. Do not use one terrain value for the
   whole route when sectors differ.
 - Weather and visibility adjustments are listed in
-  [conditions and adjustments](../reference/prototype/timing.md#conditions-and-adjustments).
+  [conditions and adjustments](../../../reference/prototype/timing.md#conditions-and-adjustments).
 - Times say **how long an uncontested attempt takes**, not that it succeeds.
 - You calculate route time, expected completion, and whether an order reaches
   22:00. You **do not** calculate hidden enemy positions, combat outcomes,
   surprise, or disputed control
-  ([what commanders calculate](../reference/prototype/timing.md#what-commanders-calculate)).
+  ([what commanders calculate](../../../reference/prototype/timing.md#what-commanders-calculate)).
 
 ### Reading the map and sectors
 
-From [town map and terrain sectors](../reference/prototype/map-and-terrain.md#map-identity-and-conventions):
+From [town map and terrain sectors](../../../reference/prototype/map-and-terrain.md#map-identity-and-conventions):
 
 - Brackenford is a **6-by-5 grid**: columns `A`–`F` (west to east), rows
   `1`–`5` (north to south). Each cell is a **named sector**, not a precise spot.
@@ -127,12 +127,12 @@ From [town map and terrain sectors](../reference/prototype/map-and-terrain.md#ma
 - The four map edges are the **named approaches** and the only off-map entry
   or exit points.
 - Each sector has a **terrain category** that sets its movement time
-  ([terrain table](../reference/prototype/map-and-terrain.md#named-sectors-and-terrain-categories)).
+  ([terrain table](../../../reference/prototype/map-and-terrain.md#named-sectors-and-terrain-categories)).
 - You see **your own** forces, public terrain, public control updates, and what
   your side has earned. Mark guesses as **suspected**; they never overwrite a
-  confirmed marker ([information layers](../reference/prototype/map-and-terrain.md#information-layers)).
+  confirmed marker ([information layers](../../../reference/prototype/map-and-terrain.md#information-layers)).
 - Reports use three confidence labels: **confirmed**, **reported**,
-  **suspected** ([reports and map updates](../reference/prototype/operating-procedure.md#reports-and-map-updates)).
+  **suspected** ([reports and map updates](../../../reference/prototype/operating-procedure.md#reports-and-map-updates)).
 
 Your permitted starting zone is private and comes in your private briefing.
 
@@ -144,38 +144,38 @@ an opponent there stays **suspected**, not confirmed.
 A **contact** needs a GM decision rather than routine timing alone.
 **Strength** (fresh, pressured, depleted, broken) and **readiness**
 (steady, shaken, recovering) are separate states; see
-[tracked states](../reference/prototype/contact-and-combat.md#what-this-procedure-tracks).
+[tracked states](../../../reference/prototype/contact-and-combat.md#what-this-procedure-tracks).
 
 The full procedure is in [prototype combat and contested
-actions](../reference/prototype/contact-and-combat.md). What you
+actions](../../../reference/prototype/contact-and-combat.md). What you
 need to know:
 
 - **Contact pauses** the active order for each affected unit; unrelated orders
-  continue ([pause and engagement state](../reference/prototype/contact-and-combat.md#pause-and-engagement-state)).
+  continue ([pause and engagement state](../../../reference/prototype/contact-and-combat.md#pause-and-engagement-state)).
   A distant or uncertain sighting may just be a report
-  ([contact triggers](../reference/prototype/contact-and-combat.md#contact-triggers)).
+  ([contact triggers](../../../reference/prototype/contact-and-combat.md#contact-triggers)).
 - You get a **separate contact report** with a Contact ID and a **decision
-  needed by** time ([information and report flow](../reference/prototype/contact-and-combat.md#information-and-report-flow)).
+  needed by** time ([information and report flow](../../../reference/prototype/contact-and-combat.md#information-and-report-flow)).
 - Choose one response: **Hold, Probe, Attack, Prepare, Reserve/commit, or
   Withdraw**, and state your objective, posture, and maximum commitment
-  ([decision menu](../reference/prototype/contact-and-combat.md#commander-decision-menu)).
+  ([decision menu](../../../reference/prototype/contact-and-combat.md#commander-decision-menu)).
 - When asked, submit your **engagement status** for each involved unit. The GM
   checks it against the record; it is a claim, not an automatic change
   ([engagement status submission](../templates/commander-role-sheets.md#engagement-status-submission)).
 - If your deadline passes, the GM uses your last accepted limits and fallback.
   Silence is never treated as an attack order
-  ([response deadlines](../reference/prototype/contact-and-combat.md#flexible-attention-and-response-deadlines)).
+  ([response deadlines](../../../reference/prototype/contact-and-combat.md#flexible-attention-and-response-deadlines)).
 - The GM resolves the exchange in a transparent sequence. You **see the dice
   rolls** that affect you, but not hidden facts or unrevealed situation bands
-  ([resolution sequence](../reference/prototype/contact-and-combat.md#transparent-gm-resolution-sequence)).
+  ([resolution sequence](../../../reference/prototype/contact-and-combat.md#transparent-gm-resolution-sequence)).
 - Consequences are graduated (time, position, readiness, strength, control,
   future options). A **broken** force cannot attack or contest a sector; a
   **depleted** force needs a recorded reorganization period before a
-  deliberate attack ([outcome guide](../reference/prototype/contact-and-combat.md#outcome-guide)).
+  deliberate attack ([outcome guide](../../../reference/prototype/contact-and-combat.md#outcome-guide)).
 
 ### Control and victory
 
-From [control and victory conditions](../reference/prototype/control-and-victory.md#control-state):
+From [control and victory conditions](../../../reference/prototype/control-and-victory.md#control-state):
 
 - **Town control** needs a credible infantry presence in **both central
   control pairs**: Market Square (`C3`/`D3`) and Town Hall Quarter
@@ -188,27 +188,27 @@ From [control and victory conditions](../reference/prototype/control-and-victory
 - Submitting an order, observing, or damaging an enemy marker does not by
   itself give control. Control changes when the GM resolves the action and
   updates the master map.
-- **At 22:00** ([first-test result](../reference/prototype/control-and-victory.md#primary-result-for-the-first-human-test)):
+- **At 22:00** ([first-test result](../../../reference/prototype/control-and-victory.md#primary-result-for-the-first-human-test)):
   town **controlled** = that side wins the primary objective; **contested** =
   draw on the primary objective; **uncontrolled** = neither side wins it.
 - Both secondary conditions (Preservation and Evacuation) are in play and
   published before the first order. After the game ends, the GM determines
   whether either side achieved either of them; they never override the
   primary objective
-  ([secondary conditions](../reference/prototype/control-and-victory.md#optional-secondary-conditions-for-testing)).
+  ([secondary conditions](../../../reference/prototype/control-and-victory.md#optional-secondary-conditions-for-testing)).
 - **Information discipline** is not a victory condition. It is a standing
   expectation throughout play. The GM records breaches and decides whether
   any consequence applies; no penalty is required, and optional examples are
   provided
-  ([consequences for breaches](../reference/prototype/control-and-victory.md#consequences-for-breaches)).
+  ([consequences for breaches](../../../reference/prototype/control-and-victory.md#consequences-for-breaches)).
 - The victory test is published before the first order
-  ([fairness safeguards](../reference/prototype/control-and-victory.md#fairness-safeguards)).
+  ([fairness safeguards](../../../reference/prototype/control-and-victory.md#fairness-safeguards)).
 
 ### If you step away
 
 You don't need to watch the game constantly. If a decision is due while
 you're away, the GM uses your last accepted order and its recorded fallback
-([urgent decisions](../reference/prototype/operating-procedure.md#urgent-decisions-and-response-windows)).
+([urgent decisions](../../../reference/prototype/operating-procedure.md#urgent-decisions-and-response-windows)).
 With one commander per side, nobody takes over your company while you're gone.
 
 ### Commander before-you-start checklist
@@ -224,12 +224,12 @@ With one commander per side, nobody takes over your company while you're gone.
       recorded approval.
 - [ ] I completed the five-minute commander identity and shared it with the GM.
 - [ ] I have the order card, status card, and
-      [quick reference](../reference/quick-reference.md) handy.
+      [quick reference](../quick-reference.md) handy.
 - [ ] I know the control rule and that the session ends at **Day 1, 22:00**.
 - [ ] I took part in the [communication and order dry
       run](../gm/communication-rehearsal.md#dry-run).
 
 **You're done reading.** Finish the checklist with your GM. You don't need
 the GM, admin, or history pages. Keep the
-[quick reference](../reference/quick-reference.md) and
-[glossary](../reference/glossary.md) open during play.
+[quick reference](../quick-reference.md) and
+[glossary](../../../reference/glossary.md) open during play.

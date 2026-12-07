@@ -8,7 +8,7 @@ does not establish new rules or certify external readiness.
 ## 3. Game Master (GM)
 
 You are **neutral**, keep the authoritative record, and do not play to win
-([what the game master does](../reference/prototype/roles-and-command.md#what-the-game-master-does)).
+([what the game master does](../../../reference/prototype/roles-and-command.md#what-the-game-master-does)).
 Results come from the scenario rules, aids, dice, or clearly stated judgment
 calls, not invention.
 
@@ -16,7 +16,7 @@ calls, not invention.
 
 The [GM preparation route](index.md#prepare-in-this-order) sequences these
 tasks before accepting the first operational order
-([packet index: before play](../reference/prototype/index.md#prototype-packet-before-play);
+([packet index: before play](../../../reference/prototype/index.md#prototype-packet-before-play);
 [quick start](test-scope-and-acceptance.md#quick-start-and-acceptance-run-the-existing-packet)):
 
 Use that route for setup, readiness, briefing, the dry run and human rehearsal,
@@ -38,11 +38,11 @@ provided by the repository. Mark them complete only when they actually exist
 | When | What | Source |
 |---|---|---|
 | Before role assignment, and again before the first order | Consent, safety, and participant briefing; collect each confirmation | [Participant briefing](../learn/consent-and-safety.md) |
-| Before the first active window | Five-minute commander identity prompts and roleplay boundaries | [Roleplay layer](../reference/prototype/roleplay.md#minimum-commander-creation) |
-| Before marker placement | Each side's private zone and readiness; review and record placement | [Starting zones](../reference/prototype/scenario.md#starting-zones-and-readiness) |
+| Before the first active window | Five-minute commander identity prompts and roleplay boundaries | [Roleplay layer](../../../reference/prototype/roleplay.md#minimum-commander-creation) |
+| Before marker placement | Each side's private zone and readiness; review and record placement | [Starting zones](../../../reference/prototype/scenario.md#starting-zones-and-readiness) |
 | Before the first order | Public briefing script and announcement | [Public briefing script](../templates/scenario-briefing.md#public-briefing-script) |
 | Before the first order | Each side's private briefing; commander confirms receipt | [Private side briefing](../templates/scenario-briefing.md#private-side-briefing) |
-| Before the first order | Primary objective and control rule, plus both secondary conditions, published to both commanders | [Fairness safeguards](../reference/prototype/control-and-victory.md#fairness-safeguards) |
+| Before the first order | Primary objective and control rule, plus both secondary conditions, published to both commanders | [Fairness safeguards](../../../reference/prototype/control-and-victory.md#fairness-safeguards) |
 | With the first order | The standard order fields, unchanged | [First-order reminder](../templates/scenario-briefing.md#first-order-reminder) |
 
 Never expose the master map, the opposing starting zone, GM-only conditions,
@@ -50,12 +50,12 @@ or unearned information in a briefing.
 
 ### During play and at 22:00
 
-- Follow the [active-window workflow](../reference/prototype/operating-procedure.md#game-master-active-window-workflow):
+- Follow the [active-window workflow](../../../reference/prototype/operating-procedure.md#game-master-active-window-workflow):
   time-stamp, acknowledge or return, start timers only on acceptance, validate
   behaviors, adjudicate contact, update the **master map first**, then send
   filtered updates.
 - At 22:00, follow the [end-of-scenario
-  procedure](../reference/prototype/control-and-victory.md#end-of-scenario-procedure):
+  procedure](../../../reference/prototype/control-and-victory.md#end-of-scenario-procedure):
   stop timers, resolve only what completed by the deadline, record the final
   map, check the result, send both sides the same public result and their
   private status, and preserve the logs.
@@ -83,7 +83,7 @@ From the [GM-only records and data handling guide](private-records.md):
 ### Rulings for uncovered edge cases
 
 When the packet does not cover a situation
-([fairness and disputed rulings](../reference/prototype/roles-and-command.md#fairness-and-disputed-rulings)):
+([fairness and disputed rulings](../../../reference/prototype/roles-and-command.md#fairness-and-disputed-rulings)):
 
 1. State the **temporary** ruling and the factor it is based on.
 2. Apply it **symmetrically** to equivalent situations for both sides.
@@ -93,13 +93,13 @@ Also:
 
 - If an ambiguous case could change the result, state your interpretation
   **before** resolving it
-  ([fairness safeguards](../reference/prototype/control-and-victory.md#fairness-safeguards)).
+  ([fairness safeguards](../../../reference/prototype/control-and-victory.md#fairness-safeguards)).
 - A commander may ask for a ruling to be recorded for review, but rulings are
   not reopened during live play, and a challenge does not pause the clock.
 - **Do not improvise a new mechanic** during play
   ([manifest: known limitations](index.md#packet-manifest-known-limitations)).
 - Do not grant roleplay-based hidden advantages, rerolls, shorter timers, or
-  extra forces ([roleplay and rules](../reference/prototype/roleplay.md#roleplay-and-rules)).
+  extra forces ([roleplay and rules](../../../reference/prototype/roleplay.md#roleplay-and-rules)).
 
 ### GM checklist
 

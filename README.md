@@ -39,11 +39,12 @@ what you see, and the engine's other commands.
 - [Game code guide](crates/README.md): the Rust rules engine, map builder
   and replay viewer, and how to run them. All game logic lives there; the
   planned Godot desktop client will only show the game and send orders.
+- [Game concept](docs/project/game-concept.md): what the game is meant to
+  be, and its design principles.
 - [Roadmap](docs/project/roadmap.md): what's done, the milestones ahead,
   and the history.
-- [Game concept](docs/project/game-concept.md): the long-term vision and
-  the design principles.
-- [Documentation catalog](docs/index.md): pages by purpose.
+- [Documentation catalog](docs/index.md): the rules the engine plays,
+  recorded decisions, and the rest of the docs.
 
 Use the issue forms for rules questions, playtest findings, documentation
 inconsistencies, and design proposals. Keep player-identifying details out
@@ -54,18 +55,9 @@ work such as repository setup and code; see
 [CONTRIBUTING.md](CONTRIBUTING.md#use-of-ai-tools) for what that does and
 does not cover.
 
-## The tabletop game (on hold)
-
-Olive Drab began as a tabletop game run by a game master, and its rules are
-the ones the engine plays. Its first test, one infantry company a side in
-Brackenford, a fictional town, is on hold while the video game is built.
-Its packet stays ready:
-
-- **Players:** [Learn to play](docs/learn/index.md), three short pages, then
-  the [quick reference](docs/reference/quick-reference.md) during play.
-- **Game masters:** [GM preparation](docs/gm/index.md).
-- **Rules:** the [prototype rules](docs/reference/prototype/index.md). If
-  another page disagrees with them, the rules win.
+Olive Drab began as a tabletop game run by a game master. That game was
+dropped in December 2026, and its pages are kept in the
+[archive](docs/archive/tabletop/index.md).
 
 ---
 

@@ -26,9 +26,9 @@ The balanced asymmetric hidden starting zones and readiness conditions remain pa
 The packet is intentionally documentation-first and live-supervised. None of these documents claims that external setup or player actions are complete.
 
 - **The packet**, catalogued in the [prototype packet](../reference/prototype/index.md#prototype-packet) section of the governing sources. It includes the authoritative Brackenford town-map and terrain-sector specification and the prototype contact procedure.
-- **Entry points:** [Learn to play](../learn/index.md) for commanders and observers, [GM preparation](../gm/index.md), and the [first human test quick start and acceptance crosswalk](../gm/test-scope-and-acceptance.md#quick-start-and-acceptance). None of them adds rules.
-- **The [Phase 4 AI packet](../history/rehearsals/phase-4-ai-rules-operations-playtest.md)**, which provides a one-day rehearsal and broader continuity exercises without claiming simulation results.
-- **The human-test readiness package**, listed under [preparation tooling](../gm/index.md#preparation-tooling) in the GM route: a reproducible packet manifest, Discord/map/record checks, a separate communication rehearsal, participant consent and safety guidance, a release-preparation guide, a stable snapshot procedure, a solo seven-day rehearsal for multi-day continuity, reusable registers, external setup and notification checks, participant onboarding, and a feedback-to-decision framework.
+- **Entry points:** [Learn to play](../archive/tabletop/learn/index.md) for commanders and observers, [GM preparation](../archive/tabletop/gm/index.md), and the [first human test quick start and acceptance crosswalk](../archive/tabletop/gm/test-scope-and-acceptance.md#quick-start-and-acceptance). None of them adds rules.
+- **The [Phase 4 AI packet](../archive/tabletop/history/rehearsals/phase-4-ai-rules-operations-playtest.md)**, which provides a one-day rehearsal and broader continuity exercises without claiming simulation results.
+- **The human-test readiness package**, listed under [preparation tooling](../archive/tabletop/gm/index.md#preparation-tooling) in the GM route: a reproducible packet manifest, Discord/map/record checks, a separate communication rehearsal, participant consent and safety guidance, a release-preparation guide, a stable snapshot procedure, a solo seven-day rehearsal for multi-day continuity, reusable registers, external setup and notification checks, participant onboarding, and a feedback-to-decision framework.
 
 ### Left before the first human test
 
