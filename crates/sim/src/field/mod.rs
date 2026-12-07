@@ -37,6 +37,8 @@
 //!    [`world::LOOK_EVERY_S`] seconds. In between, each unit's position
 //!    is worked out from its route, so it can be asked for at any moment.
 //!    After each moment, the engine works out who holds each objective.
+//!    Orders can also come while the world runs, at any second:
+//!    [`World::give`] checks one and carries it out that second.
 //! 4. At the end, or earlier when a side can no longer field a force, it
 //!    gives the day's result on the objectives.
 //!

@@ -1458,9 +1458,15 @@ impl World {
             }
         };
         let replaces = stopped.or(paused);
-        self.engine_orders += 1;
         let kind = if withdrawal { "withdraw" } else { "fall-back" };
-        let order = format!("{}-{kind}-{}", self.units[u].id, self.engine_orders);
+        let order = loop {
+            self.engine_orders += 1;
+            let name = format!("{}-{kind}-{}", self.units[u].id, self.engine_orders);
+            // A commander may have given an order this name already.
+            if self.order_ids.insert(name.clone()) {
+                break name;
+            }
+        };
         let leg = Leg {
             order: order.clone(),
             start: now,

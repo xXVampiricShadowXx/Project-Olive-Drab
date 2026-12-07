@@ -522,6 +522,15 @@ owner may replace it.
 - Once everything due at a moment has happened, the engine checks for
   **contact**, updates what each side **sees**, and recomputes
   **control**.
+- On a terrain map, orders can also arrive **while the world runs**, at
+  any second, not only from the script. The engine checks each one as a
+  scenario's order is checked, and refuses it, with the reason, if it is
+  for a unit the commander's side doesn't have, for a unit not on the
+  map, or has a mistake in it. An order it takes reaches the unit that
+  second, after everything else due then; for now it takes no time to
+  travel down a chain of command. Given at the same moments, the same
+  orders always give the same run, however often the world is checked in
+  between.
 - At the end time it makes the final control check and the run stops.
 
 ## Write a scenario
