@@ -11,10 +11,8 @@ publish.workspace = true
 [dependencies]
 olive-drab-terrain = { path = "../terrain" }
 serde.workspace = true
-toml.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true
+toml.workspace = true
 
 [lints]
 workspace = true

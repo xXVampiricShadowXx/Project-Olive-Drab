@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! `olive-drab`: runs a scenario headless and prints its event log, and
-//! answers questions about a map's ground and the routes over it.
+//! `olive-drab`: runs a scenario headless and prints its event log, runs
+//! a world live and saves it as it goes, and answers questions about a
+//! map's ground and the routes over it.
 //!
 //! ```text
 //! olive-drab run <scenario.toml> [--seed N] [--side nato|russia] [--json FILE] [--replay FILE]
+//! olive-drab world new <scenario.toml> <folder> [--speed N] [--begins TIME]
+//! olive-drab world run <folder> [--side nato|russia] [--accept-changes]
+//! olive-drab world show <folder> [--side nato|russia] [--json FILE] [--replay FILE] [--accept-changes]
 //! olive-drab at <grid reference> [--map DIR]
 //! olive-drab between <grid reference> to <grid reference> [--eye M] [--target M] [--map DIR]
 //! olive-drab route <grid reference> to <grid reference> [--as TYPE] [--via REF] [--weather KIND] [--map DIR] [--stats FILE]
@@ -11,6 +15,7 @@
 
 mod field;
 mod ground;
+mod live;
 mod replay;
 
 use std::fs::File;
@@ -24,12 +29,25 @@ use olive_drab_sim::{GameResult, Scenario, World, clock};
 use olive_drab_terrain::query::EYE_M;
 
 use crate::field::RouteArgs;
+use crate::live::{NewArgs, WorldArgs};
 
 const USAGE: &str = "\
 Usage:
   olive-drab run <scenario.toml> [--seed N] [--side SIDE] [--json FILE] [--replay FILE]
       Run a scenario headless, from its start to its end, and print the
       event log. A scenario on sectors or on a terrain map both work.
+  olive-drab world new <scenario.toml> <folder> [--speed N] [--begins TIME]
+      Make a world in a folder of its own: it plays a scenario on a
+      terrain map live, a second of world time to each real second, and
+      saves as it goes.
+  olive-drab world run <folder> [--side SIDE] [--accept-changes]
+      Run a world: catch it up to now, then print what happens as it
+      happens and take orders typed one a line. Type help there for how to
+      write them, and quit to stop. Its clock runs on while nothing runs
+      it, and the next run catches it up.
+  olive-drab world show <folder> [options]
+      Catch a world up to now, and print its log, its units and its
+      objectives, as run does for a scenario. It changes nothing.
   olive-drab at <grid reference> [--map DIR]
       Say what is at a point of a map: the ground's height and slope, what
       covers it, any building or water, and the roads, sites and places
@@ -55,6 +73,21 @@ Options for run:
   --replay FILE  For a scenario on a terrain map: also write FILE, a web
                  page that plays the run back on the map. With --side,
                  it holds only what that commander sees.
+
+Options for world:
+  --speed N      For new: N world seconds to each real second. The
+                 default is 1.
+  --begins TIME  For new: the real moment the scenario's start time comes,
+                 such as 2026-12-08T08:00:00+01:00. The default is now.
+  --side SIDE    Show only what one commander sees: nato or russia. For
+                 run, take orders only for that side.
+  --accept-changes
+                 Carry on when the world's history has changed since it
+                 ran, because the engine, the map or the rules changed:
+                 its orders play out as the world now plays them. For run,
+                 the journal is written again to match.
+  --json FILE    For show: as for run.
+  --replay FILE  For show: as for run, up to now.
 
 Options for at and between:
   --map DIR      The map to read: a terrain package folder. The default
@@ -99,6 +132,9 @@ enum Command {
         target_m: f64,
     },
     Route(RouteArgs),
+    WorldNew(NewArgs),
+    WorldRun(WorldArgs),
+    WorldShow(WorldArgs),
 }
 
 #[derive(Debug, PartialEq)]
@@ -118,8 +154,96 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         "run" => parse_run(args),
         "at" | "between" => parse_ground(&command, args),
         "route" => parse_route(args),
+        "world" => parse_world(args),
         other => Err(format!("unknown command \"{other}\"")),
     }
+}
+
+/// Reads `--side`'s value.
+fn side_arg(value: Option<String>) -> Result<Side, String> {
+    let value = value.ok_or("--side needs nato or russia")?;
+    match value.as_str() {
+        "nato" => Ok(Side::Nato),
+        "russia" => Ok(Side::Russia),
+        _ => Err(format!("\"{value}\" is not a side; use nato or russia")),
+    }
+}
+
+/// Reads `world new`, `world run` and `world show`.
+fn parse_world(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let what = args
+        .next()
+        .ok_or("give world new, world run or world show")?;
+    let mut paths = Vec::new();
+    let (mut speed, mut begins) = (1, None);
+    let (mut side, mut accept_changes, mut json, mut replay) = (None, false, None, None);
+    let file = |value: Option<String>, option: &str| {
+        value
+            .map(PathBuf::from)
+            .ok_or(format!("{option} needs a file name"))
+    };
+    match what.as_str() {
+        "-h" | "--help" => return Ok(Command::Help),
+        "new" | "run" | "show" => {}
+        other => {
+            return Err(format!(
+                "unknown world command \"{other}\"; use new, run or show"
+            ));
+        }
+    }
+    while let Some(arg) = args.next() {
+        match (what.as_str(), arg.as_str()) {
+            (_, "-h" | "--help") => return Ok(Command::Help),
+            ("new", "--speed") => {
+                let value = args.next().ok_or("--speed needs a number")?;
+                speed = value
+                    .parse()
+                    .ok()
+                    .filter(|s| *s >= 1)
+                    .ok_or(format!("\"{value}\" is not a speed: a whole number from 1"))?;
+            }
+            ("new", "--begins") => {
+                begins = Some(
+                    args.next()
+                        .ok_or("--begins needs a time, such as 2026-12-08T08:00:00+01:00")?,
+                );
+            }
+            ("run" | "show", "--side") => side = Some(side_arg(args.next())?),
+            ("run" | "show", "--accept-changes") => accept_changes = true,
+            ("show", "--json") => json = Some(file(args.next(), "--json")?),
+            ("show", "--replay") => replay = Some(file(args.next(), "--replay")?),
+            (_, other) if other.starts_with('-') => {
+                return Err(format!("unknown option \"{other}\" for world {what}"));
+            }
+            (_, path) => paths.push(PathBuf::from(path)),
+        }
+    }
+    if what == "new" {
+        let [scenario, folder]: [PathBuf; 2] = paths
+            .try_into()
+            .map_err(|_| "world new needs a scenario file and a folder for the world")?;
+        return Ok(Command::WorldNew(NewArgs {
+            scenario,
+            folder,
+            speed,
+            begins,
+        }));
+    }
+    let [folder]: [PathBuf; 1] = paths
+        .try_into()
+        .map_err(|_| format!("world {what} needs one world's folder"))?;
+    let args = WorldArgs {
+        folder,
+        side,
+        accept_changes,
+        json,
+        replay,
+    };
+    Ok(if what == "run" {
+        Command::WorldRun(args)
+    } else {
+        Command::WorldShow(args)
+    })
 }
 
 fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -135,14 +259,7 @@ fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Command, String> 
                         .map_err(|_| format!("\"{value}\" is not a seed number"))?,
                 );
             }
-            "--side" => {
-                let value = args.next().ok_or("--side needs nato or russia")?;
-                side = Some(match value.as_str() {
-                    "nato" => Side::Nato,
-                    "russia" => Side::Russia,
-                    _ => return Err(format!("\"{value}\" is not a side; use nato or russia")),
-                });
-            }
+            "--side" => side = Some(side_arg(args.next())?),
             "--json" => {
                 json = Some(PathBuf::from(
                     args.next().ok_or("--json needs a file name")?,
@@ -335,6 +452,9 @@ fn main() -> ExitCode {
             target_m,
         } => ground::between(map, from, to, *eye_m, *target_m, &mut out),
         Command::Route(args) => field::route(args, &mut out),
+        Command::WorldNew(args) => live::new(args, &mut out),
+        Command::WorldRun(args) => live::run(args, &mut out),
+        Command::WorldShow(args) => live::show(args, &mut out),
         Command::Help => Ok(()),
     }
     .and_then(|()| out.flush().map_err(Failure::Io));
@@ -349,6 +469,7 @@ fn main() -> ExitCode {
     }
 }
 
+#[derive(Debug)]
 enum Failure {
     Io(io::Error),
     Other(String),
@@ -518,6 +639,47 @@ mod tests {
                 .unwrap_err()
                 .contains("--replay")
         );
+    }
+
+    #[test]
+    fn world_reads_its_folder_and_options() {
+        assert_eq!(
+            parse("world new data/scenarios/sejny-day.toml worlds/sejny --speed 60 --begins 2026-12-08T08:00:00+01:00").unwrap(),
+            Command::WorldNew(NewArgs {
+                scenario: PathBuf::from("data/scenarios/sejny-day.toml"),
+                folder: PathBuf::from("worlds/sejny"),
+                speed: 60,
+                begins: Some("2026-12-08T08:00:00+01:00".into()),
+            })
+        );
+        assert_eq!(
+            parse("world run worlds/sejny --side russia").unwrap(),
+            Command::WorldRun(WorldArgs {
+                folder: PathBuf::from("worlds/sejny"),
+                side: Some(Side::Russia),
+                accept_changes: false,
+                json: None,
+                replay: None,
+            })
+        );
+        let Command::WorldShow(args) =
+            parse("world show --accept-changes worlds/sejny --replay r.html").unwrap()
+        else {
+            panic!("not a show");
+        };
+        assert!(args.accept_changes);
+        assert_eq!(args.replay, Some(PathBuf::from("r.html")));
+
+        let error = |line: &str| parse(line).unwrap_err();
+        assert!(error("world").contains("world new, world run or world show"));
+        assert!(error("world start x").contains("\"start\""));
+        assert!(error("world new day.toml").contains("a scenario file and a folder"));
+        assert!(error("world new day.toml w --speed 0").contains("\"0\" is not a speed"));
+        assert!(error("world run").contains("one world's folder"));
+        assert!(error("world run a b").contains("one world's folder"));
+        assert!(error("world run w --replay r.html").contains("\"--replay\" for world run"));
+        assert!(error("world new day.toml w --side nato").contains("\"--side\" for world new"));
+        assert_eq!(parse("world run --help").unwrap(), Command::Help);
     }
 
     #[test]

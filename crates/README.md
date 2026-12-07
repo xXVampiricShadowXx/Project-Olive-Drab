@@ -66,6 +66,7 @@ crates/
         scenario.rs        reading a scenario on a terrain map, and the ways on and off it
         world.rs           orders, moving units, coming and going, and looking about
         log.rs             the event log, and who may see each entry
+        journal.rs         a world's journal: its orders and checks, and playing it again
     tests/day1.rs          runs the whole Day 1 script
     tests/sejny_movement.rs  runs the Sejny movement script
     tests/sejny_contact.rs   runs the Sejny contact script
@@ -76,6 +77,7 @@ crates/
       main.rs              the command line
       ground.rs            at and between
       field.rs             runs on a terrain map, and route
+      live.rs              worlds that run live: world new, run and show
       replay.rs            the replay page: the map, the run's data and the viewer
       replay.html          the page's layout and look, and the loader that starts the viewer
   viewer/                  olive-drab-viewer: the replay viewer, built for WebAssembly (a library)
@@ -131,7 +133,7 @@ touching the code.
 
 ## Run it
 
-1. Install Rust with [rustup](https://rustup.rs). Version 1.88 or newer
+1. Install Rust with [rustup](https://rustup.rs). Version 1.89 or newer
    works. The replay viewer is built for WebAssembly, so the first build
    here also adds the `wasm32-unknown-unknown` target, as the
    repository's `rust-toolchain.toml` asks.
@@ -506,6 +508,80 @@ The Day 1 script is a test fixture for the code, not a designed scenario.
 It exists so the engine can run a whole day from 08:00 to 22:00. The rule
 owner may replace it.
 
+## Run a world live
+
+A **world** plays a scenario on a terrain map live, a second of world
+time to each real second, from a real moment on. It saves as it goes,
+and its clock never stops: while no program runs it, the next run
+catches it up. Make one, then run it:
+
+```sh
+cargo build --release -p olive-drab
+./target/release/olive-drab world new data/scenarios/sejny-day.toml worlds/sejny
+./target/release/olive-drab world run worlds/sejny --side nato
+```
+
+`world new` makes the world's folder. With `--speed 60`, a minute of
+world time passes each second, which helps to try things out. With
+`--begins 2026-12-08T08:00:00+01:00`, the scenario's start time comes at
+that moment instead of now.
+
+`world run` plays the world again from its journal, catches it up to
+now, and prints what happened since it last ran. Then it prints each log
+line as it happens, and takes orders, one a line: the side, the unit,
+then what it does.
+
+```text
+nato N1 move FE 5371 9758
+nato N1 move FE 5371 9758 via FE 5300 9700 taking 30
+russia R2 hold on contact withdraw
+nato N4 hold on contact hold withdraw at depleted withdraw to FE 5300 9800
+nato N6 leave road 653 west, toward Suwałki
+```
+
+An order can go on with `via REF`, `taking MINUTES`, `on contact
+RESPONSE`, then `withdraw at STRENGTH` and `withdraw to REF`, `as NAME`
+and `purpose TEXT`: the fields of a scenario's order (see
+[Write a scenario](#write-a-scenario)). A line of JSON, such as
+`{"side":"nato","order":{"unit":"N1","action":"hold"}}`, works too.
+`units` lists the units now, `help` says all this, and `quit` stops the
+program. With `--side`, the world shows only what that side's commander
+sees, and takes orders only for that side. When the input ends, as for
+a world started with nothing to type into it, the world runs on without
+orders until it ends.
+
+`world show` catches the world up to now and prints its log, its units
+and its objectives, as `run` does for a scenario, with `--json` and
+`--replay` as there. It changes nothing in the folder.
+
+**The folder** holds two files. `world.toml` names the scenario, the
+real moment its clock began, and its speed. `orders.jsonl` is its
+journal: every order given while it ran, written to the disk the moment
+it is taken, and every ten minutes of world time a **check**, which is
+how many entries the log had and a digest of them:
+
+```text
+{"at":"D1 08:16:03","side":"nato","order":{"unit":"N1","action":"hold","on_contact":{"response":"hold"}}}
+{"at":"D1 08:21:53","check":{"entries":60,"digest":"ebe424d04d82d325"}}
+```
+
+**How a world resumes.** Given the same orders at the same moments, a
+scenario always plays out the same, entry for entry. So the scenario and
+the journal are the whole save: to resume, the world plays the scenario
+again with the journal's orders, each at its moment, and compares each
+check as it goes. A whole Sejny day plays again in seconds. If the
+engine, the map or the rules changed since the world ran, in a way that
+changes what happened, a check differs: the world stops there and says
+so, instead of carrying on with a different past. `--accept-changes`
+takes the history as it now plays out. For `run`, the journal is then
+written again without the old checks and without any order the world
+now refuses.
+
+Nothing is lost when the program stops, however it stops, except an
+order still being typed: a journal line cut off as it was written is
+left out. Only one program can run a world at a time: it holds the
+folder's `running.lock` locked while it runs.
+
 ## How the engine works
 
 - A **scenario file** names the map, the rule numbers, the sides, the
@@ -530,7 +606,8 @@ owner may replace it.
   second, after everything else due then; for now it takes no time to
   travel down a chain of command. Given at the same moments, the same
   orders always give the same run, however often the world is checked in
-  between.
+  between. That is how a world is saved: as its orders, in a journal.
+  See [Run a world live](#run-a-world-live).
 - At the end time it makes the final control check and the run stops.
 
 ## Write a scenario

@@ -56,10 +56,12 @@
 //! | Scenario files on a terrain map, and each side's ways on and off it | [`scenario`] |
 //! | Orders, moving units, coming onto the map and leaving it, looking about | [`world`] |
 //! | The event log, and who may see each entry | [`log`] |
+//! | Saving a world as its orders, and playing it again | [`journal`] |
 
 pub mod contact;
 pub mod control;
 pub mod costmap;
+pub mod journal;
 pub mod log;
 pub mod picture;
 pub mod route;

@@ -11,7 +11,9 @@ publish.workspace = true
 [dependencies]
 olive-drab-sim = { path = "../sim" }
 olive-drab-terrain = { path = "../terrain" }
+serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 # The tests play each replay with the viewer, built natively.

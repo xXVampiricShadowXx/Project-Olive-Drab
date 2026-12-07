@@ -9,3 +9,6 @@ __pycache__/
 
 # Rust build output
 /target/
+
+# Worlds made with `olive-drab world new`, as the crates README suggests
+/worlds/
