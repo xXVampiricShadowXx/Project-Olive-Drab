@@ -208,11 +208,20 @@ impl View {
     }
 }
 
+/// A line with round ends, as most of the map's lines have.
 fn stroke(w: &mut String, d: &str, colour: &str, width: f64, extra: &str) {
+    stroke_ends(w, d, colour, width, "round", extra);
+}
+
+/// A line with the ends given: `round`, or `butt` for a line that stops
+/// square at its last point, as a bridge's deck does. Each attribute is
+/// written once: an SVG with one given twice is not well-formed XML, and a
+/// browser shows only an error in its place.
+fn stroke_ends(w: &mut String, d: &str, colour: &str, width: f64, ends: &str, extra: &str) {
     if !d.is_empty() {
         let _ = writeln!(
             w,
-            r#"<path d="{d}" fill="none" stroke="{colour}" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"{extra}/>"#
+            r#"<path d="{d}" fill="none" stroke="{colour}" stroke-width="{width}" stroke-linecap="{ends}" stroke-linejoin="round"{extra}/>"#
         );
     }
 }
@@ -396,31 +405,33 @@ fn land(w: &mut String, t: &Terrain, h: &Heights, draw: &Draw) -> Result<()> {
             .filter(move |c| c.kind == kind && c.points.len() >= 2)
             .map(|c| &c.points)
     };
-    let butt = r#" stroke-linecap="butt""#;
-    stroke(
+    stroke_ends(
         w,
         &draw.path(crossings(CrossingKind::Bridge)),
         "#111111",
         9.0,
-        butt,
+        "butt",
+        "",
     );
-    stroke(
+    stroke_ends(
         w,
         &draw.path(crossings(CrossingKind::Footbridge)),
         "#111111",
         4.0,
-        butt,
+        "butt",
+        "",
     );
     for (kinds, _, fill, wd) in MAJOR {
         stroke(w, &draw.path(roads(kinds)), fill, wd, "");
     }
     // A footbridge's deck, where no path is drawn over it.
-    stroke(
+    stroke_ends(
         w,
         &draw.path(crossings(CrossingKind::Footbridge)),
         "#ffffff",
         1.4,
-        butt,
+        "butt",
+        "",
     );
     for c in x.crossings.iter().filter(|c| c.kind == CrossingKind::Ford) {
         let p = geom::midpoint(&c.points.iter().map(|p| Pt::from_dm(*p)).collect::<Vec<_>>());
@@ -819,7 +830,7 @@ fn legend(w: &mut String, x: f64, mut y: f64) -> f64 {
     }
     y += 5.0 * 30.0;
     let seg = format!("M{x} {:.1}H{:.1}", y - 5.0, x + 26.0);
-    stroke(w, &seg, "#111111", 9.0, r#" stroke-linecap="butt""#);
+    stroke_ends(w, &seg, "#111111", 9.0, "butt", "");
     stroke(w, &seg, "#ffffff", 2.4, "");
     let _ = writeln!(
         w,
@@ -935,6 +946,34 @@ mod tests {
         assert_eq!(base64(b"fo"), "Zm8=");
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn a_line_names_its_ends_once() {
+        let mut w = String::new();
+        stroke_ends(&mut w, "M0 0H10", "#111111", 9.0, "butt", "");
+        stroke(
+            &mut w,
+            "M0 0H10",
+            "#ffffff",
+            2.4,
+            r#" stroke-dasharray="4 4""#,
+        );
+        let lines: Vec<&str> = w.lines().collect();
+        assert_eq!(lines.len(), 2);
+        for line in &lines {
+            assert_eq!(line.matches("stroke-linecap=").count(), 1, "{line}");
+        }
+        assert!(
+            lines[0].contains(r#"stroke-linecap="butt""#),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains(r#"stroke-linecap="round""#),
+            "{}",
+            lines[1]
+        );
     }
 
     #[test]

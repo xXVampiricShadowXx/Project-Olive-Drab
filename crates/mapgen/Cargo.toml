@@ -17,6 +17,7 @@ toml.workspace = true
 
 [dev-dependencies]
 regex = { version = "1", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
+roxmltree = "0.21"
 
 [lints]
 workspace = true
