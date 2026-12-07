@@ -1,0 +1,8 @@
+# The Rust toolchain for this repository. rustup reads this file and adds
+# what it lists: the replay viewer is built for WebAssembly
+# (crates/cli/build.rs), so the wasm32-unknown-unknown target comes too.
+[toolchain]
+channel = "stable"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

@@ -416,10 +416,13 @@ pub fn is_terrain_scenario(path: &Path) -> Result<bool, Failure> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::path::PathBuf;
     use std::sync::OnceLock;
 
+    use olive_drab_sim::clock::Time;
     use olive_drab_sim::units::Side;
+    use olive_drab_viewer as viewer;
     use serde_json::{Value, json};
 
     use super::*;
@@ -623,15 +626,94 @@ mod tests {
         );
     }
 
-    /// The JSON data inside a replay page.
-    fn replay_data(page: &str) -> Value {
+    /// The JSON text inside a replay page, as the page hands it to the
+    /// viewer.
+    fn data_text(page: &str) -> &str {
         let start = page
             .find(r#"<script id="data" type="application/json">"#)
             .expect("data");
         let data = &page[start..];
-        let data =
-            &data[data.find('>').expect("a tag") + 1..data.find("</script>").expect("an end")];
-        serde_json::from_str(data).expect("the data is JSON")
+        &data[data.find('>').expect("a tag") + 1..data.find("</script>").expect("an end")]
+    }
+
+    /// The JSON data inside a replay page.
+    fn replay_data(page: &str) -> Value {
+        serde_json::from_str(data_text(page)).expect("the data is JSON")
+    }
+
+    /// Whether the viewer read a JSON value as serde_json does.
+    fn same(mine: &viewer::json::Value, theirs: &Value) -> bool {
+        use viewer::json::Value as V;
+        match (mine, theirs) {
+            (V::Null, Value::Null) => true,
+            (V::Bool(a), Value::Bool(b)) => a == b,
+            (V::Num(_), Value::Number(n)) => mine.num() == n.as_f64(),
+            (V::Str(a), Value::String(b)) => a == b,
+            (V::Arr(a), Value::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+            }
+            (V::Obj(a), Value::Object(b)) => {
+                a.len() == b.len() && a.iter().all(|(k, v)| b.get(k).is_some_and(|w| same(v, w)))
+            }
+            _ => false,
+        }
+    }
+
+    /// The page as the viewer leaves it: each element's HTML or text by
+    /// its id, and its attributes, classes, style and value by its id and
+    /// their name.
+    #[derive(Default)]
+    struct Shown(HashMap<String, String>);
+
+    impl Shown {
+        /// Applies a batch of the viewer's changes, as the page's loader
+        /// does.
+        fn apply(&mut self, batch: &str) {
+            for change in viewer::ops::split(batch) {
+                let (key, value) = match change.as_slice() {
+                    ["h" | "t", id, content] => (id.to_string(), *content),
+                    ["a", id, name, value] => (format!("{id} {name}"), *value),
+                    ["r", id, name] => {
+                        self.0.remove(&format!("{id} {name}"));
+                        continue;
+                    }
+                    ["c", id, class, on] => (format!("{id} .{class}"), *on),
+                    ["v", id, value] => (format!("{id} value"), *value),
+                    ["s", id, property, value] => (format!("{id} style {property}"), *value),
+                    ["k", _] => continue,
+                    _ => panic!("the page can't apply {change:?}"),
+                };
+                self.0.insert(key, value.to_string());
+            }
+        }
+
+        fn get(&self, key: &str) -> &str {
+            self.0.get(key).map_or("", String::as_str)
+        }
+    }
+
+    /// Starts a replay page's viewer as the page does, on a map box 960
+    /// by 640 pixels, and shows its first changes.
+    fn play(page: &str) -> (viewer::App, Shown) {
+        let mut app =
+            viewer::App::new(data_text(page), 960.0, 640.0).unwrap_or_else(|e| panic!("{e}"));
+        let mut shown = Shown::default();
+        shown.apply(&app.take_ops());
+        (app, shown)
+    }
+
+    /// Each group of the picture's overlay, as its opacity and its title.
+    fn reports(shown: &Shown) -> Vec<(&str, &str)> {
+        shown
+            .get("reports")
+            .split(r#"<g opacity=""#)
+            .skip(1)
+            .filter_map(|g| {
+                let (opacity, rest) = g.split_once('"')?;
+                let title = rest.split_once("<title>")?.1.split_once("</title>")?.0;
+                Some((opacity, title))
+            })
+            .collect()
     }
 
     #[test]
@@ -671,7 +753,37 @@ mod tests {
         let data = replay_data(&replay::page(world, None).unwrap_or_else(|e| panic!("{e}")));
         assert_eq!(data["contact"], true);
         assert_eq!(data["seed"], 7);
-        assert_eq!(data["stale_s"], 1800);
+        // A report loses a step of confidence for every 30 minutes since
+        // it was made (J2). The replay holds the moments it does, until
+        // the next report of the same enemy.
+        assert!(data.get("stale_s").is_none());
+        let russia = data["pictures"]["russia"].as_array().expect("a picture");
+        let late = russia
+            .iter()
+            .find(|r| r["label"] == "enemy 1" && r["t"] != r["reported"])
+            .expect("a report that reached the picture after it was made");
+        let made = late["reported"].as_u64().expect("a time");
+        assert_eq!(
+            late["aged"],
+            json!([
+                [late["t"], "confirmed"],
+                [made + 1800, "reported"],
+                [made + 3600, "suspected"],
+                [made + 5400, "none"]
+            ])
+        );
+        for (i, r) in russia.iter().enumerate() {
+            let aged = r["aged"].as_array().expect("steps");
+            assert_eq!(aged[0][0], r["t"]);
+            if let Some(next) = russia[i + 1..].iter().find(|n| n["label"] == r["label"]) {
+                let next = next["t"].as_u64().expect("a time");
+                assert!(
+                    aged[1..]
+                        .iter()
+                        .all(|a| a[0].as_u64().is_some_and(|t| t < next))
+                );
+            }
+        }
         let sight = data["sight"].as_array().expect("sight");
         assert!(
             sight
@@ -790,5 +902,136 @@ mod tests {
             data["control"]["changes"].as_array().map(Vec::len),
             Some(changes.len())
         );
+    }
+
+    #[test]
+    fn every_replay_page_carries_the_viewer_and_data_it_reads() {
+        for page in [
+            replay::page(sejny_run(), None),
+            replay::page(contact_run(), Some(Side::Nato)),
+            replay::page(day_run(), Some(Side::Russia)),
+        ] {
+            let page = page.unwrap_or_else(|e| panic!("{e}"));
+            for placeholder in ["{{TITLE}}", "{{LAND}}", "{{DATA}}", "{{VIEWER}}"] {
+                assert!(!page.contains(placeholder), "{placeholder} is left");
+            }
+            // The viewer is WebAssembly: "\0asm" first, in base64.
+            assert!(page.contains(r#"<script id="viewer" type="application/wasm">AGFzbQ"#));
+            let mine = viewer::json::parse(data_text(&page)).unwrap_or_else(|e| panic!("{e}"));
+            assert!(same(&mine, &replay_data(&page)));
+        }
+    }
+
+    #[test]
+    fn the_viewer_opens_at_the_first_contact_and_its_clock_reads_as_the_engines() {
+        let page = replay::page(contact_run(), None).unwrap_or_else(|e| panic!("{e}"));
+        let data = replay_data(&page);
+        let (mut app, mut shown) = play(&page);
+        let first = data["states"]
+            .as_array()
+            .expect("states")
+            .iter()
+            .filter(|s| !s["contact"].is_null())
+            .filter_map(|s| s["t"].as_u64())
+            .min()
+            .expect("a contact");
+        assert_eq!(app.time(), first as f64);
+        assert_eq!(
+            shown.get("clock"),
+            Time::from_seconds(first as u32).to_string()
+        );
+        let contacts = shown.get("contacts");
+        assert!(contacts.contains(">Contact 1</text>"), "{contacts}");
+        let n3 = data["units"]
+            .as_array()
+            .expect("units")
+            .iter()
+            .position(|u| u["id"] == "N3")
+            .expect("N3");
+        let status = shown.get(&format!("u{n3}-st"));
+        assert!(status.ends_with("; in contact 1"), "{status}");
+
+        // The time bar moves to whole seconds, and the clock shows them.
+        for (t, s) in [
+            (28_800.0, 28_800),
+            (29_460.4, 29_460),
+            (30_000.5, 30_001),
+            (37_800.0, 37_800),
+        ] {
+            app.scrub(t);
+            shown.apply(&app.take_ops());
+            assert_eq!(shown.get("clock"), Time::from_seconds(s).to_string());
+            assert_eq!(shown.get("time value"), s.to_string());
+        }
+    }
+
+    #[test]
+    fn the_viewer_fades_a_sides_reports_as_they_age() {
+        let page = replay::page(contact_run(), Some(Side::Nato)).unwrap_or_else(|e| panic!("{e}"));
+        let (mut app, mut shown) = play(&page);
+        app.scrub(replay_data(&page)["end"].as_f64().expect("an end"));
+        shown.apply(&app.take_ops());
+        // By the end, NATO's last report of enemy 1 is more than 90
+        // minutes old, and its report of enemy 3 is new.
+        let reports = reports(&shown);
+        assert!(
+            reports.iter().any(|(opacity, title)| *opacity == "0.35"
+                && title.starts_with("enemy 1: ")
+                && title.contains("; now too old to trust")),
+            "{reports:?}"
+        );
+        assert!(
+            reports.iter().any(|(opacity, title)| *opacity == "1"
+                && title.starts_with("enemy 3: ")
+                && title.contains("; now confirmed")),
+            "{reports:?}"
+        );
+        // A side's replay shows no contacts.
+        assert_eq!(shown.get("contacts"), "");
+    }
+
+    #[test]
+    fn the_viewer_shows_the_days_result_and_one_sides_view() {
+        let page = replay::page(day_run(), None).unwrap_or_else(|e| panic!("{e}"));
+        let data = replay_data(&page);
+        let (mut app, mut shown) = play(&page);
+        assert_eq!(shown.get("result .final"), "0");
+        assert_eq!(shown.get("reports"), "");
+        app.scrub(data["end"].as_f64().expect("an end"));
+        shown.apply(&app.take_ops());
+        assert_eq!(shown.get("result .final"), "1");
+        let result = shown.get("result");
+        assert!(result.starts_with("Result: "), "{result}");
+
+        // Russia's view lists Russia's units only, keeps Russia's and the
+        // public log lines, and shows Russia's picture of the enemy.
+        app.act("side:russia", 0.0);
+        shown.apply(&app.take_ops());
+        assert_eq!(shown.get("view-russia aria-pressed"), "true");
+        assert_eq!(shown.get("view-all aria-pressed"), "false");
+        let listed: Vec<&str> = shown
+            .get("unitlist")
+            .split(r#" data-unit=""#)
+            .skip(1)
+            .filter_map(|b| b.split('"').next())
+            .collect();
+        let russian: Vec<String> = data["units"]
+            .as_array()
+            .expect("units")
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| u["side"] == "russia")
+            .map(|(i, _)| i.to_string())
+            .collect();
+        assert!(!russian.is_empty());
+        assert_eq!(listed, russian);
+        let log = shown.get("log");
+        assert!(
+            log.split(r#"<button type="button" class=""#)
+                .skip(1)
+                .all(|b| b.starts_with(r#"russia""#) || b.starts_with(r#"public""#)),
+            "{log}"
+        );
+        assert!(!reports(&shown).is_empty());
     }
 }

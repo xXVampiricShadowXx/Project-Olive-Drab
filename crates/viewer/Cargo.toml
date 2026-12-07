@@ -1,0 +1,21 @@
+[package]
+name = "olive-drab-viewer"
+description = "The replay viewer: plays a run back on the map in the replay page, built for WebAssembly."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# No dependencies: the command line's build script compiles this crate for
+# WebAssembly with rustc alone (see crates/cli/build.rs).
+
+[dev-dependencies]
+serde_json.workspace = true
+
+# The page and the viewer talk through WebAssembly imports and exports,
+# which Rust counts as unsafe code, so this crate can't take the
+# workspace's `forbid`. Only src/web.rs allows it.
+[lints.rust]
+unsafe_code = "deny"

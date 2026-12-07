@@ -19,7 +19,7 @@ jobs:
 
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target wasm32-unknown-unknown
           rustup default stable
 
       - name: Check formatting
@@ -27,6 +27,9 @@ jobs:
 
       - name: Lint
         run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Lint the replay viewer as WebAssembly
+        run: cargo clippy --locked -p olive-drab-viewer --target wasm32-unknown-unknown -- -D warnings
 
       - name: Test
         run: cargo test --locked

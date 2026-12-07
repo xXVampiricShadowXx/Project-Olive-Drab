@@ -33,7 +33,7 @@ in one list under [Open questions](#open-questions).
 ## What's in here
 
 A Rust project is split into **crates**, which are packages of code. This
-workspace has four:
+workspace has five:
 
 ```text
 Cargo.toml                 the workspace: lists the crates and shared settings
@@ -71,11 +71,24 @@ crates/
     tests/sejny_contact.rs   runs the Sejny contact script
     tests/sejny_day.rs     runs the Sejny day
   cli/                     olive-drab: runs scenarios, asks the map, finds routes (a program)
+    build.rs               builds the replay viewer for WebAssembly
     src/
       main.rs              the command line
       ground.rs            at and between
       field.rs             runs on a terrain map, and route
-      replay.rs            the replay page, filled into replay.html
+      replay.rs            the replay page: the map, the run's data and the viewer
+      replay.html          the page's layout and look, and the loader that starts the viewer
+  viewer/                  olive-drab-viewer: the replay viewer, built for WebAssembly (a library)
+    src/
+      lib.rs               overview, and how the page and the viewer talk
+      json.rs              reading the run's data
+      data.rs              the run's data, as the viewer holds it
+      app.rs               the moment shown, playback, the view and the controls
+      page.rs              what the page holds: units, ways, sites and the log
+      draw.rs              drawing each moment
+      ops.rs               the changes the viewer sends the page
+      text.rs              numbers and times as the page writes them
+      web.rs               the WebAssembly imports and exports
   terrain/                 olive-drab-terrain: the terrain format (a library)
     src/
       lib.rs               the package's files, and loading and checking them
@@ -119,7 +132,9 @@ touching the code.
 ## Run it
 
 1. Install Rust with [rustup](https://rustup.rs). Version 1.88 or newer
-   works.
+   works. The replay viewer is built for WebAssembly, so the first build
+   here also adds the `wasm32-unknown-unknown` target, as the
+   repository's `rust-toolchain.toml` asks.
 2. From the repository's top folder, run the Day 1 script:
 
    ```sh
@@ -972,6 +987,7 @@ pull request.
 ```sh
 cargo fmt --all
 cargo clippy --all-targets -- -D warnings
+cargo clippy -p olive-drab-viewer --target wasm32-unknown-unknown -- -D warnings
 cargo test
 ```
 
