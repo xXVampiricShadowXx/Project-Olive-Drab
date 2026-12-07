@@ -206,8 +206,9 @@ type = "truck"
 at = "FE 5430 9300"
 arrives = "13:00"
 
-# Rain at midday. Night is not a condition yet, so poor visibility from
-# dusk stands in for the dark.
+# Rain at midday. This day gives no `date`, so the sun does not set on it
+# (see "Day and night" in crates/README.md): poor visibility from dusk
+# stands in for the dark.
 
 [[conditions]]
 kind = "heavy_rain"

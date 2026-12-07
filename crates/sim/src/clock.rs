@@ -141,6 +141,98 @@ pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
     (year, month, day)
 }
 
+/// The number of days in a month of the Gregorian calendar.
+pub fn days_in_month(year: i64, month: u32) -> i64 {
+    let next = if month == 12 {
+        days_from_civil(year + 1, 1, 1)
+    } else {
+        days_from_civil(year, month + 1, 1)
+    };
+    next - days_from_civil(year, month, 1)
+}
+
+/// The names of the months, January first.
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// Whether `text` is `n` digits from 0 to 9, and nothing else.
+fn digits(text: &str, n: usize) -> bool {
+    text.len() == n && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Reads a date in the Gregorian calendar, such as `2026-12-01`, as the
+/// number of days from 1 January 1970.
+pub fn parse_date(text: &str) -> Result<i64> {
+    let bad = || Error::new(format!("\"{text}\" is not a date like 2026-12-01"));
+    let parts: Vec<&str> = text.trim().split('-').collect();
+    let [y, m, d] = parts[..] else {
+        return Err(bad());
+    };
+    if !(digits(y, 4) && digits(m, 2) && digits(d, 2)) {
+        return Err(bad());
+    }
+    let (y, m, d): (i64, u32, u32) = (
+        y.parse().map_err(|_| bad())?,
+        m.parse().map_err(|_| bad())?,
+        d.parse().map_err(|_| bad())?,
+    );
+    if !(1..=12).contains(&m) || d == 0 || i64::from(d) > days_in_month(y, m) {
+        return Err(bad());
+    }
+    Ok(days_from_civil(y, m, d))
+}
+
+/// A number of days from 1 January 1970 as a date in words, such as
+/// `1 December 2026`.
+pub fn date_text(days: i64) -> String {
+    let (y, m, d) = civil_from_days(days);
+    format!("{d} {} {y}", MONTHS[m as usize - 1])
+}
+
+/// Reads an offset from UTC, such as `+01:00` or `-05:30`, as the number
+/// of seconds a clock runs ahead of UTC.
+pub fn parse_utc_offset(text: &str) -> Result<i32> {
+    let bad = || {
+        Error::new(format!(
+            "\"{text}\" is not an offset from UTC like +01:00 or -05:00"
+        ))
+    };
+    let text = text.trim();
+    let sign = match text.as_bytes().first() {
+        Some(b'+') => 1,
+        Some(b'-') => -1,
+        _ => return Err(bad()),
+    };
+    let (h, m) = text[1..].split_once(':').ok_or_else(bad)?;
+    if !(digits(h, 2) && digits(m, 2)) {
+        return Err(bad());
+    }
+    let (h, m): (i32, i32) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
+    if h > 14 || m > 59 {
+        return Err(bad());
+    }
+    Ok(sign * (h * 3600 + m * 60))
+}
+
+/// An offset from UTC in seconds as text: `UTC+01:00`.
+pub fn utc_offset_text(seconds: i32) -> String {
+    let sign = if seconds < 0 { '-' } else { '+' };
+    let s = seconds.unsigned_abs();
+    format!("UTC{sign}{:02}:{:02}", s / 3600, s / 60 % 60)
+}
+
 /// Rounds a number of minutes up to the next multiple of `step`. A total
 /// already on a multiple stays the same.
 pub fn round_up(minutes: u32, step: u32) -> u32 {
@@ -176,6 +268,46 @@ mod tests {
             assert_eq!(days_from_civil(y, m, d), days, "{y}-{m}-{d}");
         }
         assert_eq!(civil_from_days(20_794), (2026, 12, 7));
+    }
+
+    #[test]
+    fn reads_dates_and_offsets_from_utc() {
+        assert_eq!(parse_date("2026-12-01").unwrap(), 20_788);
+        assert_eq!(date_text(20_788), "1 December 2026");
+        assert_eq!(
+            parse_date("2028-02-29").unwrap(),
+            days_from_civil(2028, 2, 29)
+        );
+        for bad in [
+            "2026-02-29",
+            "2026-13-01",
+            "2026-12-32",
+            "2026-12-00",
+            "2026-12-1",
+            "26-12-01",
+            "2026/12/01",
+            "+026-12-01",
+            "1 December 2026",
+        ] {
+            let e = parse_date(bad).unwrap_err().to_string();
+            assert!(e.contains("is not a date like 2026-12-01"), "{bad}: {e}");
+        }
+        assert_eq!(days_in_month(2026, 2), 28);
+        assert_eq!(days_in_month(2028, 2), 29);
+        assert_eq!(days_in_month(2026, 12), 31);
+
+        assert_eq!(parse_utc_offset("+01:00").unwrap(), 3600);
+        assert_eq!(parse_utc_offset("-05:30").unwrap(), -(5 * 3600 + 30 * 60));
+        assert_eq!(parse_utc_offset("+00:00").unwrap(), 0);
+        for bad in [
+            "01:00", "+1:00", "+01", "+15:00", "+01:60", "++1:00", "+01:0a", "",
+        ] {
+            let e = parse_utc_offset(bad).unwrap_err().to_string();
+            assert!(e.contains("is not an offset from UTC"), "{bad}: {e}");
+        }
+        assert_eq!(utc_offset_text(3600), "UTC+01:00");
+        assert_eq!(utc_offset_text(-(5 * 3600 + 30 * 60)), "UTC-05:30");
+        assert_eq!(utc_offset_text(0), "UTC+00:00");
     }
 
     #[test]

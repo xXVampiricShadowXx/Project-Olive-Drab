@@ -21,6 +21,9 @@
 //! `arrives` time comes onto the map then, by one of its side's ways, and
 //! a unit leaves the map by an order to `leave` by one (C3 in
 //! `crates/README.md`).
+//!
+//! A scenario that gives the `date` of Day 1 and its clock's
+//! `utc_offset` has day and night from the real sun ([`super::light`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -29,6 +32,7 @@ use olive_drab_terrain::{Point, Terrain};
 use serde::{Deserialize, Serialize};
 
 use super::costmap::CostMap;
+use super::light::{Calendar, Light, LightChange};
 use super::route::Mover;
 use super::stats::{Stats, Weather};
 use crate::clock::{self, Time};
@@ -50,6 +54,12 @@ pub struct Scenario {
     pub map: CostMap,
     pub start: Time,
     pub end: Time,
+    /// The date of Day 1 and the clock's offset from UTC, for a scenario
+    /// with day and night.
+    pub calendar: Option<Calendar>,
+    /// The light over the middle of the map: at the start, then each
+    /// change until the end. Empty without a calendar: always day.
+    pub light: Vec<LightChange>,
     /// Each side's name, such as `NATO battle group`.
     pub sides: BTreeMap<Side, String>,
     /// Each side's ways on and off the map.
@@ -197,6 +207,10 @@ struct ScenarioFile {
     seed: Option<u64>,
     start: String,
     end: String,
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    utc_offset: Option<String>,
     sides: BTreeMap<String, SideFile>,
     units: Vec<UnitFile>,
     #[serde(default)]
@@ -428,6 +442,27 @@ impl Scenario {
             return Err(Error::new("the scenario must end after it starts"));
         }
         let frame = *terrain.frame();
+        let calendar = match (&file.date, &file.utc_offset) {
+            (None, None) => None,
+            (Some(date), Some(offset)) => Some(Calendar::parse(date, offset)?),
+            (Some(_), None) => {
+                return Err(Error::new(
+                    "the scenario gives a `date`, so it needs a `utc_offset` too: how far its clock runs ahead of UTC, such as \"+01:00\"",
+                ));
+            }
+            (None, Some(_)) => {
+                return Err(Error::new(
+                    "the scenario gives a `utc_offset`, so it needs a `date` too: the date of Day 1, such as \"2026-12-01\"",
+                ));
+            }
+        };
+        let light = calendar.map_or_else(Vec::new, |c| {
+            let (lat, lon) = frame.utm().inverse(
+                f64::from(frame.west_m) + f64::from(frame.width_m) / 2.0,
+                f64::from(frame.south_m) + f64::from(frame.height_m) / 2.0,
+            );
+            c.light(lat, lon, start, end)
+        });
         let point = |reference: &str, what: &str| -> Result<Point> {
             let p = frame
                 .point_of(reference)
@@ -626,6 +661,8 @@ impl Scenario {
             map,
             start,
             end,
+            calendar,
+            light,
             sides,
             ways,
             units,
@@ -670,6 +707,15 @@ impl Scenario {
         // Earliest first; orders at the same moment keep their file order.
         scenario.orders.sort_by_key(|o| o.at);
         Ok(scenario)
+    }
+
+    /// The light at a moment: always day in a scenario without a
+    /// calendar.
+    pub fn light_at(&self, t: Time) -> Light {
+        match self.light.partition_point(|c| c.at <= t) {
+            0 => Light::Day,
+            i => self.light[i - 1].light,
+        }
     }
 
     /// The unit an order names.
@@ -825,7 +871,8 @@ mod tests {
 
     use super::*;
     use crate::field::testmap::{
-        grid, m, nato_ways, scenario_on, stats, unit, valley_scenario, with_pond,
+        grid, m, nato_ways, scenario_from, scenario_on, stats, unit, valley, valley_scenario,
+        with_pond,
     };
 
     fn error(rest: &str) -> String {
@@ -872,6 +919,73 @@ mod tests {
         assert!(
             serde_json::from_str::<OrderText>(r#"{"unit":"N1","action":"hold","too":"x"}"#)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_scenario_with_a_date_has_day_and_night() {
+        let truck = unit("N1", "nato", "truck", m(150.0, 20.0));
+        let dated = |top: &str| {
+            scenario_from(
+                valley(),
+                ("D1 14:00", "D2 09:00"),
+                top,
+                &truck,
+                false,
+                stats(),
+            )
+        };
+        let s = dated("date = \"2026-12-01\"\nutc_offset = \"+01:00\"").expect("it loads");
+        assert_eq!(
+            s.calendar,
+            Some(Calendar {
+                day_one: 20_788,
+                utc_offset_s: 3600
+            })
+        );
+        // The valley lies at the south-west corner of the Sejny map.
+        let changes: Vec<(String, Light)> = s
+            .light
+            .iter()
+            .map(|c| (clock::format(c.at), c.light))
+            .collect();
+        let expected = [
+            ("D1 14:00", Light::Day),
+            ("D1 15:09", Light::Twilight),
+            ("D1 15:52", Light::Night),
+            ("D2 06:42", Light::Twilight),
+            ("D2 07:25", Light::Day),
+        ]
+        .map(|(t, l)| (t.to_string(), l));
+        assert_eq!(changes, expected);
+        assert_eq!(s.light_at(clock::parse("D1 14:00").unwrap()), Light::Day);
+        assert_eq!(s.light_at(clock::parse("D1 15:08:59").unwrap()), Light::Day);
+        assert_eq!(
+            s.light_at(clock::parse("D1 15:09").unwrap()),
+            Light::Twilight
+        );
+        assert_eq!(s.light_at(clock::parse("D2 03:00").unwrap()), Light::Night);
+
+        // Without a date, it is always day.
+        let s = dated("").expect("it loads");
+        assert_eq!(s.calendar, None);
+        assert!(s.light.is_empty());
+        assert_eq!(s.light_at(clock::parse("D2 03:00").unwrap()), Light::Day);
+
+        let error = |top: &str| dated(top).err().expect("refused").to_string();
+        assert!(
+            error("date = \"2026-12-01\"").contains("so it needs a `utc_offset` too"),
+            "{}",
+            error("date = \"2026-12-01\"")
+        );
+        assert!(error("utc_offset = \"+01:00\"").contains("so it needs a `date` too"));
+        assert!(
+            error("date = \"2026-11-31\"\nutc_offset = \"+01:00\"")
+                .contains("\"2026-11-31\" is not a date like 2026-12-01")
+        );
+        assert!(
+            error("date = \"2026-12-01\"\nutc_offset = \"CET\"")
+                .contains("\"CET\" is not an offset from UTC")
         );
     }
 

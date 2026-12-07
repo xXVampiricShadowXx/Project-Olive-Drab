@@ -26,6 +26,8 @@ pub struct Data {
     pub ways: Vec<Way>,
     pub places: Vec<Place>,
     pub conditions: Vec<Condition>,
+    /// Twilight and night: the dark, each from when it falls.
+    pub light: Vec<Condition>,
     pub credits: Vec<String>,
     /// Whether units see and fight each other in this run.
     pub contact: bool,
@@ -333,13 +335,8 @@ impl Data {
                     y: number(p, "y")?,
                 })
             })?,
-            conditions: list(v, "conditions", |c| {
-                Ok(Condition {
-                    kind: text(c, "kind")?,
-                    from: number(c, "from")?,
-                    until: number(c, "until")?,
-                })
-            })?,
+            conditions: list(v, "conditions", condition)?,
+            light: list(v, "light", condition)?,
             credits: v
                 .get("credits")
                 .items()
@@ -461,6 +458,15 @@ fn report(r: &Value) -> Result<Report, String> {
                 _ => Err("an aging step that is not a time and a level".to_string()),
             })
             .collect::<Result<_, _>>()?,
+    })
+}
+
+/// A span of weather, or of the dark.
+fn condition(c: &Value) -> Result<Condition, String> {
+    Ok(Condition {
+        kind: text(c, "kind")?,
+        from: number(c, "from")?,
+        until: number(c, "until")?,
     })
 }
 

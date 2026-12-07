@@ -5,10 +5,10 @@
 //! A moving unit keeps its route and the moment it set off, so where it
 //! is can be worked out at any second without ticking through the time in
 //! between. The engine wakes only when something happens: an order
-//! arrives, the weather changes, a unit reaches a river crossing or
-//! arrives, an exchange is due, the scenario ends; and, while anything
-//! moves or a side has an enemy in view, every [`LOOK_EVERY_S`] seconds,
-//! to see who sees whom.
+//! arrives, the weather or the light changes, a unit reaches a river
+//! crossing or arrives, an exchange is due, the scenario ends; and, while
+//! anything moves or a side has an enemy in view, every [`LOOK_EVERY_S`]
+//! seconds, to see who sees whom.
 //!
 //! After each moment the engine settles: each unit looks at every enemy
 //! unit ([`super::sight`]), each side's picture takes in what its units
@@ -26,9 +26,9 @@
 //!   unit the second it is given, after everything else due that second,
 //!   and units look again then. It takes no time to travel down a chain
 //!   of command yet.
-//! - The weather when an order starts holds for the whole move, as with
-//!   the movement aid in the sector rules. A move a contact paused keeps
-//!   its route and its pace when it resumes.
+//! - The weather and the dark when an order starts hold for the whole
+//!   move, as with the movement aid in the sector rules. A move a contact
+//!   paused keeps its route and its pace when it resumes.
 //! - Units look every 10 seconds while anything moves or any side has an
 //!   enemy in view, and at every other moment something happens.
 
@@ -39,7 +39,8 @@ use olive_drab_terrain::query::distance_m;
 
 use super::contact::Contact;
 use super::control::Control;
-pub use super::log::{ContactId, Entry, Event};
+use super::light::Light;
+pub use super::log::{ContactId, Entry, Event, NextLight};
 use super::picture::Picture;
 use super::route::{Description, Mover, Route, distance, duration};
 use super::scenario::{Action, ContactRules, OnContact, Order, OrderText, Scenario, short_ref};
@@ -263,6 +264,8 @@ pub(super) enum Wake {
         kind: ConditionKind,
         starts: bool,
     },
+    /// The light changes: the scenario's light change of this number.
+    Light(usize),
     Script(usize),
     /// A unit comes onto the map.
     Enter(usize),
@@ -388,8 +391,8 @@ impl World {
             scenario,
         };
 
-        // The end comes first at its moment, then the weather, then units
-        // coming onto the map, then orders.
+        // The end comes first at its moment, then the weather and the
+        // light, then units coming onto the map, then orders.
         let (start, end) = (world.scenario.start, world.scenario.end);
         world.schedule(end, Wake::End);
         for c in world.scenario.conditions.clone() {
@@ -411,6 +414,9 @@ impl World {
                     );
                 }
             }
+        }
+        for i in 1..world.scenario.light.len() {
+            world.schedule(world.scenario.light[i].at, Wake::Light(i));
         }
         for unit in 0..world.units.len() {
             if let Some(at) = world.units[unit].arrives {
@@ -434,6 +440,15 @@ impl World {
                     .then_some(world.scenario.seed),
             },
         );
+        if let Some(calendar) = world.scenario.calendar {
+            let event = Event::Calendar {
+                date: calendar.date_text(),
+                utc_offset: calendar.offset_text(),
+                light: world.scenario.light_at(start),
+                next: world.next_light(0),
+            };
+            world.log(Visibility::Public, event);
+        }
         for side in Side::BOTH {
             let units = world
                 .units
@@ -689,6 +704,14 @@ impl World {
                 };
                 self.log(Visibility::Public, event);
             }
+            Wake::Light(i) => {
+                let event = Event::LightChanged {
+                    from: self.scenario.light[i - 1].light,
+                    to: self.scenario.light[i].light,
+                    next: self.next_light(i),
+                };
+                self.log(Visibility::Public, event);
+            }
             Wake::Script(i) => {
                 let order = self.scenario.orders[i].order.clone();
                 self.order(order, false);
@@ -800,16 +823,34 @@ impl World {
             .expect("units see and fight in this scenario")
     }
 
-    /// The weather now: the worst of all conditions in force.
+    /// The weather now: the worst of all conditions in force and of the
+    /// dark.
     pub(super) fn weather(&self) -> super::stats::Weather {
         let now = self.now;
-        self.scenario.stats.weather_of(
-            self.scenario
-                .conditions
-                .iter()
-                .filter(|c| c.active_at(now))
-                .map(|c| c.kind),
-        )
+        let stats = &self.scenario.stats;
+        stats
+            .weather_of(
+                self.scenario
+                    .conditions
+                    .iter()
+                    .filter(|c| c.active_at(now))
+                    .map(|c| c.kind),
+            )
+            .worst(stats.light_weather(self.light()))
+    }
+
+    /// The light now: always day in a scenario without a calendar.
+    pub fn light(&self) -> Light {
+        self.scenario.light_at(self.now)
+    }
+
+    /// The change of the light after the scenario's change number `i`,
+    /// if one comes before the end.
+    fn next_light(&self, i: usize) -> Option<NextLight> {
+        self.scenario.light.get(i + 1).map(|c| NextLight {
+            light: c.light,
+            at: clock::format(c.at),
+        })
     }
 
     pub(super) fn unit_type(&self, unit: usize) -> &UnitType {
@@ -1451,7 +1492,9 @@ mod tests {
     use super::*;
     use crate::field::scenario::{ActionKind, OnContactText};
     use crate::field::stats::Stats;
-    use crate::field::testmap::{grid, m, nato_ways, stats, unit, valley_scenario};
+    use crate::field::testmap::{
+        grid, m, nato_ways, scenario_from, stats, unit, valley, valley_scenario,
+    };
 
     fn scenario(rest: &str) -> crate::Result<Scenario> {
         valley_scenario(rest, false, stats())
@@ -2160,6 +2203,131 @@ mod tests {
         let frame = *world.scenario().terrain.frame();
         let to = frame.point_of(to).expect("a grid reference");
         assert!(distance_m(to, m(250.0, 580.0)) < 15.0, "{to:?}");
+    }
+
+    /// A scenario on the valley on 1 December 2026, on Polish winter
+    /// time, from the first time to the second.
+    fn winter(times: (&str, &str), rest: &str, contact: bool) -> World {
+        let s = scenario_from(
+            valley(),
+            times,
+            "date = \"2026-12-01\"\nutc_offset = \"+01:00\"",
+            rest,
+            contact,
+            stats(),
+        )
+        .expect("the scenario loads");
+        World::from_scenario(s)
+    }
+
+    #[test]
+    fn night_falls_and_everyone_hears_when() {
+        let mut world = winter(
+            ("D1 15:00", "D1 16:00"),
+            &unit("N1", "nato", "truck", m(20.0, 20.0)),
+            false,
+        );
+        assert_eq!(world.light(), Light::Day);
+        world.advance_to(clock::parse("D1 15:09").unwrap());
+        assert_eq!(world.light(), Light::Twilight);
+        world.run();
+        assert_eq!(world.light(), Light::Night);
+        let light: Vec<(String, String)> = world
+            .events()
+            .iter()
+            .filter(|e| matches!(e.event, Event::Calendar { .. } | Event::LightChanged { .. }))
+            .map(|e| (e.time.clone(), e.text.clone()))
+            .collect();
+        let expected = [
+            (
+                "D1 15:00",
+                "Day 1 is 1 December 2026, and the clock keeps UTC+01:00. Daylight until sunset at D1 15:09.",
+            ),
+            (
+                "D1 15:09",
+                "The sun sets: twilight until night falls at D1 15:52.",
+            ),
+            ("D1 15:52", "Night falls: dark until the end."),
+        ]
+        .map(|(t, e)| (t.to_string(), e.to_string()));
+        assert_eq!(light, expected);
+        // Both sides hear it.
+        for side in Side::BOTH {
+            assert!(
+                side_texts(&world, side)
+                    .iter()
+                    .any(|t| t.starts_with("Night falls"))
+            );
+        }
+        // A scenario without a date never says.
+        let world = run(&unit("N1", "nato", "truck", m(20.0, 20.0)));
+        assert!(
+            !world
+                .events()
+                .iter()
+                .any(|e| matches!(e.event, Event::Calendar { .. } | Event::LightChanged { .. }))
+        );
+    }
+
+    #[test]
+    fn the_dark_slows_a_move_and_shortens_sight() {
+        // The same walk over open fields, ordered in daylight and at night.
+        let walk = |at: &str| {
+            let mut world = winter(
+                ("D1 15:00", "D1 17:00"),
+                &format!(
+                    "{}{}",
+                    unit("N1", "nato", "infantry", m(20.0, 300.0)),
+                    order(
+                        at,
+                        "N1",
+                        "move",
+                        &format!("to = \"{}\"", grid(m(20.0, 580.0)))
+                    )
+                ),
+                false,
+            );
+            world.run();
+            world.unit("N1").expect("N1").legs[0].route.seconds()
+        };
+        let (day, night) = (walk("D1 15:00"), walk("D1 16:00"));
+        let off_road = stats().light[&Light::Night].off_road;
+        assert!(
+            ((night / day) - off_road).abs() < 1e-9,
+            "{day} s by day, {night} s at night"
+        );
+
+        // Two truck columns 400 m apart, standing still in the open, see
+        // each other by day, within 500 m, but not in twilight, within
+        // 300 m (S7, S11).
+        let mut world = winter(
+            ("D1 15:00", "D1 16:00"),
+            &format!(
+                "{}{}",
+                unit("N1", "nato", "truck", m(20.0, 20.0)),
+                unit("R1", "russia", "truck", m(20.0, 420.0)),
+            ),
+            true,
+        );
+        world.run();
+        let spans: Vec<(&str, String, Option<String>)> = world
+            .sight_spans()
+            .iter()
+            .map(|s| {
+                (
+                    s.watcher.as_str(),
+                    clock::format(s.from),
+                    s.until.map(clock::format),
+                )
+            })
+            .collect();
+        assert_eq!(
+            spans,
+            [
+                ("N1", "D1 15:00".to_string(), Some("D1 15:09".to_string())),
+                ("R1", "D1 15:00".to_string(), Some("D1 15:09".to_string())),
+            ]
+        );
     }
 
     #[test]
