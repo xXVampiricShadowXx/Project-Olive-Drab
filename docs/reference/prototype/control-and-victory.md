@@ -55,7 +55,7 @@ The GM publishes both secondary conditions to both commanders before the first o
 
 ## Information discipline
 
-Information discipline is not a secondary victory condition. It is a standing expectation for every commander throughout play. The game master records whether a side made a decision from a confirmed report or a suspected report. This is an observation for playtesting, not a score. Information boundaries themselves are defined in the [prototype roleplay layer](roleplay.md#information-and-roleplay-boundaries) and the [participant briefing](../../learn/consent-and-safety.md#information-boundaries).
+Information discipline is not a secondary victory condition. It is a standing expectation for every commander throughout play. The game master records whether a side made a decision from a confirmed report or a suspected report. This is an observation for playtesting, not a score. Information boundaries themselves are defined in the [prototype roleplay layer](roleplay.md#information-and-roleplay-boundaries) and the [participant briefing](../../archive/tabletop/learn/consent-and-safety.md#information-boundaries).
 
 ### Consequences for breaches
 
@@ -67,7 +67,7 @@ Guidelines for the GM:
 - Be consistent. Handle the same kind of breach in the same way for both sides.
 - Be transparent. Tell the affected commander what the breach was and what consequence, if any, applies.
 - Keep the game fair. If information leaked, undo or neutralise its effect where practical, rather than only punishing it.
-- Real life and safety come first. A safety or consent concern is handled under the [participant briefing](../../learn/consent-and-safety.md), not as a game penalty.
+- Real life and safety come first. A safety or consent concern is handled under the [participant briefing](../../archive/tabletop/learn/consent-and-safety.md), not as a game penalty.
 
 Optional examples a GM may use instead of designing their own. None is required, and the GM may combine, adapt, or ignore them:
 

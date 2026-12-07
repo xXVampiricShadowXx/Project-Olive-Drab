@@ -1,17 +1,19 @@
 # Contributing to Project Olive Drab
 
-Thank you for helping develop Project Olive Drab. This repository is a
-documentation-first design project for a human-moderated, real-time,
-roleplaying wargame.
+Thank you for helping develop Project Olive Drab, a free, open-source,
+real-time roleplaying wargame being built as a video game. The game's code
+is Rust, in `crates/`; its maps, rule numbers and scenarios are in `data/`;
+and its documentation is Markdown, in `docs/`.
 
 ## Use of AI tools
 
-AI assistants are used for parts of this project's technical work —
-repository setup, tooling, and any future software implementation. Game
-design, rules content, and all written material are human-authored, not
-AI-generated. This is separate from the Phase 4 AI rules-testing described
-in the project roadmap, which uses AI to dry-run written rules for clarity
-before human playtesting, not to write them.
+Much of this project is written with AI assistants, mainly Anthropic's
+Claude and OpenAI's Codex, under the project owner's direction. That
+includes most of the code and much of the documentation. The owner makes
+the game's design and rule decisions and decides what is merged. Where a
+rule still leaves a call open, the engine uses a clearly marked placeholder
+formula until the owner decides it; the
+[game code guide](crates/README.md#placeholder-formulas) lists them.
 
 ## Before opening an issue or pull request
 
@@ -23,44 +25,59 @@ before human playtesting, not to write them.
 
 Use the issue forms for a rules question, playtest finding, documentation
 inconsistency, or feature/design proposal. Use a pull request for a concrete
-documentation or configuration change.
+change to the code, data, documentation or configuration.
 
-## Design and documentation changes
+## Where things go
 
-- Put governing prototype rules in `docs/reference/prototype/` and player
-  orientation in `docs/learn/`; summaries do not replace their governing sources.
-- Put GM preparation in `docs/gm/`, reusable forms in `docs/templates/`, and
-  historical playtest evidence and optional rehearsals in `docs/history/`.
-- Keep design decisions in `docs/decisions/` and project guidance in `docs/project/`.
+- Game code goes in `crates/`. The [game code guide](crates/README.md)
+  explains each crate and how to run it. All game logic stays in Rust: the
+  planned Godot client only shows the game and sends orders.
+- Maps go in `data/map/`, rule numbers in `data/rules/`, and scenarios in
+  `data/scenarios/`.
+- The rules the engine plays are in `docs/reference/prototype/`; summaries
+  do not replace them.
+- Keep design decisions in `docs/decisions/` and project guidance in
+  `docs/project/`.
+- `docs/archive/` keeps the pages of the dropped tabletop game. Don't add to
+  it.
 - Update the relevant index or roadmap entry when adding a document.
 - Keep project status and history in the [roadmap](docs/project/roadmap.md).
-  The README only routes readers to their starting pages.
+  The README stays a short introduction.
 - Use descriptive filenames and relative Markdown links.
-- Preserve the distinction between authoritative rules, provisional procedures,
-  and observed playtest results.
+- Keep the rules, the engine's placeholder formulas and numbers, and
+  observed results apart: a placeholder is not a decided rule.
 - Keep real-world conflict references respectful and based on public sources.
   Do not add hateful, harassing, or celebratory depictions of violence.
 
-## Playtest findings
+## Findings
 
-Record the scenario, rules version, participants or roles, observed event, and
-the effect on play. Separate observation from interpretation and proposed
-changes. A finding can be useful even when it does not yet justify a rule
-change.
+For a strange result from the engine, give the scenario file and the seed:
+the same pair always plays the same day, roll for roll. For a playtest,
+record the scenario, rules version, participants or roles, observed event,
+and the effect on play. Separate observation from interpretation and
+proposed changes. A finding can be useful even when it does not yet justify
+a rule change.
 
 ## Pull requests
 
 Pull requests should:
 
-- Explain the design or documentation problem being addressed.
+- Explain the problem being addressed.
 - Link related issues or playtest reports.
 - Identify any changed assumptions, rules, links, or workflows.
 - Keep unrelated cleanup out of the change.
 - Include updated indexes or references when needed.
 
-Before requesting review, run the repository's available validation commands and
-`git diff --check`. Review rendered Markdown links and check that templates and
-workflow YAML remain valid.
+Before requesting review, run the checks CI runs, and `git diff --check`:
+
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+```
+
+Review rendered Markdown links and check that templates and workflow YAML
+remain valid.
 
 To run the Markdown-link check locally, use the following command.
 
@@ -70,8 +87,8 @@ cargo test --locked --test markdown_links
 
 It checks every repository Markdown file for relative links that escape the
 repository or point to missing paths or heading fragments, including same-file
-fragments and compatibility redirects. It ignores external links. CI runs the
-same tests on pull requests to `main` and pushes to `main`.
+fragments and compatibility redirects. It ignores external links. `cargo test`
+runs it too, and so does CI, on pull requests to `main` and pushes to `main`.
 
 ## Licensing
 
@@ -83,7 +100,8 @@ app-store permission. Map data from OpenStreetMap stays under the ODbL.
 ## Review expectations
 
 Reviewers focus on clarity, testability, internal consistency, accessibility,
-and whether a change preserves the intended human-moderated experience.
+and whether a change preserves the experience the
+[game concept](docs/project/game-concept.md) describes.
 Discussion should be specific and constructive. Maintainers may ask for a
 smaller experiment or a playtest before accepting a broad rules change.
 

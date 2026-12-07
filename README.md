@@ -1,54 +1,62 @@
 # Project Olive Drab
 
-Project Olive Drab is a **real-time, roleplaying wargame** set in a
-present-day World War III in the real world, where only the characters are
-fictional. It is being designed as a human-moderated campaign first, using
-maps, written orders, communication channels, and game-master adjudication.
+Project Olive Drab is a free, open-source **real-time roleplaying wargame**
+set in a present-day World War III. The countries, places and map data are
+real; only the characters are made up. It is being built as a video game: a
+persistent world that keeps running in real time, where friends command
+units on opposite sides. The first world is Sejny, a Polish town in the
+Suwałki Gap.
 
-The first human test is small: one infantry company per side in
-Brackenford, a fictional town standing in until a real one is chosen, with
-two commanders and a GM playing Day 1 from 08:00 to 22:00. It hasn't been
-run yet. The [project roadmap](docs/project/roadmap.md) has the current
-status.
+**You can't play it yet.** The rules engine already plays a whole scripted
+day on a real 10 km map of Sejny. Next comes a playable prototype with a
+desktop client. The [roadmap](docs/project/roadmap.md#current-status) has
+the current status and the milestones.
 
-## Players
+![The engine's replay of a day in Sejny: NATO and Russian units on the map, their routes, and a count of who holds the town's objectives](docs/images/sejny-day-replay.jpg)
 
-Start with **[Learn to play](docs/learn/index.md)**: three short pages, read
-in order. Your GM gives you your private role sheet and briefing and confirms
-everything is ready before play. During play, keep the
-[quick reference](docs/reference/quick-reference.md) open.
+_The Sejny day at 12:34, in the engine's replay. Map data ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+(ODbL) and GUGiK._
 
-If a learning page and a rules page ever disagree, the rules page in
-[`docs/reference/`](docs/reference/prototype/index.md) wins.
+## Watch the engine play a day
 
-Observing a playtest instead? Use the
-[observer route](docs/learn/index.md#other-roles).
+You need [Git](https://git-scm.com) and [Rust](https://rustup.rs). Then run:
 
-## Game masters
+```sh
+git clone https://github.com/xXVampiricShadowXx/Project-Olive-Drab.git
+cd Project-Olive-Drab
+cargo run --release -p olive-drab -- run data/scenarios/sejny-day.toml --replay sejny-day.html
+```
 
-Start with **[GM preparation](docs/gm/index.md)**. It takes you through
-scope, setup, briefings and rehearsal in order, and ends with the final
-go/no-go decision.
+The first build takes a minute or two. Then open `sejny-day.html` in any
+browser and press play. The [game code guide](crates/README.md) explains
+what you see, and the engine's other commands.
 
-## Contributors
+## Help build it
 
-- [CONTRIBUTING.md](CONTRIBUTING.md): the documentation workflow, where each
-  kind of document goes, and the link check.
-- [Project roadmap](docs/project/roadmap.md): phases, current status, and
-  history.
-- [Game concept](docs/project/game-concept.md): the broader game, its roles,
-  and its design principles.
-- [Documentation catalog](docs/index.md): pages by purpose, including rules,
-  templates, decisions, and history.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to propose a change, and the
+  checks to run first.
+- [Game code guide](crates/README.md): the Rust rules engine, map builder
+  and replay viewer, and how to run them. All game logic lives there; the
+  planned Godot desktop client will only show the game and send orders.
+- [Game concept](docs/project/game-concept.md): what the game is meant to
+  be, and its design principles.
+- [Roadmap](docs/project/roadmap.md): what's done, the milestones ahead,
+  and the history.
+- [Documentation catalog](docs/index.md): the rules the engine plays,
+  recorded decisions, and the rest of the docs.
 
 Use the issue forms for rules questions, playtest findings, documentation
-inconsistencies, and focused design proposals. Keep player-identifying
-details out of public reports.
+inconsistencies, and design proposals. Keep player-identifying details out
+of public reports.
 
-Development tooling for this repository uses AI assistance for technical
-work such as repository setup and code; see
-[CONTRIBUTING.md](CONTRIBUTING.md#use-of-ai-tools) for what that does and
-does not cover.
+Much of this project, code and documentation alike, is written with AI
+assistants under the owner's direction; see
+[CONTRIBUTING.md](CONTRIBUTING.md#use-of-ai-tools).
+
+Olive Drab began as a tabletop game run by a game master. That game was
+dropped in December 2026, and its pages are kept in the
+[archive](docs/archive/tabletop/index.md).
 
 ---
 

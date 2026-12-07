@@ -6,7 +6,7 @@ enjoyment, or human readiness. Do not represent it as a human test.
 
 ## Materials and setup
 
-- Use the exact snapshot commit recorded in the [stable snapshot guide](../../project/snapshot-and-release-preparation.md#snapshot-preparation).
+- Use the exact snapshot commit recorded in the [stable snapshot guide](../../snapshot-and-release-preparation.md#snapshot-preparation).
 - Create fictional NATO and Russia commander identities, an observer copy, and
   the GM master record.
 - Use the [operational templates](../../templates/operational-records.md) and the [filled

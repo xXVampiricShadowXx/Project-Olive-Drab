@@ -1,10 +1,13 @@
 # GM preparation and packet catalog
 
+> **Archived.** The tabletop game was dropped in December 2026. This page
+> is kept only for reference: see [the archive](../index.md).
+
 This is the GM route, not required player reading. Players use the
 [finite learning route](../learn/index.md); optional Observers use the
 [Observer guide](../templates/observer-guide.md).
 This navigation adds no rules: the
-[governing prototype sources](../reference/prototype/index.md) remain
+[governing prototype sources](../../../reference/prototype/index.md) remain
 authoritative. Issues #14, #15, and #16 remain open external prerequisites;
 the static map renderer once proposed for #15 was retired on 6 December 2026,
 so #15 has no chosen map method, and human verification is pending.
@@ -39,7 +42,7 @@ so #15 has no chosen map method, and human verification is pending.
 
 After authorization, use the setup checklist's
 [live-play and closeout tasks](setup-and-readiness.md#setup-checklist-4-start-the-first-active-day)
-and the governing [active-window workflow](../reference/prototype/operating-procedure.md#game-master-active-window-workflow).
+and the governing [active-window workflow](../../../reference/prototype/operating-procedure.md#game-master-active-window-workflow).
 The following catalogs identify materials and their uses; they are not
 additional reading orders or separate readiness decisions.
 
@@ -71,18 +74,18 @@ tasks above. The catalog is not a cover-to-cover player reading requirement:
 
 | Area | File | Authority or use |
 |---|---|---|
-| Packet index | [Prototype packet index](../reference/prototype/index.md#prototype-packet) | Complete reading order and materials |
-| Rules and clock | [Prototype operating procedure](../reference/prototype/operating-procedure.md) | Orders, communication, continuity, succession |
-| Map | [Town map and terrain sectors](../reference/prototype/map-and-terrain.md) | Authoritative sectors, terrain, views, and control pairs |
-| Timing | [Timing and action aids](../reference/prototype/timing.md) | Routine movement and action timing |
-| Control | [Control and victory conditions](../reference/prototype/control-and-victory.md) | Published result test |
-| Contact | [Prototype combat and contested actions](../reference/prototype/contact-and-combat.md) | Infantry-only contact resolution |
+| Packet index | [Prototype packet index](../../../reference/prototype/index.md#prototype-packet) | Complete reading order and materials |
+| Rules and clock | [Prototype operating procedure](../../../reference/prototype/operating-procedure.md) | Orders, communication, continuity, succession |
+| Map | [Town map and terrain sectors](../../../reference/prototype/map-and-terrain.md) | Authoritative sectors, terrain, views, and control pairs |
+| Timing | [Timing and action aids](../../../reference/prototype/timing.md) | Routine movement and action timing |
+| Control | [Control and victory conditions](../../../reference/prototype/control-and-victory.md) | Published result test |
+| Contact | [Prototype combat and contested actions](../../../reference/prototype/contact-and-combat.md) | Infantry-only contact resolution |
 | Roles | [Commander role sheets](../templates/commander-role-sheets.md) | Private commander instructions |
 | Briefing | [Initial scenario briefing](../templates/scenario-briefing.md) | Public and private briefing fields |
 | Rehearsal | [Communication and order dry run](communication-rehearsal.md#dry-run) | Pre-play channel and order test |
 | Go/no-go | [Final GM preflight](setup-and-readiness.md#final-preflight) | Blocking readiness gate |
-| Safety and roleplay | [Prototype roleplay layer](../reference/prototype/roleplay.md) | Bounded fictional roleplay |
-| Quick reference | [Quick reference](../reference/quick-reference.md) | Live reference aid |
+| Safety and roleplay | [Prototype roleplay layer](../../../reference/prototype/roleplay.md) | Bounded fictional roleplay |
+| Quick reference | [Quick reference](../quick-reference.md) | Live reference aid |
 | Observer record | [Observer event ledger](../templates/observer-event-ledger.md) | Append-only event and closeout record when an observer is used |
 | Report | [Playtest report template](../templates/playtest-report.md) | Rules and human-specific results |
 | Private records | [GM-only records and data handling](private-records.md) | Access, redaction, backup, and retention boundaries |
@@ -155,13 +158,13 @@ in solo/AI rehearsal and later multi-day tests.
 | [Operational templates](../templates/operational-records.md) | Prepare reusable registers and forms |
 | [GM-only records and data handling](private-records.md) | Before creating private records |
 | [First-test scope and post-test decision framework](test-scope-and-acceptance.md) | Select the first-test boundary and record the post-test decision |
-| [Feedback, issue, and revision framework](../project/feedback-and-revisions.md) | After collecting test evidence |
+| [Feedback, issue, and revision framework](../feedback-and-revisions.md) | After collecting test evidence |
 | [Filled fictional example packet](../history/examples/filled-fictional-example-packet.md) | Optional reference example, not live data |
 | [Solo GM seven-day rehearsal](../history/rehearsals/solo-gm-seven-day-rehearsal.md) | Optional broader-prototype rehearsal, not first-test evidence |
-| [Stable prototype snapshot and tag preparation](../project/snapshot-and-release-preparation.md) | Optional administration, not a first-test prerequisite or permission to release |
+| [Stable prototype snapshot and tag preparation](../snapshot-and-release-preparation.md) | Optional administration, not a first-test prerequisite or permission to release |
 
 These documents complement, and do not replace, the [prototype packet
-index](../reference/prototype/index.md#prototype-packet), [readiness
+index](../../../reference/prototype/index.md#prototype-packet), [readiness
 guide](setup-and-readiness.md#readiness-guide), [communication rehearsal](communication-rehearsal.md#human-rehearsal),
 [observer ledger](../templates/observer-event-ledger.md), or [playtest report
 template](../templates/playtest-report.md).

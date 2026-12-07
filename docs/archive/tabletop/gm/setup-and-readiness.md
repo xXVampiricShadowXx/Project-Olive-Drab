@@ -7,7 +7,7 @@ this combined checklist. These sections have different purposes:
 [readiness](#readiness-guide) checks people, safety, and evidence; and
 [final preflight](#final-preflight) records the GM's authorization.
 They add no mechanics and do not replace the
-[governing rules](../reference/prototype/index.md).
+[governing rules](../../../reference/prototype/index.md).
 Issues #14, #15, and #16 remain open; repository preparation is not human
 verification. Record private completion fields only in the GM's protected
 working records, never as filled examples in this repository.
@@ -31,7 +31,7 @@ Use this checklist before and during the first live, supervised prototype. The G
 - [ ] Define how urgent decisions receive response-by times, notifications, and recorded fallback handling.
 - [ ] Confirm that full-day-or-longer unavailability uses the separate temporary-command and succession procedure when additional eligible commanders are present.
 - [ ] Explain that the game is fictional, infantry-only, and about decisions rather than real-world claims.
-- [ ] Complete the five-minute commander identity prompts and confirm each player's roleplay boundaries from the [prototype roleplay layer](../reference/prototype/roleplay.md).
+- [ ] Complete the five-minute commander identity prompts and confirm each player's roleplay boundaries from the [prototype roleplay layer](../../../reference/prototype/roleplay.md).
 - [ ] Explain the table safety rule: any participant may pause for a real-world safety concern; the GM records the pause and decides when play resumes after discussing it with the players to confirm everyone is ready.
 - [ ] Explain the real-life priority rule: real life always takes precedence. At the GM's discretion, consulting players where practical, the GM may pause, suspend, place the game on hiatus, otherwise adjust play, or end a session. The GM records and preserves the game state and decides when play resumes after discussing it with the players to confirm everyone is ready.
 

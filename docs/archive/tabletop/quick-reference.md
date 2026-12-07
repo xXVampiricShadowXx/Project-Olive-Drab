@@ -2,11 +2,11 @@
 
 This is an optional live aid, not additional required learning or a rule source.
 **The exact governing sections linked below win if this summary differs.**
-Keep it available during play; use the [glossary](glossary.md) for terminology.
+Keep it available during play; use the [glossary](../../reference/glossary.md) for terminology.
 
 ## Active-Day Procedure
-Source: [campaign clock](prototype/operating-procedure.md#campaign-clock)
-and [order lifecycle](prototype/operating-procedure.md#order-lifecycle).
+Source: [campaign clock](../../reference/prototype/operating-procedure.md#campaign-clock)
+and [order lifecycle](../../reference/prototype/operating-procedure.md#order-lifecycle).
 
 Scenario time advances at the same rate as real time: one real-time minute
 equals one scenario-clock minute. During the overnight freeze, scenario time
@@ -19,15 +19,15 @@ proceeds to 08:00, but no action resolves and action timers do not count down.
 5. **Broader multi-day prototype:** at 22:00, pause timers and record remaining time; resume at 08:00 with the GM briefing and recorded remaining time.
 
 ## Force Markers At A Glance
-Source: [map conventions](prototype/map-and-terrain.md#map-identity-and-conventions).
+Source: [map conventions](../../reference/prototype/map-and-terrain.md#map-identity-and-conventions).
 
 | Force marker | Status | Location | Current order | Expected completion |
 |------|--------|----------|---------------|---------------------|
 |      |        |          |               |                     |
 
 ## Common Actions & Their Effects
-Source: [movement aid](prototype/timing.md#movement-aid) and
-[routine actions](prototype/timing.md#routine-action-aid).
+Source: [movement aid](../../reference/prototype/timing.md#movement-aid) and
+[routine actions](../../reference/prototype/timing.md#routine-action-aid).
 
 | Action | Active time |
 |--------|-------------|
@@ -44,12 +44,12 @@ next 15-minute multiple. A total already on a 15-minute multiple remains unchang
 Do not use one terrain value for the whole route when sectors differ.
 
 ## Contact Quick Reference
-Sources: [triggers](prototype/contact-and-combat.md#contact-triggers),
-[pause](prototype/contact-and-combat.md#pause-and-engagement-state),
-[resolution](prototype/contact-and-combat.md#transparent-gm-resolution-sequence),
-[status card](../templates/commander-role-sheets.md#engagement-status-submission),
-[behaviors](prototype/operating-procedure.md#behaviors-and-standing-orders),
-and [reports](prototype/operating-procedure.md#reports-and-map-updates).
+Sources: [triggers](../../reference/prototype/contact-and-combat.md#contact-triggers),
+[pause](../../reference/prototype/contact-and-combat.md#pause-and-engagement-state),
+[resolution](../../reference/prototype/contact-and-combat.md#transparent-gm-resolution-sequence),
+[status card](templates/commander-role-sheets.md#engagement-status-submission),
+[behaviors](../../reference/prototype/operating-procedure.md#behaviors-and-standing-orders),
+and [reports](../../reference/prototype/operating-procedure.md#reports-and-map-updates).
 
 - Stop affected units' routine timers when enemy contact, a blocked route, or a contested objective occurs; unrelated orders continue. A distant or uncertain sighting may only need a report.
 - Create a contact record and send each commander a separate report with a response-by time.
@@ -62,7 +62,7 @@ and [reports](prototype/operating-procedure.md#reports-and-map-updates).
 - Reports use **confirmed**, **reported**, or **suspected**.
 
 ## Terrain Modifiers
-Source: [conditions and adjustments](prototype/timing.md#conditions-and-adjustments).
+Source: [conditions and adjustments](../../reference/prototype/timing.md#conditions-and-adjustments).
 
 | Condition | Effect |
 |-----------|--------|

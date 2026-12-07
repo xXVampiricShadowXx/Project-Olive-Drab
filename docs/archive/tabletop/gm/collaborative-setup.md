@@ -4,8 +4,8 @@ This is a joint preparation session, not the human playtest or a declaration
 of readiness. The user operates the Discord and map interfaces; Dev/QA
 reviews the resulting structure against the [readiness
 guide](setup-and-readiness.md#readiness-guide), [operating
-procedure](../reference/prototype/operating-procedure.md), and
-[map authority](../reference/prototype/map-and-terrain.md). No real
+procedure](../../../reference/prototype/operating-procedure.md), and
+[map authority](../../../reference/prototype/map-and-terrain.md). No real
 account, server, map, or contact route is created by these repository docs.
 
 ## Decisions to record before building

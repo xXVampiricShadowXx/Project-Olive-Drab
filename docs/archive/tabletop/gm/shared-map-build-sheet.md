@@ -1,6 +1,6 @@
 # Shared Map Build Sheet (Refs #15)
 
-The [Brackenford map specification](../reference/prototype/map-and-terrain.md)
+The [Brackenford map specification](../../../reference/prototype/map-and-terrain.md)
 is authoritative (map v1.0 in the
 [packet manifest](index.md#packet-manifest)); this sheet only
 implements it. The repository's static PNG renderer, once the **proposed**
@@ -130,7 +130,7 @@ never for commander posting.
 If a file goes to the wrong channel, stop **all further posting** until the
 GM ruling is recorded. Deletion is not a fix: record the time, content, and
 who could see it; route the incident to the GM ruling process in
-[doc 06](../reference/prototype/operating-procedure.md). After the
+[doc 06](../../../reference/prototype/operating-procedure.md). After the
 ruling, correct and re-post at a **new map version**, never by editing an
 image in place or reusing the compromised version.
 

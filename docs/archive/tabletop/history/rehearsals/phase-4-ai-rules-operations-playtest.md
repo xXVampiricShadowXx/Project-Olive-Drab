@@ -32,10 +32,10 @@ the reason.
 
 Use the Phase 3 packet as the rules authority:
 
-1. [Prototype packet index](../../reference/prototype/index.md#prototype-packet)
-2. [Prototype operating procedure](../../reference/prototype/operating-procedure.md)
-3. [Town map and terrain sectors](../../reference/prototype/map-and-terrain.md)
-4. [Prototype combat and contested actions](../../reference/prototype/contact-and-combat.md)
+1. [Prototype packet index](../../../../reference/prototype/index.md#prototype-packet)
+2. [Prototype operating procedure](../../../../reference/prototype/operating-procedure.md)
+3. [Town map and terrain sectors](../../../../reference/prototype/map-and-terrain.md)
+4. [Prototype combat and contested actions](../../../../reference/prototype/contact-and-combat.md)
 5. [Commander role sheets](../../templates/commander-role-sheets.md)
 6. [Final GM preflight](../../gm/setup-and-readiness.md#final-preflight)
 
