@@ -10,8 +10,13 @@
 //! environment variable names, so that no variable read while the script
 //! runs can choose the program it starts. The repository's
 //! rust-toolchain.toml asks rustup for the WebAssembly target.
+//!
+//! The viewer's panic messages name its files by their place in the
+//! repository, crates/viewer/src, and not by the folder the build ran in,
+//! because replay pages get shared.
 
 use std::env;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, exit};
 
@@ -29,6 +34,9 @@ fn main() {
     } else {
         Path::new("rustc")
     };
+    let mut remap = OsString::from("--remap-path-prefix=");
+    remap.push(&viewer);
+    remap.push("=crates/viewer/src");
     let built = Command::new(rustc)
         .args([
             "--edition=2024",
@@ -41,6 +49,7 @@ fn main() {
             "-Cpanic=abort",
             "-Cstrip=symbols",
         ])
+        .arg(remap)
         .arg(viewer.join("lib.rs"))
         .arg("-o")
         .arg(out.join("viewer.wasm"))
