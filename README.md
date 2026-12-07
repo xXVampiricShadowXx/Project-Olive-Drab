@@ -20,9 +20,11 @@ _The Sejny day at 12:34, in the engine's replay. Map data ©
 
 ## Watch the engine play a day
 
-You need [Rust](https://rustup.rs). From this folder, run:
+You need [Git](https://git-scm.com) and [Rust](https://rustup.rs). Then run:
 
 ```sh
+git clone https://github.com/xXVampiricShadowXx/Project-Olive-Drab.git
+cd Project-Olive-Drab
 cargo run --release -p olive-drab -- run data/scenarios/sejny-day.toml --replay sejny-day.html
 ```
 
@@ -34,14 +36,14 @@ what you see, and the engine's other commands.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to propose a change, and the
   checks to run first.
-- [Game code guide](crates/README.md): the rules engine, map builder and
-  replay viewer, all in Rust. All game logic stays in Rust; the planned
-  Godot desktop client will only show the game and send orders.
+- [Game code guide](crates/README.md): the Rust rules engine, map builder
+  and replay viewer, and how to run them. All game logic lives there; the
+  planned Godot desktop client will only show the game and send orders.
 - [Roadmap](docs/project/roadmap.md): what's done, the milestones ahead,
   and the history.
 - [Game concept](docs/project/game-concept.md): the long-term vision and
   the design principles.
-- [Documentation catalog](docs/index.md): every page, by purpose.
+- [Documentation catalog](docs/index.md): pages by purpose.
 
 Use the issue forms for rules questions, playtest findings, documentation
 inconsistencies, and design proposals. Keep player-identifying details out
