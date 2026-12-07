@@ -98,12 +98,15 @@
 //!
 //! **Leaving a contact.** Once a unit is out of its contact, and has got
 //! where it was falling back to, the order waiting for the contact to end
-//! starts, with two exceptions. A broken unit holds, and that order
-//! closes, whether it is a paused move or an order that came during the
-//! contact. And a paused move closes if the unit was not attacking and
-//! the rest of its route passes within `fall_back_m` of an enemy unit its
-//! side knows of, at "suspected" or better, or of an enemy unit that was
-//! in the contact with it.
+//! starts, with two exceptions. A broken unit stays where it is, and an
+//! order that would move it closes, whether it is a paused move or an
+//! order that came during the contact; an order to hold, observe or
+//! reorganize still starts. And a paused move closes if the unit was not
+//! attacking and the rest of its route passes within `fall_back_m` of an
+//! enemy unit its side knows of, at "suspected" or better, or of an enemy
+//! unit that was in the contact with it. With no order waiting, the unit
+//! goes back to holding, observing or reorganizing, as before the
+//! contact.
 //!
 //! With nowhere to go, a unit that withdraws stays engaged, and one that
 //! gives ground loses one strength step instead, as in the sector engine.
@@ -119,7 +122,7 @@ use olive_drab_terrain::query::distance_m;
 use super::log::{ContactId, Event};
 use super::picture::label_order;
 use super::route::{Description, Route, distance, duration};
-use super::scenario::OnContact;
+use super::scenario::{Action, OnContact, Order};
 use super::sight::hiding_at;
 use super::stats::Hiding;
 use super::world::{LOOK_EVERY_S, Leg, Waiting, Wake, World};
@@ -1536,7 +1539,7 @@ impl World {
             return; // It goes on once it gets there.
         }
         if !unit.is_moving() {
-            unit.posture = Posture::Holding;
+            unit.posture = unit.stance.posture();
         }
         let attacking = matches!(last, Some(Response::Attack | Response::Commit));
         self.after_contact(u, &fought, attacking);
@@ -1544,17 +1547,25 @@ impl World {
 
     /// What a unit does once it is out of its contact, and has got where
     /// it was falling back to: the order waiting for the contact to end
-    /// starts. A broken unit holds instead, and that order closes, be it
-    /// a paused move or an order that came during the contact. So does a
-    /// paused move whose rest passes within `fall_back_m` of an enemy unit
-    /// its side knows of, or of one in `fought`, unless the unit was
-    /// attacking.
+    /// starts. A broken unit stays where it is instead, and an order that
+    /// would move it closes, be it a paused move or an order that came
+    /// during the contact; one to hold, observe or reorganize where it
+    /// stands still starts. So does a paused move whose rest passes within
+    /// `fall_back_m` of an enemy unit its side knows of, or of one in
+    /// `fought`, unless the unit was attacking.
     pub(super) fn after_contact(&mut self, u: usize, fought: &[usize], attacking: bool) {
         let unit = &self.units[u];
-        if unit.waiting.is_none() {
+        let Some(waiting) = &unit.waiting else {
             return;
-        }
-        if unit.strength == Strength::Broken {
+        };
+        let stands = matches!(
+            waiting,
+            Waiting::Pending(Order {
+                action: Action::Hold | Action::Observe | Action::Reorganize,
+                ..
+            })
+        );
+        if unit.strength == Strength::Broken && !stands {
             self.close_waiting(u, "it is broken");
             return;
         }

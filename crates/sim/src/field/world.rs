@@ -6,9 +6,10 @@
 //! is can be worked out at any second without ticking through the time in
 //! between. The engine wakes only when something happens: an order
 //! arrives, the weather or the light changes, a unit reaches a river
-//! crossing or arrives, an exchange is due, the scenario ends; and, while
-//! anything moves or a side has an enemy in view, every [`LOOK_EVERY_S`]
-//! seconds, to see who sees whom.
+//! crossing or arrives, an exchange is due, a resting unit recovers a
+//! step ([`super::recovery`]), the scenario ends; and, while anything
+//! moves or a side has an enemy in view, every [`LOOK_EVERY_S`] seconds,
+//! to see who sees whom.
 //!
 //! After each moment the engine settles: each unit looks at every enemy
 //! unit ([`super::sight`]), each side's picture takes in what its units
@@ -21,7 +22,14 @@
 //! - A new order for a moving unit stops it where it is, and the new
 //!   order starts from there at once. A new order for a unit in contact
 //!   waits for the contact to end; its instruction for contact applies at
-//!   once.
+//!   once. An order to hold for a unit standing in its contact needs no
+//!   waiting.
+//! - A unit standing still out of contact holds, observes or reorganizes,
+//!   as its last order to stand said; a move ends in holding. It keeps
+//!   doing so through a contact: once the contact ends, it goes back to
+//!   it, even where it fell back to. Observing and reorganizing change how
+//!   far it sees (S12) only while its posture says so, which in a contact
+//!   lasts until its first exchange.
 //! - An order given while the world runs ([`World::give`]) reaches the
 //!   unit the second it is given, after everything else due that second,
 //!   and units look again then. It takes no time to travel down a chain
@@ -42,6 +50,7 @@ use super::control::Control;
 use super::light::Light;
 pub use super::log::{ContactId, Entry, Event, NextLight};
 use super::picture::Picture;
+use super::recovery::Rest;
 use super::route::{Description, Mover, Route, distance, duration};
 use super::scenario::{Action, ContactRules, OnContact, Order, OrderText, Scenario, short_ref};
 use super::sight::{Glance, Motion, line_of_sight, size_up};
@@ -104,6 +113,42 @@ pub struct Unit {
     /// The order taking it off the map, and the way it leaves by, while
     /// it carries the order out.
     pub(super) leaving: Option<(String, String)>,
+    /// What it does while it stands still out of contact.
+    pub stance: Stance,
+    /// Its rest out of contact, while it recovers (S13).
+    pub(super) rest: Option<Rest>,
+}
+
+/// What a unit does while it stands still out of contact: hold, observe
+/// or reorganize, as its last order said. A move or an order to leave
+/// ends in holding.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Stance {
+    #[default]
+    Hold,
+    Observe,
+    Reorganize,
+}
+
+impl Stance {
+    /// The posture of a unit standing still out of contact in this
+    /// stance.
+    pub fn posture(self) -> Posture {
+        match self {
+            Stance::Hold => Posture::Holding,
+            Stance::Observe => Posture::Observing,
+            Stance::Reorganize => Posture::Reorganizing,
+        }
+    }
+
+    /// The stance an order leaves a unit in once it is carried out.
+    pub(super) fn of(action: &Action) -> Stance {
+        match action {
+            Action::Observe => Stance::Observe,
+            Action::Reorganize => Stance::Reorganize,
+            Action::Hold | Action::Move { .. } | Action::Leave { .. } => Stance::Hold,
+        }
+    }
 }
 
 /// A unit's formal withdrawal from the scenario (C3): it left the map by
@@ -290,6 +335,11 @@ pub(super) enum Wake {
         unit: usize,
         token: u64,
     },
+    /// A resting unit's next step of recovery is due.
+    Recover {
+        unit: usize,
+        token: u64,
+    },
 }
 
 /// A scenario on a terrain map, running.
@@ -362,6 +412,8 @@ impl World {
                 arrives: u.arrives,
                 left: None,
                 leaving: None,
+                stance: Stance::Hold,
+                rest: None,
             })
             .collect();
         let control = Control::new(&scenario.terrain);
@@ -676,7 +728,7 @@ impl World {
         self.queue_seq += 1;
     }
 
-    fn new_token(&mut self) -> u64 {
+    pub(super) fn new_token(&mut self) -> u64 {
         self.next_token += 1;
         self.next_token
     }
@@ -747,12 +799,13 @@ impl World {
                     self.start_waiting(unit);
                 }
             }
+            Wake::Recover { unit, token } => self.recover(unit, token),
         }
     }
 
     /// After each moment: units look, contacts open or grow, exchanges
-    /// due now are resolved, and units no longer engaged leave their
-    /// contacts.
+    /// due now are resolved, units no longer engaged leave their
+    /// contacts, and units standing still out of contact rest.
     fn settle(&mut self) {
         if self.scenario.contact.is_some() {
             self.look();
@@ -773,6 +826,7 @@ impl World {
                 }
             }
         }
+        self.check_rest();
         self.record_states();
     }
 
@@ -889,11 +943,13 @@ impl World {
                     };
                     let (kw, kt) = (self.unit_type(w), self.unit_type(t));
                     let (from, to) = (places[w], places[t]);
+                    let watch = s.stats.watch.factor(uw.posture);
                     let mut g = size_up(
                         &s.terrain,
                         &s.stats.sight,
                         weather,
                         kw,
+                        watch,
                         from,
                         kt,
                         to,
@@ -986,7 +1042,7 @@ impl World {
         let order = leg.order.clone();
         u.at = end;
         u.moving = None;
-        u.posture = Posture::Holding;
+        u.posture = u.stance.posture();
         let fell_back = std::mem::take(&mut u.falling_back);
         let leaves_by = u.leaving.take_if(|(o, _)| *o == order).map(|(_, way)| way);
         let (id, side) = (u.id.clone(), u.side);
@@ -1024,7 +1080,7 @@ impl World {
         u.moving = None;
         u.falling_back = false;
         if u.posture == Posture::Moving {
-            u.posture = Posture::Holding;
+            u.posture = u.stance.posture();
         }
         Some(leg.order.clone())
     }
@@ -1157,6 +1213,11 @@ impl World {
         self.units[unit].waiting = None;
         self.units[unit].start_token = None;
         let here = self.units[unit].at;
+        // Once the order is carried out, the unit stands as it says: a
+        // move ends in holding.
+        let stance = Stance::of(&order.action);
+        self.units[unit].stance = stance;
+        self.units[unit].posture = stance.posture();
         let Order {
             id,
             action,
@@ -1164,14 +1225,9 @@ impl World {
             ..
         } = order;
         match action {
-            Action::Hold => {
+            Action::Hold | Action::Observe | Action::Reorganize => {
                 if !after_contact {
-                    let event = Event::HoldOrdered {
-                        order: id,
-                        unit: name,
-                        at: self.grid(here),
-                        replaces,
-                    };
+                    let event = self.stand_ordered(&action, id, name, here, replaces);
                     self.log(Visibility::Side(side), event);
                 }
             }
@@ -1318,6 +1374,39 @@ impl World {
         }
     }
 
+    /// The log entry for an order to hold, observe or reorganize where
+    /// the unit stands, at `here`.
+    fn stand_ordered(
+        &self,
+        action: &Action,
+        order: String,
+        unit: UnitId,
+        here: Point,
+        replaces: Option<String>,
+    ) -> Event {
+        let at = self.grid(here);
+        match action {
+            Action::Observe => Event::ObserveOrdered {
+                order,
+                unit,
+                at,
+                replaces,
+            },
+            Action::Reorganize => Event::ReorganizeOrdered {
+                order,
+                unit,
+                at,
+                replaces,
+            },
+            _ => Event::HoldOrdered {
+                order,
+                unit,
+                at,
+                replaces,
+            },
+        }
+    }
+
     /// An order for a unit in contact, or falling back out of one: it
     /// waits for the contact to end, and replaces any order already
     /// waiting. A hold order for a unit standing in contact needs no
@@ -1331,19 +1420,25 @@ impl World {
         self.units[unit].owed_s = 0;
         self.units[unit].start_token = None;
         self.units[unit].leaving = None;
-        if order.action == Action::Hold && !self.units[unit].falling_back {
-            let event = Event::HoldOrdered {
-                order: order.id,
-                unit: order.unit,
-                at: self.grid(self.units[unit].at),
-                replaces,
-            };
+        let falling_back = self.units[unit].falling_back;
+        if order.action == Action::Hold && !falling_back {
+            let u = &mut self.units[unit];
+            u.stance = Stance::Hold;
+            // Not yet in an exchange, it stood as its last order said.
+            if matches!(u.posture, Posture::Observing | Posture::Reorganizing) {
+                u.posture = Posture::Holding;
+            }
+            let here = u.at;
+            let event = self.stand_ordered(&order.action, order.id, order.unit, here, replaces);
             self.log(Visibility::Side(side), event);
             return;
         }
+        let place = if falling_back { "stops" } else { "stands" };
         let task = match &order.action {
             Action::Move { to, .. } => format!("moves to {}", self.grid(*to)),
             Action::Hold => "holds where it stops".to_string(),
+            Action::Observe => format!("observes from where it {place}"),
+            Action::Reorganize => format!("reorganizes where it {place}"),
             Action::Leave { by, .. } => format!("leaves the map by {by}"),
         };
         let event = Event::OrderWaits {
@@ -2721,7 +2816,13 @@ mod tests {
         hold_with_to.action = ActionKind::Hold;
         assert_eq!(
             refused(&mut world, Side::Nato, hold_with_to),
-            "order N1-2 holds, so it takes no `to` or `via`"
+            "order N1-2 holds where the unit stands, so it takes no `to` or `via`"
+        );
+        let mut slow_watch = OrderText::new("N1", ActionKind::Observe);
+        slow_watch.at_least_minutes = Some(30);
+        assert_eq!(
+            refused(&mut world, Side::Nato, slow_watch),
+            "order N1-2 observes where the unit stands, so it takes no `at_least_minutes`"
         );
         let mut instruction = OrderText::new("N1", ActionKind::Hold);
         instruction.on_contact = Some(OnContactText {
@@ -2880,5 +2981,381 @@ mod tests {
         world.advance_to(clock::parse("08:30").expect("a time"));
         let contact = world.contacts().next().expect("a contact once R1 comes");
         assert_eq!(clock::format(contact.opened_at), "D1 08:30");
+    }
+
+    // --- Observing, reorganizing and recovery ---------------------------
+
+    /// The valley from 08:00 to `end`, where units see and fight, with
+    /// N1, an infantry platoon at 250 m east and 100 m north, and R1, one
+    /// 480 m north of it: too far for either to see the other standing
+    /// still, as an infantry platoon sees another only within 375 m. Then
+    /// `rest`, for orders.
+    fn standoff(end: &str, rest: &str) -> World {
+        let units = format!(
+            "{}{}{rest}",
+            unit("N1", "nato", "infantry", m(250.0, 100.0)),
+            unit("R1", "russia", "infantry", m(250.0, 580.0)),
+        );
+        let s = scenario_from(valley(), ("08:00", end), "", &units, true, stats())
+            .expect("the scenario loads");
+        World::from_scenario(s)
+    }
+
+    fn index(world: &World, id: &str) -> usize {
+        world
+            .units
+            .iter()
+            .position(|u| u.id == id)
+            .expect("the unit")
+    }
+
+    /// What a side heard of a unit getting readiness or strength back, or
+    /// finishing reorganizing: each moment and entry.
+    fn recovery(world: &World, side: Side) -> Vec<(String, String)> {
+        world
+            .view(Some(side))
+            .into_iter()
+            .filter(|e| {
+                matches!(
+                    e.event,
+                    Event::ReadinessRecovered { .. }
+                        | Event::StrengthRecovered { .. }
+                        | Event::ReorganizeFinished { .. }
+                )
+            })
+            .map(|e| (e.time, e.text))
+            .collect()
+    }
+
+    fn pair(time: &str, text: &str) -> (String, String) {
+        (time.to_string(), text.to_string())
+    }
+
+    #[test]
+    fn a_shaken_unit_gets_its_readiness_back_while_it_holds() {
+        let mut world = standoff("11:00", "");
+        let n1 = index(&world, "N1");
+        world.units[n1].readiness = Readiness::Shaken;
+        world.units[n1].strength = Strength::Depleted;
+        world.run();
+        assert_eq!(
+            recovery(&world, Side::Nato),
+            vec![
+                pair(
+                    "D1 09:00",
+                    "N1 recovers readiness: now recovering, no longer shaken."
+                ),
+                pair(
+                    "D1 10:00",
+                    "N1 recovers readiness: now steady, no longer recovering."
+                ),
+            ]
+        );
+        // Holding brings no strength back, and Russia hears nothing.
+        let n1 = world.unit("N1").expect("N1");
+        assert_eq!(
+            (n1.readiness, n1.strength, n1.posture),
+            (Readiness::Steady, Strength::Depleted, Posture::Holding)
+        );
+        assert!(recovery(&world, Side::Russia).is_empty());
+        let states: Vec<(String, Readiness)> = world
+            .states()
+            .iter()
+            .filter(|s| s.unit == "N1")
+            .map(|s| (clock::format(s.at), s.readiness))
+            .collect();
+        assert_eq!(
+            states,
+            vec![
+                ("D1 08:00".to_string(), Readiness::Shaken),
+                ("D1 09:00".to_string(), Readiness::Recovering),
+                ("D1 10:00".to_string(), Readiness::Steady),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_unit_that_reorganizes_gets_back_readiness_then_strength() {
+        let script = order("08:00", "N1", "reorganize", "");
+        let mut world = standoff("13:30", &script);
+        let n1 = index(&world, "N1");
+        world.units[n1].readiness = Readiness::Shaken;
+        world.units[n1].strength = Strength::Depleted;
+        world.advance_to(at("08:00"));
+        let here = world.grid(world.units[n1].at);
+        assert!(
+            side_texts(&world, Side::Nato)
+                .contains(&format!("Order N1-1 accepted: N1 reorganizes at {here}.")),
+            "{:#?}",
+            side_texts(&world, Side::Nato)
+        );
+        assert_eq!(world.units[n1].posture, Posture::Reorganizing);
+        world.run();
+        assert_eq!(
+            recovery(&world, Side::Nato),
+            vec![
+                pair(
+                    "D1 08:30",
+                    "N1 recovers readiness: now recovering, no longer shaken."
+                ),
+                pair(
+                    "D1 09:00",
+                    "N1 recovers readiness: now steady, no longer recovering."
+                ),
+                pair(
+                    "D1 11:00",
+                    "N1 recovers strength: now pressured, no longer depleted."
+                ),
+                pair(
+                    "D1 13:00",
+                    "N1 recovers strength: now fresh, no longer pressured."
+                ),
+                pair(
+                    "D1 13:00",
+                    &format!("N1 has finished reorganizing: steady and fresh, it holds at {here}.")
+                ),
+            ]
+        );
+        let done = world.unit("N1").expect("N1");
+        assert_eq!(
+            (done.stance, done.posture),
+            (Stance::Hold, Posture::Holding)
+        );
+
+        // Run a second at a time, it recovers at the same moments.
+        let mut stepped = standoff("13:30", &script);
+        stepped.units[n1].readiness = Readiness::Shaken;
+        stepped.units[n1].strength = Strength::Depleted;
+        let mut t = stepped.start();
+        while !stepped.has_ended() {
+            t = t.plus_seconds(1);
+            stepped.advance_to(t);
+        }
+        assert_eq!(texts(&stepped), texts(&world));
+        assert_eq!(stepped.states(), world.states());
+    }
+
+    #[test]
+    fn a_unit_with_nothing_to_reorganize_holds() {
+        let mut world = standoff("09:00", &order("08:10", "N1", "reorganize", ""));
+        world.run();
+        let n1 = world.unit("N1").expect("N1");
+        let here = world.grid(n1.at);
+        assert_eq!(
+            recovery(&world, Side::Nato),
+            vec![pair(
+                "D1 08:10",
+                &format!("N1 has finished reorganizing: steady and fresh, it holds at {here}.")
+            )]
+        );
+        assert_eq!((n1.stance, n1.posture), (Stance::Hold, Posture::Holding));
+    }
+
+    #[test]
+    fn moving_loses_the_step_under_way() {
+        // Shaken N1 holds from 08:00, but moves 50 m at 08:30: the hour
+        // it needs starts again once it gets there. Alone on the map, it
+        // is never seen.
+        let rest = format!(
+            "{}{}",
+            unit("N1", "nato", "infantry", m(250.0, 100.0)),
+            order(
+                "08:30",
+                "N1",
+                "move",
+                &format!("to = \"{}\"", grid(m(250.0, 150.0))),
+            )
+        );
+        let s = scenario_from(valley(), ("08:00", "10:00"), "", &rest, false, stats())
+            .expect("the scenario loads");
+        let mut world = World::from_scenario(s);
+        let n1 = index(&world, "N1");
+        world.units[n1].readiness = Readiness::Shaken;
+        world.run();
+        let arrived = world
+            .events()
+            .iter()
+            .find(|e| matches!(e.event, Event::Arrived { .. }))
+            .expect("N1 arrives")
+            .at;
+        assert!(arrived > at("08:30") && arrived < at("08:35"));
+        let recovered: Vec<Time> = world
+            .events()
+            .iter()
+            .filter(|e| matches!(e.event, Event::ReadinessRecovered { .. }))
+            .map(|e| e.at)
+            .collect();
+        assert_eq!(recovered, vec![arrived.plus_minutes(60)]);
+    }
+
+    #[test]
+    fn a_unit_that_observes_sees_farther_and_does_not_rest() {
+        // N1 holds, then observes from 08:10, then holds again from 09:00.
+        let mut world = standoff(
+            "10:30",
+            &format!(
+                "{}{}",
+                order("08:10", "N1", "observe", ""),
+                order("09:00", "N1", "hold", "")
+            ),
+        );
+        let n1 = index(&world, "N1");
+        world.units[n1].readiness = Readiness::Shaken;
+        world.advance_to(at("08:09"));
+        assert!(world.picture(Side::Nato).sightings().is_empty());
+        world.advance_to(at("08:10"));
+        assert_eq!(world.units[n1].posture, Posture::Observing);
+        let here = world.grid(world.units[n1].at);
+        assert!(
+            side_texts(&world, Side::Nato)
+                .contains(&format!("Order N1-1 accepted: N1 observes from {here}.")),
+        );
+        // Observing, it sees R1 480 m away, if only as suspected: R1
+        // stands still in the open, so N1 sees it within 562 m.
+        let seen = world
+            .events()
+            .iter()
+            .find_map(|e| match &e.event {
+                Event::Seen {
+                    watcher,
+                    target,
+                    sight,
+                    ..
+                } if watcher == "N1" && target == "R1" => Some((e.at, *sight)),
+                _ => None,
+            })
+            .expect("N1 sees R1");
+        assert_eq!(seen, (at("08:10"), Sight::Suspected));
+        assert_eq!(
+            world.contacts().count(),
+            0,
+            "a suspected enemy is no contact"
+        );
+        world.run();
+        // It gets readiness back only once it holds again.
+        assert_eq!(
+            recovery(&world, Side::Nato),
+            vec![pair(
+                "D1 10:00",
+                "N1 recovers readiness: now recovering, no longer shaken."
+            )]
+        );
+    }
+
+    #[test]
+    fn a_unit_that_reorganizes_sees_less_far() {
+        // As in `meeting`, with R1 shaken. Holding, it sees N1 coming 750
+        // m away, and they meet. Reorganizing, it sees N1 only within 375
+        // m, and N1 stops 460 m away.
+        let shaken = |text: &str| {
+            let mut world = fighting(text, 200.0);
+            let r1 = index(&world, "R1");
+            world.units[r1].readiness = Readiness::Shaken;
+            world.run();
+            world
+        };
+        assert_eq!(shaken(&meeting_text("")).contacts().count(), 1);
+        let reorganizing =
+            meeting_text("").replacen("action = \"hold\"", "action = \"reorganize\"", 1);
+        let world = shaken(&reorganizing);
+        assert_eq!(world.contacts().count(), 0);
+        assert!(world.picture(Side::Russia).sightings().is_empty());
+        assert_eq!(world.unit("R1").expect("R1").posture, Posture::Reorganizing);
+    }
+
+    #[test]
+    fn a_unit_goes_back_to_reorganizing_once_its_contact_ends() {
+        // R1, shaken, reorganizes from 08:00. N1 comes within 230 m and
+        // they meet; fog from 08:10 parts them. R1 gets its readiness back
+        // 30 minutes after the contact ends, not after it started
+        // reorganizing.
+        let rest = format!(
+            "{}{}{}{}\n[[conditions]]\nkind = \"poor_visibility\"\nfrom = \"08:10\"\nuntil = \"09:00\"\n",
+            unit("N1", "nato", "infantry", m(250.0, 20.0)),
+            unit("R1", "russia", "infantry", m(250.0, 560.0)),
+            order(
+                "08:00",
+                "R1",
+                "reorganize",
+                "on_contact = { response = \"hold\" }"
+            ),
+            order(
+                "08:01",
+                "N1",
+                "move",
+                &format!(
+                    "to = \"{}\"\non_contact = {{ response = \"hold\" }}",
+                    grid(m(250.0, 330.0))
+                )
+            ),
+        );
+        let mut world = fighting(&rest, 200.0);
+        let r1 = index(&world, "R1");
+        world.units[r1].readiness = Readiness::Shaken;
+        world.run();
+        let contact = world.contacts().next().expect("a contact");
+        assert!(contact.opened_at < at("08:10"));
+        let ended = contact.ended_at.expect("the contact ends");
+        assert!(ended < at("08:20"));
+        assert_eq!(
+            recovery(&world, Side::Russia),
+            vec![(
+                clock::format(ended.plus_minutes(30)),
+                "R1 recovers readiness: now recovering, no longer shaken.".to_string()
+            )]
+        );
+        let r1 = world.unit("R1").expect("R1");
+        assert_eq!(
+            (r1.stance, r1.posture),
+            (Stance::Reorganize, Posture::Reorganizing)
+        );
+    }
+
+    #[test]
+    fn a_broken_unit_still_reorganizes_where_it_fell_back_to() {
+        // As in the test of a broken unit holding where it fell back to,
+        // but the order that reaches N1 while it falls back is to
+        // reorganize: it waits until N1 gets there, then starts.
+        let mut world = fighting(
+            &format!(
+                "{}{}{}{}{}{FOG}",
+                unit("N1", "nato", "infantry", m(250.0, 20.0)),
+                unit("R1", "russia", "infantry", m(250.0, 400.0)),
+                order(
+                    "08:00",
+                    "R1",
+                    "hold",
+                    "on_contact = { response = \"hold\" }"
+                ),
+                order(
+                    "08:01",
+                    "N1",
+                    "move",
+                    &format!(
+                        "to = \"{}\"\non_contact = {{ response = \"withdraw\" }}",
+                        grid(m(250.0, 500.0))
+                    )
+                ),
+                order("08:11", "N1", "reorganize", ""),
+            ),
+            200.0,
+        );
+        world.advance_to(at("08:10"));
+        let n1 = index(&world, "N1");
+        assert!(world.units[n1].falling_back, "N1 is not falling back");
+        world.units[n1].strength = Strength::Broken;
+        world.run();
+        let nato = side_texts(&world, Side::Nato);
+        assert!(
+            nato.iter().any(|t| t.starts_with(
+                "Order N1-2 accepted: N1 reorganizes where it stops once its contact ends;"
+            )),
+            "{nato:#?}"
+        );
+        assert!(!nato.iter().any(|t| t.contains("was closed")), "{nato:#?}");
+        let n1 = world.unit("N1").expect("N1");
+        assert!(!n1.is_moving());
+        assert_eq!(n1.stance, Stance::Reorganize);
+        assert_eq!(n1.posture, Posture::Reorganizing);
     }
 }

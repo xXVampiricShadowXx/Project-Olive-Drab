@@ -181,6 +181,13 @@ pub enum Action {
     },
     /// Stop where it is, or stay.
     Hold,
+    /// Stop where it is, or stay, and watch closely: it sees farther
+    /// (S12).
+    Observe,
+    /// Stop where it is, or stay, and reorganize: out of contact it gets
+    /// back readiness sooner than holding, then strength (S13), but sees
+    /// less far meanwhile (S12).
+    Reorganize,
     /// Leave the map by one of the side's ways, named `by`: move to the
     /// nearest point of it, passing each `via` point in turn, and leave
     /// there. Getting there is a formal withdrawal from the scenario.
@@ -270,6 +277,8 @@ struct ConditionFile {
 pub enum ActionKind {
     Move,
     Hold,
+    Observe,
+    Reorganize,
     Leave,
 }
 
@@ -825,13 +834,27 @@ impl Scenario {
                     at_least_minutes,
                 }
             }
-            ActionKind::Hold => {
+            ActionKind::Hold | ActionKind::Observe | ActionKind::Reorganize => {
+                let verb = match action {
+                    ActionKind::Hold => "holds",
+                    ActionKind::Observe => "observes",
+                    _ => "reorganizes",
+                };
                 if to.is_some() || !via.is_empty() {
                     return Err(Error::new(format!(
-                        "{what} holds, so it takes no `to` or `via`"
+                        "{what} {verb} where the unit stands, so it takes no `to` or `via`"
                     )));
                 }
-                Action::Hold
+                if at_least_minutes.is_some() {
+                    return Err(Error::new(format!(
+                        "{what} {verb} where the unit stands, so it takes no `at_least_minutes`"
+                    )));
+                }
+                match action {
+                    ActionKind::Hold => Action::Hold,
+                    ActionKind::Observe => Action::Observe,
+                    _ => Action::Reorganize,
+                }
             }
         };
         Ok(Order {

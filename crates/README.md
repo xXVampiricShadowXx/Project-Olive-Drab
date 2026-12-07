@@ -56,7 +56,7 @@ crates/
       scenario.rs          reading a scenario file
       field/               free movement on a terrain map
         mod.rs             overview and the rule-to-module table
-        stats.rs           the unit and terrain stats (S1 to S11)
+        stats.rs           the unit and terrain stats (S1 to S13)
         light.rs           day and night from the real sun (L1)
         costmap.rs         the 5 m cost map and the crossing rules
         route.rs           finding a route, and how long it takes
@@ -64,6 +64,7 @@ crates/
         picture.rs         each side's reports and picture of the enemy
         contact.rs         contacts, exchanges and falling back (J1, J6)
         control.rs         objectives, who holds them, and the result (C1 to C5)
+        recovery.rs        readiness and strength coming back out of contact (S13)
         scenario.rs        reading a scenario on a terrain map, and the ways on and off it
         world.rs           orders, moving units, coming and going, and looking about
         log.rs             the event log, and who may see each entry
@@ -537,9 +538,15 @@ nato N1 move FE 5371 9758
 nato N1 move FE 5371 9758 via FE 5300 9700 taking 30
 russia R2 hold on contact withdraw
 nato N4 hold on contact hold withdraw at depleted withdraw to FE 5300 9800
+nato N3 observe on contact withdraw
+nato N5 reorganize
 nato N6 leave road 653 west, toward Suwałki
 ```
 
+`hold`, `observe` and `reorganize` keep the unit where it is. Observing,
+it sees farther; reorganizing, it gets back its readiness sooner, then
+its strength, but sees less far (see
+[Watching and recovery placeholders](#watching-and-recovery-placeholders)).
 An order can go on with `via REF`, `taking MINUTES`, `on contact
 RESPONSE`, then `withdraw at STRENGTH` and `withdraw to REF`, `as NAME`
 and `purpose TEXT`: the fields of a scenario's order (see
@@ -632,8 +639,10 @@ A scenario on a terrain map is a little different. The
 commented example. It names a `terrain` folder and a `stats` file
 instead of a `map`. Each unit has a `type` from the stats file and
 stands `at` a grid reference. An order's `action` is `move`, with `to`,
-optional `via` points and `at_least_minutes`, or `hold`, which stops the
-unit where it is. Its `on_contact` instruction takes a grid reference as
+optional `via` points and `at_least_minutes`, or `hold`, `observe` or
+`reorganize`, which stop the unit where it is: a unit that observes sees
+farther, and one that reorganizes gets back its readiness and strength
+out of contact. Its `on_contact` instruction takes a grid reference as
 `withdraw_to`. Units see and fight each other, by the response windows
 in `timing` and the band, consequences and default responses in
 `judgment`, with dice from the `seed`. A scenario that says
@@ -668,11 +677,11 @@ bar mark when.
 |---|---|
 | `at` | When the order arrives, such as `"12:00"`. |
 | `unit` | The unit's id. |
-| `action` | `move`, `prepare`, `observe` or `hold`. On a terrain map, `move`, `hold` or `leave`. |
+| `action` | `move`, `prepare`, `observe` or `hold`. On a terrain map, `move`, `hold`, `observe`, `reorganize` or `leave`. |
 | `to`, `route` | For a move: where to, and every sector entered on the way. Without a route, the engine takes the fastest one. |
 | `unknown_route` | `true` adds the 30 minutes for an unknown route. |
 | `at_least_minutes` | A slower, deliberate move that takes at least this long. |
-| `sector` | For `observe`: the neighboring sector to watch. |
+| `sector` | For `observe`, on the sector map: the neighboring sector to watch. On a terrain map, a unit that observes watches all around it. |
 | `by` | For `leave`, on a terrain map: the name of one of the side's ways. |
 | `on_arrival` | `hold` or `prepare` once the move ends. |
 | `on_contact` | The standing instruction: a `response` (`hold`, `probe`, `attack`, `prepare`, `reserve`, `commit` or `withdraw`), and optionally `withdraw_at`, a strength such as `"depleted"`, and `withdraw_to`, a sector, or a grid reference on a terrain map. |
@@ -889,6 +898,31 @@ owner. They were proposed with the live engine, and the numbers are in
 The logic is in [light.rs](sim/src/field/light.rs), and the numbers'
 checks in [stats.rs](sim/src/field/stats.rs).
 
+### Watching and recovery placeholders
+
+Worlds that run for days need units that recover. The rules say a shaken
+unit recovers "after a reorganization period", and that a depleted one
+must reorganize before another deliberate attack, but not how long that
+takes or what it brings back. None of these has been decided by the rule
+owner. They were proposed with the live engine, and the numbers are in
+[data/rules/stats.toml](../data/rules/stats.toml) with the others.
+
+| | The call | Placeholder |
+|---|---|---|
+| S12 | Watching | A unit ordered to observe stands where it is and sees half as far again as one that holds. One ordered to reorganize sees only half as far. In a contact, these count only until the unit's first exchange, which sets its posture. |
+| S13 | Recovery out of contact | A unit on the map that stands still out of contact, with no order waiting for a contact to end, and is not observing, gets its readiness back a step at a time: shaken to recovering, then recovering to steady. A step takes an hour while it holds, and half an hour while it reorganizes. A unit that reorganizes, once steady, gets its strength back a step every two hours: broken to depleted, depleted to pressured, pressured to fresh. Steady and fresh, it has finished, and holds. Moving, a contact or an order to observe loses the step under way. |
+
+A unit goes back to what its last order to stand said, holding,
+observing or reorganizing, once a contact ends, even where it fell back
+to. An order to observe or reorganize given during a contact waits for
+it to end, as a move does; an order to hold does not. A broken unit
+still starts an order to hold, observe or reorganize when its contact
+ends, though an order that would move it closes.
+
+The logic is in [recovery.rs](sim/src/field/recovery.rs) (S13) and
+[world.rs](sim/src/field/world.rs) (S12), and the numbers' checks in
+[stats.rs](sim/src/field/stats.rs).
+
 ## Open questions
 
 Each item says what the engine does now. All of them are for the rule
@@ -904,8 +938,10 @@ owner to decide.
    stop exchanging until someone does?
 3. Both sides can be caught by surprise in the same meeting. Then neither
    gets the advantage. Is that right?
-4. Nothing brings readiness back yet, because there is no Reorganize
-   action. A shaken unit stays shaken all day. What should restore it?
+4. On the sector map, nothing brings readiness back yet, because there
+   is no Reorganize action there: a shaken unit stays shaken all day. On
+   a terrain map, units recover out of contact (S13, questions 54 to
+   57). What should restore it?
 5. A withdrawal is clean if the enemy is not pressing or the exchange was
    won or equal; pressured on a narrow loss (readiness drops, or 15
    minutes if already shaken); and fails on a clear loss (the unit loses
@@ -1103,11 +1139,28 @@ and its way out run east into Lithuania or west, deeper into Poland.
     offset from UTC for its whole run, even across a change to or from
     summer time.
 
+**Watching and recovery**
+
+54. Are S12 and S13 a good starting point? Any number can change in
+    `stats.toml`.
+55. A unit that observes watches all around it alike. Should an order
+    to observe name a direction or a place to watch, and see farther
+    only there?
+56. Only reorganizing brings strength back, a step every two hours,
+    even to a broken unit: from broken and shaken to fresh and steady
+    takes seven hours. Should strength come back only part of the way,
+    or only with supplies or replacements, and should a broken unit be
+    able to reorganize at all?
+57. A unit that observes never rests, and one that moves or fights loses
+    the step under way: a shaken unit that holds, but moves for ten
+    minutes in every hour, never recovers. Should a step keep what it has
+    built up?
+
 ## Not built yet
 
-- Reorganizing, units that come back onto the map after leaving it,
-  standing orders richer than one response, and the laws-of-war layer
-  that fire near protected sites is noted for.
+- Units that come back onto the map after leaving it, standing orders
+  richer than one response, and the laws-of-war layer that fire near
+  protected sites is noted for.
 - A simple viewer for development (Bevy), the server, and the Godot
   client.
 

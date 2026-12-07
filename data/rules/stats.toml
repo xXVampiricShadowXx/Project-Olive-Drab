@@ -2,11 +2,11 @@
 #
 # Every number in this file is a placeholder, proposed with free movement,
 # with sight and contact, and with objectives (steps 3, 4 and 5 of the
-# plan "Free movement on real terrain"), and with day and night (the live
-# engine). None of them has been decided by the rule owner.
-# crates/README.md lists them as S1 to S11 with the open questions, and
-# crates/sim/src/field/stats.rs explains how the engine uses each one.
-# Change a number here and the next run uses it.
+# plan "Free movement on real terrain"), and with day and night, watching
+# and recovery (the live engine). None of them has been decided by the
+# rule owner. crates/README.md lists them as S1 to S13 with the open
+# questions, and crates/sim/src/field/stats.rs explains how the engine
+# uses each one. Change a number here and the next run uses it.
 #
 # Speeds are in km/h. Times are in seconds unless the name says minutes.
 # Distances and heights are in metres.
@@ -217,6 +217,38 @@ ends_after_s = 60
 [control]
 hold_m = 100
 protected_m = 100
+
+# ---------------------------------------------------------------------------
+# S12, watching. An order to observe has a unit stand where it is and
+# watch closely: it sees `observing` times as far as a unit that holds.
+# An order to reorganize has it stand and see to itself instead: it sees
+# only `reorganizing` of that distance. Both multiply the S7 sum above. In
+# a contact, the unit's response sets what it does, and these count only
+# until its first exchange.
+
+[watch]
+observing = 1.5
+reorganizing = 0.5
+
+# ---------------------------------------------------------------------------
+# S13, recovery out of contact. A unit on the map that is out of contact,
+# standing still and not observing gets its readiness back a step at a
+# time: shaken to recovering, then recovering to steady. Each step takes
+# `holding_minutes` while it holds and `reorganizing_minutes` while it
+# reorganizes. A unit that reorganizes, once steady, gets its strength
+# back a step at a time too, each taking `strength_minutes`: broken to
+# depleted, depleted to pressured, pressured to fresh. Steady and fresh, it
+# has finished reorganizing, and holds.
+#
+# Moving, a contact, an order waiting for one to end, or an order to
+# observe stops the clock, and the step under way is lost: it starts again
+# from nothing when the unit next stands still out of contact, and when it
+# switches between holding and reorganizing.
+
+[recovery]
+holding_minutes = 60
+reorganizing_minutes = 30
+strength_minutes = 120
 
 # ---------------------------------------------------------------------------
 # S6, unit types. Each unit in a scenario names one.

@@ -10,7 +10,9 @@
 //! 1. **Distance.** A watcher sees a target no farther than its type's
 //!    `sight_m`, times the target type's `size`, times the share the
 //!    target's ground allows (open ground, trees or buildings), times
-//!    `still` if the target is not moving, times the weather's `sight`.
+//!    `still` if the target is not moving, times the weather's `sight`,
+//!    times how closely the watcher watches: more when it observes, less
+//!    when it reorganizes (S12).
 //! 2. **Line of sight.** Nothing may block the line from the watcher's
 //!    eyes (`eye_m` above the ground) to the top of the target
 //!    (`height_m` above the ground): no hill, building or treetop on the
@@ -129,10 +131,13 @@ impl Glance {
 }
 
 /// How far away a target can be seen, before line of sight: step 1.
+/// `watch` is how closely the watcher watches (S12): 1 for a unit that
+/// holds.
 pub fn reach_m(
     rules: &SightRules,
     weather: Weather,
     watcher: &UnitType,
+    watch: f64,
     target: &UnitType,
     hiding: Hiding,
     motion: Motion,
@@ -142,7 +147,7 @@ pub fn reach_m(
     } else {
         rules.still
     };
-    watcher.sight_m * target.size * rules.cover(hiding) * still * weather.sight
+    watcher.sight_m * target.size * rules.cover(hiding) * still * weather.sight * watch
 }
 
 /// What hides a target standing at `p`.
@@ -153,22 +158,24 @@ pub fn hiding_at(terrain: &Terrain, p: Point) -> Hiding {
 }
 
 /// Sizes up a unit of type `target` at `to` from a unit of type
-/// `watcher` at `from`, before looking: how far away it is, what hides it
-/// and how far away it could be seen. It sees nothing until
-/// [`Glance::see`] adds what the line of sight meets.
+/// `watcher` at `from`, watching as closely as `watch` says (S12), before
+/// looking: how far away it is, what hides it and how far away it could
+/// be seen. It sees nothing until [`Glance::see`] adds what the line of
+/// sight meets.
 #[allow(clippy::too_many_arguments)]
 pub fn size_up(
     terrain: &Terrain,
     rules: &SightRules,
     weather: Weather,
     watcher: &UnitType,
+    watch: f64,
     from: Point,
     target: &UnitType,
     to: Point,
     motion: Motion,
 ) -> Glance {
     let hiding = hiding_at(terrain, to);
-    let reach = reach_m(rules, weather, watcher, target, hiding, motion);
+    let reach = reach_m(rules, weather, watcher, watch, target, hiding, motion);
     Glance {
         sight: Sight::Nothing,
         distance_m: distance_m(from, to),
@@ -195,20 +202,23 @@ pub fn line_of_sight(
     line.blocked.first().map(|b| (b.what, b.top))
 }
 
-/// Looks from a unit of type `watcher` at `from` to a unit of type
-/// `target` at `to`.
+/// Looks from a unit of type `watcher` at `from`, watching as closely as
+/// `watch` says (S12), to a unit of type `target` at `to`.
 #[allow(clippy::too_many_arguments)]
 pub fn glance(
     terrain: &Terrain,
     rules: &SightRules,
     weather: Weather,
     watcher: &UnitType,
+    watch: f64,
     from: Point,
     target: &UnitType,
     to: Point,
     motion: Motion,
 ) -> Glance {
-    let mut glance = size_up(terrain, rules, weather, watcher, from, target, to, motion);
+    let mut glance = size_up(
+        terrain, rules, weather, watcher, watch, from, target, to, motion,
+    );
     if glance.in_reach() {
         glance.see(line_of_sight(
             terrain,
@@ -238,6 +248,7 @@ mod tests {
             &s.sight,
             Weather::CLEAR,
             &s.types[watcher],
+            1.0,
             from,
             &s.types[target],
             to,
@@ -322,6 +333,7 @@ mod tests {
             &s.sight,
             fog,
             &s.types["tank"],
+            1.0,
             m(20.0, 20.0),
             &s.types["tank"],
             m(20.0, 580.0),
@@ -329,5 +341,33 @@ mod tests {
         );
         assert!((g.reach_m - 450.0).abs() < 1e-9);
         assert_eq!(g.sight, Sight::Nothing);
+    }
+
+    #[test]
+    fn a_unit_that_observes_sees_farther() {
+        // An infantry platoon sees a still infantry platoon in the open to
+        // 375 m; observing, to half as far again.
+        let s = stats();
+        let see = |watch: f64| {
+            glance(
+                &valley(),
+                &s.sight,
+                Weather::CLEAR,
+                &s.types["infantry"],
+                watch,
+                m(20.0, 20.0),
+                &s.types["infantry"],
+                m(20.0, 470.0),
+                Motion::Still,
+            )
+        };
+        let holding = see(s.watch.factor(crate::units::Posture::Holding));
+        assert!((holding.reach_m - 375.0).abs() < 1e-9);
+        assert_eq!(holding.sight, Sight::Nothing);
+        let observing = see(s.watch.factor(crate::units::Posture::Observing));
+        assert!((observing.reach_m - 562.5).abs() < 1e-9);
+        assert_eq!(observing.sight, Sight::Suspected);
+        let reorganizing = see(s.watch.factor(crate::units::Posture::Reorganizing));
+        assert!((reorganizing.reach_m - 187.5).abs() < 1e-9);
     }
 }
