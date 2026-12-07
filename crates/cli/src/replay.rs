@@ -580,6 +580,14 @@ mod tests {
     }
 
     #[test]
+    fn the_viewer_does_not_name_the_folder_it_was_built_in() {
+        // Replay pages get shared, so the viewer in them must not say where
+        // the repository sits on the computer that built it.
+        let folder = env!("CARGO_MANIFEST_DIR").as_bytes();
+        assert!(!VIEWER.windows(folder.len()).any(|bytes| bytes == folder));
+    }
+
+    #[test]
     fn sources_with_the_same_terms_share_one_credit() {
         let source = |name: &str, licence: &str| olive_drab_terrain::Source {
             name: name.into(),
