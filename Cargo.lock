@@ -119,7 +119,9 @@ dependencies = [
  "olive-drab-sim",
  "olive-drab-terrain",
  "olive-drab-viewer",
+ "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

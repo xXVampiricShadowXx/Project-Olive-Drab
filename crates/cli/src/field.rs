@@ -117,9 +117,10 @@ fn objectives(world: &World, out: &mut impl Write) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Prints a finished run's log and where each unit ended up, and writes
-/// the JSON log and the replay if they were asked for.
-fn report(world: &World, args: &RunArgs, out: &mut impl Write) -> Result<(), Failure> {
+/// Prints a run's log and where each unit is, at its end or, for a world
+/// still running, now; and writes the JSON log and the replay if they
+/// were asked for.
+pub fn report(world: &World, args: &RunArgs, out: &mut impl Write) -> Result<(), Failure> {
     let view = world.view(args.side);
 
     let whose = match args.side {
@@ -190,9 +191,17 @@ fn report(world: &World, args: &RunArgs, out: &mut impl Write) -> Result<(), Fai
             ),
             (None, Some(t)) => (
                 "off the map".to_string(),
-                Some(format!("was to come onto the map at {}", clock::format(t))),
+                Some(format!(
+                    "{} onto the map at {}",
+                    if world.has_ended() {
+                        "was to come"
+                    } else {
+                        "comes"
+                    },
+                    clock::format(t)
+                )),
             ),
-            (None, None) => (world.grid(unit.at), None),
+            (None, None) => (world.grid(unit.position(world.now())), None),
         };
         let line = format!(
             "  {:<5} {:<7} {kind:<width$}  {position:<13} {}",
@@ -624,6 +633,39 @@ mod tests {
             table.lines().any(|l| l.ends_with(", retaken")),
             "NATO retakes the roads authority: {table}"
         );
+    }
+
+    #[test]
+    fn a_world_still_running_reports_and_replays_up_to_its_clock() {
+        let path = repo("data/scenarios/sejny-day.toml");
+        let mut world = World::from_scenario(Scenario::load(&path).expect("the Sejny day loads"));
+        let nine = clock::parse("09:00").expect("a time");
+        world.advance_to(nine);
+        let args = RunArgs {
+            scenario: path,
+            seed: None,
+            side: Some(Side::Nato),
+            json: None,
+            replay: None,
+        };
+        let out = text(|out| report(&world, &args, out));
+        assert!(out.contains("\nUnits at D1 09:00:\n"), "{out}");
+        let n7 = out
+            .lines()
+            .find(|l| l.starts_with("  N7 "))
+            .expect("N7's line");
+        assert!(
+            n7.ends_with(", comes onto the map at D1 09:30"),
+            "a unit yet to come: {n7}"
+        );
+
+        let page = replay::page(&world, Some(Side::Nato)).unwrap_or_else(|e| panic!("{e}"));
+        let data = replay_data(&page);
+        assert_eq!(data["end"], nine.seconds());
+        let (mut app, mut shown) = play(&page);
+        app.scrub(f64::from(nine.seconds()));
+        shown.apply(&app.take_ops());
+        assert_eq!(shown.get("clock"), "D1 09:00");
     }
 
     /// The JSON text inside a replay page, as the page hands it to the

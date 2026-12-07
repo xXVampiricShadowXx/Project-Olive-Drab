@@ -106,6 +106,41 @@ pub fn parse(text: &str) -> Result<Time> {
     Ok(Time((day - 1) * SECONDS_PER_DAY + h * 3600 + m * 60 + s))
 }
 
+/// The number of days from 1 January 1970 to a date in the Gregorian
+/// calendar: negative before it. From Howard Hinnant's
+/// `days_from_civil`.
+pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let year_of_era = y - era * 400;
+    // Months from March, so that February's leap day comes last.
+    let from_march = i64::from((month + 9) % 12);
+    let day_of_year = (153 * from_march + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// The date in the Gregorian calendar a number of days from 1 January
+/// 1970: year, month (1 to 12) and day. The inverse of
+/// [`days_from_civil`].
+pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let from_march = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * from_march + 2) / 5 + 1) as u32;
+    let month = if from_march < 10 {
+        from_march + 3
+    } else {
+        from_march - 9
+    } as u32;
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
 /// Rounds a number of minutes up to the next multiple of `step`. A total
 /// already on a multiple stays the same.
 pub fn round_up(minutes: u32, step: u32) -> u32 {
@@ -119,6 +154,29 @@ pub fn round_up(minutes: u32, step: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_count_from_1970_in_the_gregorian_calendar() {
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(1969, 12, 31), -1);
+        assert_eq!(days_from_civil(2000, 3, 1), 11_017);
+        assert_eq!(days_from_civil(2026, 12, 7), 20_794);
+        // 2028 is a leap year, 2100 is not, 2000 was.
+        assert_eq!(
+            days_from_civil(2028, 3, 1) - days_from_civil(2028, 2, 28),
+            2
+        );
+        assert_eq!(
+            days_from_civil(2100, 3, 1) - days_from_civil(2100, 2, 28),
+            1
+        );
+        for days in -800_000..800_000 {
+            let (y, m, d) = civil_from_days(days);
+            assert!((1..=12).contains(&m) && (1..=31).contains(&d));
+            assert_eq!(days_from_civil(y, m, d), days, "{y}-{m}-{d}");
+        }
+        assert_eq!(civil_from_days(20_794), (2026, 12, 7));
+    }
 
     #[test]
     fn formats_and_parses_times() {

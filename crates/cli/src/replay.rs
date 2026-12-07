@@ -31,9 +31,10 @@ const VIEWER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/viewer.wasm"));
 /// Metres to a pixel of the map when there is no map picture.
 const PLAIN_M_PER_PX: f64 = 5.0;
 
-/// Writes the replay of a finished run. With a side, it holds only what
-/// that side's commander may see: their own units and their own view of
-/// the log.
+/// Writes the replay of a run, from its start to the world's clock: the
+/// run's end, or now for a world still running. With a side, it holds
+/// only what that side's commander may see: their own units and their
+/// own view of the log.
 pub fn write(world: &World, side: Option<Side>, path: &Path) -> Result<(), Failure> {
     let page = page(world, side)?;
     std::fs::write(path, page)
@@ -129,13 +130,10 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
     let terrain = &scenario.terrain;
     let frame = *terrain.frame();
     let shown = |s: Side| side.is_none_or(|v| v == s);
-    // A day that ended early, because a side could no longer field a
-    // force, ends there.
-    let end = if world.has_ended() {
-        world.now()
-    } else {
-        scenario.end
-    };
+    // The replay ends at the world's clock: the scenario's end, earlier
+    // for a day that ended because a side could no longer field a force,
+    // or now for a world still running.
+    let end = world.now();
 
     let units: Vec<Value> = world
         .units()
