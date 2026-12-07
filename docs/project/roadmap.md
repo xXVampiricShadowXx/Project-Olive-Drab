@@ -6,13 +6,38 @@ The phases are deliberately broad. Rules will change during playtesting, so this
 
 This page is also the one place for project status and history. The [README](../../README.md) only points players, GMs, and contributors to their starting pages.
 
+Olive Drab has two tracks: the tabletop prototype, which the six phases below describe, and a video game, whose milestones are under [Current status](#current-status).
+
 ## Current status
+
+The **video game** is the active track: a persistent, real-time Olive Drab with a Rust rules engine and server and a Godot client. The **tabletop prototype** is on hold, because its first human test won't run soon. Its packet stays ready in the repository.
+
+### The video game
+
+Stage 1 is done. The rules engine plays a whole scripted day on a real 10 km map of Sejny, a town in the Suwałki Gap, with fog of war for each side. The [game code guide](../../crates/README.md) explains how to run it. Where the rules leave a call to the game master, the engine uses a placeholder formula that the rule owner has not decided yet. The guide lists them, with every open question.
+
+#### Next: a playable prototype
+
+The prototype is ready when a Sejny world runs for a week on the owner's machine without anyone watching it, friends on both sides play it through a desktop client, and they come back. Six milestones lead there, in this order:
+
+| Milestone | What it adds | Gate | Status |
+| --- | --- | --- | --- |
+| 1. Live engine | Orders at any moment; worlds that run for days, with night, recovery and reinforcements; saving and resuming | A seven-day world runs unattended, resumes from a save unchanged, and never gets stuck | Next |
+| 2. World server | A server for one world, a versioned protocol, seats locked to a side, and invite codes | Two test clients play a day over the network, and neither receives anything its side couldn't know | Planned |
+| 3. Desktop client | The Godot client: the map, your units, reported enemies, objectives, orders, reports and alerts | A player plays a whole Sejny day in real time in the client, against a scripted enemy | Planned |
+| 4. People and the chain of command | A leader character for every unit, player-written character sheets, and orders and reports that travel the chain with delays | Any computer-run choice can be explained from that character's sheet and what they knew | Planned |
+| 5. Computer commander | An AI commander who is a character, sees only its own side's picture, and holds any empty seat | It wins some and loses some, and never reads hidden information | Planned |
+| 6. Persistent Sejny | Hold to win with a deadline, accounts, deputies and alerts while players are away, and client builds for Windows, macOS and Linux | A week unattended with no stuck states, and players come back | Planned |
+
+Later stages are not part of the prototype: several command levels across the Suwałki Gap, Steam and phone releases with crossplay, and logistics, economy and diplomacy.
+
+### The tabletop prototype (on hold)
 
 Phase 3's first-test packet is assembled for live, supervised testing. The four audited rule-owner clarifications are incorporated in the current packet through the merged [audit-cleanup pull request](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/168) and recorded in the [Rule-Owner Decisions](../decisions/rule-owner-decisions.md) page. Phase 4 AI rules-testing preparation is also complete. Human-playtest validation, including the communication/order dry run and the first focused human playtest, is still pending.
 
-### Next: the first human test
+#### When the first human test resumes
 
-The immediate task is to use the packet documents to run the first complete, infantry-only **one-day human test**:
+The first task is to use the packet documents to run the first complete, infantry-only **one-day human test**:
 
 - One town-scale map and two opposing infantry companies.
 - Commander role sheets, the [prototype roleplay layer](../reference/prototype/roleplay.md), and a game-master setup checklist.
@@ -21,7 +46,7 @@ The immediate task is to use the packet documents to run the first complete, inf
 
 The balanced asymmetric hidden starting zones and readiness conditions remain part of the packet procedure, and exact calendar dates remain intentionally unspecified.
 
-### Ready in the repository
+#### Ready in the repository
 
 The packet is intentionally documentation-first and live-supervised. None of these documents claims that external setup or player actions are complete.
 
@@ -30,9 +55,9 @@ The packet is intentionally documentation-first and live-supervised. None of the
 - **The [Phase 4 AI packet](../history/rehearsals/phase-4-ai-rules-operations-playtest.md)**, which provides a one-day rehearsal and broader continuity exercises without claiming simulation results.
 - **The human-test readiness package**, listed under [preparation tooling](../gm/index.md#preparation-tooling) in the GM route: a reproducible packet manifest, Discord/map/record checks, a separate communication rehearsal, participant consent and safety guidance, a release-preparation guide, a stable snapshot procedure, a solo seven-day rehearsal for multi-day continuity, reusable registers, external setup and notification checks, participant onboarding, and a feedback-to-decision framework.
 
-### Left before the first human test
+#### Left before the first human test
 
-External setup and human participation are separate readiness checks and are not implied by repository completion. They are tracked in GitHub issues:
+External setup and human participation are separate readiness checks and are not implied by repository completion. They are tracked in GitHub issues, which are on hold while the test waits:
 
 - [ ] Configure the Discord server with roles, GM-visible role-based channels, and notifications ([#14](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/14)).
 - [ ] Prepare the shared digital player-facing Brackenford map and filtered views ([#15](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/15)). No map method is chosen yet: the static renderer from pull request 188 was retired on 6 December 2026. The human leak test and dry run are still pending.
@@ -184,3 +209,4 @@ This is the short version. The linked pull requests hold the detail.
 - **October 2026: clarifications and player docs.** The [audit-cleanup pull request](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/168) incorporated the four audited rule-owner clarifications. The [quick start](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/169) and the [player playtest packet](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/172) were added, and the decisions from issue [#173](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/173) were recorded in pull requests 174 and 177–181.
 - **October 2026: setup preparation.** The [Discord and shared-map build sheets](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/182) were added and then refined in pull requests 183, 184, 186, and 187. The [static map renderer](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/188) was added for issue #15.
 - **December 2026: onboarding.** The documentation was [regrouped by audience](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/191), with a three-page Learn to play route for commanders. The README became a short router for players, GMs, and contributors, and project status moved to this page.
+- **December 2026: the video game.** Work began on a persistent, real-time video game. The [game concept moved to a real-world setting](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/194), the [code moved to the AGPL](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/195), and the [rules engine](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/196) began stage 1. The [Sejny terrain map](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/200) and pull requests 201–205 added free movement, sight and contact, and objectives through a whole day. Pull requests 207–210 moved the last Python and HTML tools to Rust and retired the static map renderer.
