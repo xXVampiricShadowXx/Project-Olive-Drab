@@ -168,6 +168,7 @@ impl App {
             "Diamonds on the map are objectives, largest and darkest for primary; rings are protected sites."
         };
         let credits = (!d.credits.is_empty()).then(|| format!("Map data: {}", d.credits.join(" ")));
+        let dark = !d.light.is_empty();
         let lane = self.lane();
         let places = self.places();
         let sites = self.sites();
@@ -179,6 +180,7 @@ impl App {
             self.d.control.is_some(),
         );
         let name = self.d.name.clone();
+        let (width_px, height_px) = (self.geo.width_px, self.geo.height_px);
 
         let ops = &mut self.ops;
         ops.text("name", &name);
@@ -189,6 +191,14 @@ impl App {
             ops.attr("key-contact", "hidden", "");
         }
         ops.text("key-sites", key_sites);
+        if dark {
+            ops.remove("key-light", "hidden");
+        } else {
+            ops.attr("key-light", "hidden", "");
+        }
+        // The shade that darkens the land at night covers the whole map.
+        ops.attr("dark", "width", &num(width_px));
+        ops.attr("dark", "height", &num(height_px));
         if let Some(credits) = credits {
             ops.text("credit", &credits);
             ops.remove("credit", "hidden");
@@ -214,13 +224,26 @@ impl App {
         }
     }
 
-    /// The time bar: the contacts, the weather, the log's entries and each
-    /// objective taken.
+    /// The time bar: twilight and night, the contacts, the weather, the
+    /// log's entries and each objective taken.
     fn lane(&self) -> String {
         let d = &self.d;
         let span = (d.end - d.start).max(1.0);
         let pct = |t: f64| format!("{}%", fixed((t - d.start) / span * 100.0, 3));
         let mut out = String::new();
+        for c in &d.light {
+            let _ = write!(
+                out,
+                r#"<div class="dark {}" style="left:{};width:calc({} - {})" title="{}, {} to {}"></div>"#,
+                esc(&c.kind),
+                pct(c.from),
+                pct(c.until),
+                pct(c.from),
+                esc(&cap(&c.kind)),
+                stamp(c.from),
+                stamp(c.until)
+            );
+        }
         for &(a, b) in &self.fights {
             let _ = write!(
                 out,

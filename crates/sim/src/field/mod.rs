@@ -26,8 +26,8 @@
 //! 1. A [`Scenario`] file names the terrain map, the stats file, the
 //!    sides with their ways on and off the map, the units with their
 //!    types, grid references and when they come onto the map, the
-//!    weather and a script of timed orders, with standing instructions
-//!    for contact.
+//!    weather, the date of Day 1 for day and night, and a script of
+//!    timed orders, with standing instructions for contact.
 //! 2. [`World::from_scenario`] places the units and schedules the script.
 //! 3. [`World::run`] jumps from one scheduled moment to the next, to the
 //!    second: an order arrives, a unit reaches a river crossing, a unit
@@ -46,7 +46,8 @@
 //!
 //! | Rule | Module |
 //! |---|---|
-//! | Unit and terrain stats, S1 to S10 | [`stats`], numbers in `data/rules/stats.toml` |
+//! | Unit and terrain stats, S1 to S11 | [`stats`], numbers in `data/rules/stats.toml` |
+//! | Day and night from the real sun (L1) | [`light`] |
 //! | Crossing rules: bridges, footbridges, fords, rivers and lakes | [`costmap`] |
 //! | Routes, slope and the time a move takes | [`route`] |
 //! | Who sees whom (J2) | [`sight`] |
@@ -62,6 +63,7 @@ pub mod contact;
 pub mod control;
 pub mod costmap;
 pub mod journal;
+pub mod light;
 pub mod log;
 pub mod picture;
 pub mod route;

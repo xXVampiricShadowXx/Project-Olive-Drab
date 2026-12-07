@@ -106,6 +106,14 @@ impl App {
         self.ops.text("scalelabel", &label);
         self.ops.text("clock", &stamp(t));
         self.ops.value("time", &num(round(t)));
+        // The land darkens in twilight, and more at night.
+        let dark = self
+            .d
+            .light
+            .iter()
+            .find(|c| c.from <= t && t < c.until)
+            .map_or("0", |c| if c.kind == "night" { "0.4" } else { "0.2" });
+        self.ops.attr("dark", "opacity", dark);
 
         // The log: lines still to come are faint, and the latest is marked
         // and kept in view.

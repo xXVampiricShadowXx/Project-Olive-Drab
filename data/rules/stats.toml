@@ -2,10 +2,10 @@
 #
 # Every number in this file is a placeholder, proposed with free movement,
 # with sight and contact, and with objectives (steps 3, 4 and 5 of the
-# plan "Free movement on real terrain"). None of them has been decided by
-# the rule owner. crates/README.md lists them as S1 to S10 with the open
-# questions, and crates/sim/src/field/stats.rs explains how the engine
-# uses each one.
+# plan "Free movement on real terrain"), and with day and night (the live
+# engine). None of them has been decided by the rule owner.
+# crates/README.md lists them as S1 to S11 with the open questions, and
+# crates/sim/src/field/stats.rs explains how the engine uses each one.
 # Change a number here and the next run uses it.
 #
 # Speeds are in km/h. Times are in seconds unless the name says minutes.
@@ -112,6 +112,26 @@ sight = 0.5
 roads = 1.2
 off_road = 1.3
 sight = 0.15
+
+# ---------------------------------------------------------------------------
+# S11, the dark. A scenario that gives the date of Day 1 has day and night
+# from the real sun over the middle of its map: twilight from sunset until
+# the sun is 6 degrees below the horizon, and again before sunrise; night
+# in between. In twilight and at night, moving takes this many times as
+# long, on roads and off them, and units see only this share of the
+# distance they see by day, as for weather. Where weather and the dark
+# come together, the larger slowing and the shorter sight count. Daylight
+# is clear weather, so it has no table.
+
+[light.twilight]
+roads = 1.0
+off_road = 1.1
+sight = 0.6
+
+[light.night]
+roads = 1.2
+off_road = 1.5
+sight = 0.25
 
 # ---------------------------------------------------------------------------
 # S7, sight: a unit sees an enemy unit when nothing blocks the line from

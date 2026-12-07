@@ -759,6 +759,50 @@ mod tests {
     }
 
     #[test]
+    fn the_replay_darkens_the_land_at_night() {
+        // The movement test, three hours earlier on a December morning.
+        let path = repo("data/scenarios/sejny-movement.toml");
+        let text = std::fs::read_to_string(&path)
+            .expect("the movement test")
+            .replace(
+                "start = \"08:00\"",
+                "start = \"05:00\"\ndate = \"2026-12-01\"\nutc_offset = \"+01:00\"",
+            );
+        let scenario =
+            Scenario::parse(&text, &repo("data/scenarios")).unwrap_or_else(|e| panic!("{e}"));
+        let mut world = World::from_scenario(scenario);
+        world.run();
+        let page = replay::page(&world, None).unwrap_or_else(|e| panic!("{e}"));
+        let data = replay_data(&page);
+        // Night until first light at 06:41, then twilight until sunrise
+        // at 07:23.
+        assert_eq!(
+            data["light"].to_string(),
+            r#"[{"from":18000,"kind":"night","until":24060},{"from":24060,"kind":"twilight","until":26580}]"#
+        );
+        let (mut app, mut shown) = play(&page);
+        assert!(
+            shown.get("lane").starts_with(r#"<div class="dark night" "#),
+            "{}",
+            shown.get("lane")
+        );
+        assert!(!shown.0.contains_key("key-light hidden"), "the key says so");
+        assert_eq!(shown.get("dark width"), "2000");
+        for (at, opacity) in [("05:30", "0.4"), ("07:00", "0.2"), ("09:00", "0")] {
+            app.scrub(f64::from(clock::parse(at).expect("a time").seconds()));
+            shown.apply(&app.take_ops());
+            assert_eq!(shown.get("dark opacity"), opacity, "at {at}");
+        }
+
+        // A run without a date never darkens.
+        let page = replay::page(sejny_run(), None).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(replay_data(&page)["light"].to_string(), "[]");
+        let (_, shown) = play(&page);
+        assert!(shown.0.contains_key("key-light hidden"));
+        assert_eq!(shown.get("dark opacity"), "0");
+    }
+
+    #[test]
     fn the_replay_holds_the_map_the_units_and_the_credits() {
         let world = sejny_run();
         let page = replay::page(world, None).unwrap_or_else(|e| panic!("{e}"));

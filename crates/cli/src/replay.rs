@@ -15,6 +15,7 @@ use std::path::Path;
 use olive_drab_sim::clock::Time;
 use olive_drab_sim::field::World;
 use olive_drab_sim::field::control::HOLDS_AT_START;
+use olive_drab_sim::field::light::Light;
 use olive_drab_sim::field::log::{Event, outcome_text};
 use olive_drab_sim::field::picture::Sighting;
 use olive_drab_sim::field::world::Unit;
@@ -257,6 +258,22 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
             })
         })
         .collect();
+    // Twilight and night, each from when it falls until the next change
+    // of the light, or the end.
+    let light: Vec<Value> = scenario
+        .light
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.light != Light::Day && c.at < end)
+        .map(|(i, c)| {
+            let until = scenario.light.get(i + 1).map_or(end, |n| n.at.min(end));
+            json!({
+                "kind": c.light.label(),
+                "from": c.at.seconds(),
+                "until": until.seconds(),
+            })
+        })
+        .collect();
     let sides: serde_json::Map<String, Value> = scenario
         .sides
         .iter()
@@ -372,6 +389,7 @@ fn data(world: &World, side: Option<Side>, width_px: Option<f64>) -> Value {
         "ways": ways,
         "places": places,
         "conditions": conditions,
+        "light": light,
         "credits": credits(&terrain.manifest.sources),
         "contact": world.has_contact(),
         "seed": world.has_contact().then(|| world.seed()),

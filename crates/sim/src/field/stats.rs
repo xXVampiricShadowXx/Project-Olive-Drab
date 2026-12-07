@@ -2,7 +2,7 @@
 //! Unit and terrain stats: `data/rules/stats.toml`.
 //!
 //! Every number in the file is a placeholder for the rule owner to set,
-//! listed as S1 to S10 in `crates/README.md`:
+//! listed as S1 to S11 in `crates/README.md`:
 //!
 //! - **S1, speed:** each way of moving on land (on foot, wheeled, tracked)
 //!   has a speed on each kind of road and on each kind of land cover, and
@@ -31,6 +31,9 @@
 //!   or hold an objective, which types can, and how near a fight must be
 //!   to a protected site to count as fire on it. [`super::control`]
 //!   applies them.
+//! - **S11, the dark:** how much longer moving takes in twilight and at
+//!   night, and how far units see then, as for weather. [`super::light`]
+//!   says when it is light.
 //!
 //! The crossing rules themselves are the rule owner's (4 December 2026):
 //! a road bridge carries everyone, a footbridge or a path only people on
@@ -44,6 +47,7 @@ use std::path::Path;
 use olive_drab_terrain::{BarrierKind, Cover, RoadKind};
 use serde::{Deserialize, Serialize};
 
+use super::light::Light;
 use crate::error::{parse_toml, read_file};
 use crate::rules::ConditionKind;
 use crate::{Error, Result};
@@ -348,6 +352,26 @@ impl Weather {
             sight: self.sight.min(other.sight),
         }
     }
+
+    /// Checks that it only slows units and shortens sight. `what` names
+    /// it, such as `weather`.
+    fn check(&self, what: &str) -> std::result::Result<(), String> {
+        if !(self.roads >= 1.0
+            && self.off_road >= 1.0
+            && self.roads.is_finite()
+            && self.off_road.is_finite())
+        {
+            return Err(format!(
+                "{what} can only slow units, so roads and off_road must be at least 1"
+            ));
+        }
+        if !(self.sight.is_finite() && self.sight > 0.0 && self.sight <= 1.0) {
+            return Err(format!(
+                "{what} can only shorten sight, so sight must be above 0 and at most 1"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// What a target stands in, as far as being seen goes.
@@ -587,6 +611,8 @@ impl UnitType {
 pub struct Stats {
     pub moving: BTreeMap<Way, Moving>,
     pub weather: BTreeMap<ConditionKind, Weather>,
+    /// S11: the dark, as weather: twilight and night.
+    pub light: BTreeMap<Light, Weather>,
     pub sight: SightRules,
     pub contact: ContactRules,
     pub control: ControlRules,
@@ -625,22 +651,19 @@ impl Stats {
                 .weather
                 .get(&kind)
                 .ok_or_else(|| format!("there is no [weather.{}] table", key(&kind)))?;
-            if !(w.roads >= 1.0
-                && w.off_road >= 1.0
-                && w.roads.is_finite()
-                && w.off_road.is_finite())
-            {
-                return Err(format!(
-                    "[weather.{}]: weather can only slow units, so roads and off_road must be at least 1",
-                    key(&kind)
-                ));
-            }
-            if !(w.sight.is_finite() && w.sight > 0.0 && w.sight <= 1.0) {
-                return Err(format!(
-                    "[weather.{}]: weather can only shorten sight, so sight must be above 0 and at most 1",
-                    key(&kind)
-                ));
-            }
+            w.check("weather")
+                .map_err(|e| format!("[weather.{}]: {e}", key(&kind)))?;
+        }
+        if self.light.contains_key(&Light::Day) {
+            return Err("[light.day]: daylight is clear weather; leave the table out".into());
+        }
+        for light in [Light::Twilight, Light::Night] {
+            let w = self
+                .light
+                .get(&light)
+                .ok_or_else(|| format!("there is no [light.{}] table", light.label()))?;
+            w.check("the dark")
+                .map_err(|e| format!("[light.{}]: {e}", light.label()))?;
         }
         self.sight.check().map_err(|e| format!("[sight]: {e}"))?;
         if !(self.contact.fall_back_m.is_finite() && self.contact.fall_back_m > 0.0) {
@@ -684,6 +707,12 @@ impl Stats {
             .into_iter()
             .filter_map(|c| self.weather.get(&c).copied())
             .fold(Weather::CLEAR, Weather::worst)
+    }
+
+    /// The dark's effect on moving and sight, as weather: clear weather
+    /// by day.
+    pub fn light_weather(&self, light: Light) -> Weather {
+        self.light.get(&light).copied().unwrap_or(Weather::CLEAR)
     }
 
     /// A unit type's fastest speed anywhere, in km/h.
@@ -750,6 +779,24 @@ mod tests {
     }
 
     #[test]
+    fn the_dark_slows_units_and_shortens_sight() {
+        let s = stats();
+        assert_eq!(s.light_weather(Light::Day), Weather::CLEAR);
+        let (twilight, night) = (
+            s.light_weather(Light::Twilight),
+            s.light_weather(Light::Night),
+        );
+        assert!(night.sight < twilight.sight && twilight.sight < 1.0);
+        assert!(night.off_road > twilight.off_road && twilight.off_road >= 1.0);
+        assert!(night.roads >= twilight.roads);
+        // At night in the rain, the worse of each counts.
+        let rain = s.weather[&ConditionKind::HeavyRain];
+        let both = night.worst(rain);
+        assert_eq!(both.sight, night.sight.min(rain.sight));
+        assert_eq!(both.off_road, night.off_road.max(rain.off_road));
+    }
+
+    #[test]
     fn mistakes_in_the_file_say_where() {
         let text = std::fs::read_to_string(data_dir().join("rules/stats.toml")).unwrap();
         let bad = text.replace(
@@ -782,6 +829,18 @@ mod tests {
             e.contains("[weather.heavy_rain]") && e.contains("only shorten sight"),
             "{e}"
         );
+        let bad = text.replace("[light.night]", "[light.day]");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("[light.day]: daylight is clear weather"), "{e}");
+        let bad = text.replace("[light.night]\nroads = 1.2", "[light.night]\nroads = 0.9");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(
+            e.contains("[light.night]: the dark can only slow units"),
+            "{e}"
+        );
+        let bad = text.replace("[light.twilight]", "[light.dusk]");
+        let e = Stats::parse(&bad).unwrap_err().to_string();
+        assert!(e.contains("dusk"), "{e}");
         let bad = text.replace("still = 0.5", "still = 0");
         let e = Stats::parse(&bad).unwrap_err().to_string();
         assert!(e.contains("still must be above 0"), "{e}");

@@ -56,7 +56,8 @@ crates/
       scenario.rs          reading a scenario file
       field/               free movement on a terrain map
         mod.rs             overview and the rule-to-module table
-        stats.rs           the unit and terrain stats (S1 to S10)
+        stats.rs           the unit and terrain stats (S1 to S11)
+        light.rs           day and night from the real sun (L1)
         costmap.rs         the 5 m cost map and the crossing rules
         route.rs           finding a route, and how long it takes
         sight.rs           who sees whom (J2 on the map)
@@ -651,6 +652,18 @@ side's ways, takes the unit to the nearest point of that way, by any
 `via` points, and off the map. The
 [Sejny day](../data/scenarios/sejny-day.toml) has all three.
 
+A scenario on a terrain map can have **day and night**. Give it the
+`date` of Day 1, such as `"2026-12-01"`, and `utc_offset`, how far its
+clock runs ahead of UTC, such as `"+01:00"` for Polish winter time.
+The engine then works out from the real sun, over the middle of the
+map, when the sun sets and rises and when twilight begins and ends,
+and logs each change for both sides, with when the next one comes.
+Twilight and night slow movement and shorten sight, as weather does
+(L1 and S11: see [Day and night placeholders](#day-and-night-placeholders)).
+A scenario without a `date` has daylight all the time. In a replay, the
+land darkens in twilight and more at night, and grey bands on the time
+bar mark when.
+
 | Order field | Meaning |
 |---|---|
 | `at` | When the order arrives, such as `"12:00"`. |
@@ -861,6 +874,21 @@ The logic is in [control.rs](sim/src/field/control.rs), and the ways in
 [scenario.rs](sim/src/field/scenario.rs) and
 [world.rs](sim/src/field/world.rs).
 
+### Day and night placeholders
+
+Worlds that run for days need night. When it falls comes from the real
+sun; what it does is a placeholder. Neither has been decided by the rule
+owner. They were proposed with the live engine, and the numbers are in
+[data/rules/stats.toml](../data/rules/stats.toml) with the others.
+
+| | The call | Placeholder |
+|---|---|---|
+| L1 | When it is day, twilight or night | From the sun's height over the middle of the map, by NOAA's solar calculator, which agrees with published tables to the minute: day while the top of the sun is above the horizon, twilight from sunset until the sun is 6 degrees below the horizon (civil twilight) and again before sunrise, night in between. The light changes on the first whole minute of the clock that has the new light. |
+| S11 | The dark | Twilight makes moving take 1.1 times as long off the roads, and units see 60% as far. At night, moving takes 1.2 times as long on roads and 1.5 times off them, and units see a quarter as far. Where weather and the dark come together, the larger slowing and the shorter sight count. |
+
+The logic is in [light.rs](sim/src/field/light.rs), and the numbers'
+checks in [stats.rs](sim/src/field/stats.rs).
+
 ## Open questions
 
 Each item says what the engine does now. All of them are for the rule
@@ -1054,14 +1082,32 @@ and its way out run east into Lithuania or west, deeper into Poland.
 48. A unit comes onto the map at its time, by its side's way nearest
     where it starts, wherever the enemy is. A unit that leaves never
     comes back. Units still to come count as able to fight (C3).
-49. Night is not a condition yet. In the Sejny day, poor visibility
-    from 16:00 stands in for the dark.
+49. Night comes from the real sun only in a scenario that gives the
+    `date` of Day 1. The Sejny day gives none, and poor visibility from
+    16:00 stands in for the dark there.
+
+**Day and night**
+
+50. Are L1 and S11 a good starting point? Any number can change in
+    `stats.toml`.
+51. The dark when an order starts holds for the whole move, as weather
+    does (question 29): a column that sets off at dusk keeps its
+    daylight pace all night. Should a move slow down when night falls,
+    and speed up again at first light?
+52. Night shortens every unit's sight alike. Should units with thermal
+    sights, such as tanks and carriers, see farther at night than
+    infantry with night-vision goggles, and should a unit that has none
+    see much less?
+53. Only the sun gives light: a night at full moon is as dark as one at
+    new moon, and clouds do not darken the day. The clock keeps one
+    offset from UTC for its whole run, even across a change to or from
+    summer time.
 
 ## Not built yet
 
-- Reorganizing, night as a condition, units that come back onto the map
-  after leaving it, standing orders richer than one response, and the
-  laws-of-war layer that fire near protected sites is noted for.
+- Reorganizing, units that come back onto the map after leaving it,
+  standing orders richer than one response, and the laws-of-war layer
+  that fire near protected sites is noted for.
 - A simple viewer for development (Bevy), the server, and the Godot
   client.
 

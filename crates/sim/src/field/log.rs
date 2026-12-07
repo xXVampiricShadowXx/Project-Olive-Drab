@@ -11,6 +11,7 @@ use olive_drab_terrain::Tier;
 use serde::Serialize;
 
 use super::control::{ByTier, Outcome, Preservation, Tally};
+use super::light::Light;
 use crate::clock::Time;
 use crate::dice::{Category, Relationship};
 use crate::events::{Visibility, capitalized, list};
@@ -66,6 +67,22 @@ pub enum Event {
     },
     ConditionEnded {
         condition: ConditionKind,
+    },
+    /// At the start of a scenario with day and night: the date of Day 1,
+    /// the clock's offset from UTC, and the light.
+    Calendar {
+        /// Such as `1 December 2026`.
+        date: String,
+        /// Such as `UTC+01:00`.
+        utc_offset: String,
+        light: Light,
+        next: Option<NextLight>,
+    },
+    /// Sunset, nightfall, first light or sunrise.
+    LightChanged {
+        from: Light,
+        to: Light,
+        next: Option<NextLight>,
     },
     MoveOrdered {
         order: String,
@@ -390,6 +407,34 @@ fn tally_text(t: &Tally) -> String {
     text
 }
 
+/// The next change of the light, before the scenario ends.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct NextLight {
+    pub light: Light,
+    /// When, such as `D1 15:51`.
+    pub at: String,
+}
+
+/// The light as it is now, and until when: `twilight until night falls
+/// at D1 15:51`.
+fn light_until(now: Light, next: Option<&NextLight>) -> String {
+    let state = match now {
+        Light::Day => "daylight",
+        Light::Twilight => "twilight",
+        Light::Night => "dark",
+    };
+    let Some(next) = next else {
+        return format!("{state} until the end");
+    };
+    let change = match (now, next.light) {
+        (_, Light::Night) => "night falls",
+        (_, Light::Day) => "sunrise",
+        (Light::Day, Light::Twilight) => "sunset",
+        (_, Light::Twilight) => "first light",
+    };
+    format!("{state} until {change} at {}", next.at)
+}
+
 impl Event {
     /// The unit the event is about, if it is about one of the units
     /// whose side sees it.
@@ -453,6 +498,24 @@ impl Event {
             }
             Event::ConditionEnded { condition } => {
                 format!("{} ends.", capitalized(condition.label()))
+            }
+            Event::Calendar {
+                date,
+                utc_offset,
+                light,
+                next,
+            } => format!(
+                "Day 1 is {date}, and the clock keeps {utc_offset}. {}.",
+                capitalized(&light_until(*light, next.as_ref()))
+            ),
+            Event::LightChanged { from, to, next } => {
+                let change = match (from, to) {
+                    (_, Light::Night) => "Night falls",
+                    (_, Light::Day) => "The sun rises",
+                    (Light::Day, Light::Twilight) => "The sun sets",
+                    (_, Light::Twilight) => "First light",
+                };
+                format!("{change}: {}.", light_until(*to, next.as_ref()))
             }
             Event::MoveOrdered {
                 order,

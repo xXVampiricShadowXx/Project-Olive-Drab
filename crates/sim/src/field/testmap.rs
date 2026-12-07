@@ -83,13 +83,27 @@ pub(crate) fn scenario_on(
     contact: bool,
     stats: Stats,
 ) -> crate::Result<Scenario> {
+    scenario_from(terrain, ("08:00", "09:00"), "", rest, contact, stats)
+}
+
+/// A scenario on `terrain` from the first time to the second, as
+/// [`valley_scenario`] sets it up, with `top` among the entries at the
+/// top of the file, such as its `date`.
+pub(crate) fn scenario_from(
+    terrain: Terrain,
+    (start, end): (&str, &str),
+    top: &str,
+    rest: &str,
+    contact: bool,
+    stats: Stats,
+) -> crate::Result<Scenario> {
     let contact_line = if contact {
         "seed = 7"
     } else {
         "contact = false"
     };
     let text = format!(
-        "name = \"Valley test\"\nterrain = \"unused\"\nstats = \"unused\"\nstart = \"08:00\"\nend = \"09:00\"\n{contact_line}\n\n[sides.nato]\nname = \"Blue force\"\n\n[sides.russia]\nname = \"Red force\"\n\n{rest}"
+        "name = \"Valley test\"\nterrain = \"unused\"\nstats = \"unused\"\nstart = \"{start}\"\nend = \"{end}\"\n{contact_line}\n{top}\n\n[sides.nato]\nname = \"Blue force\"\n\n[sides.russia]\nname = \"Red force\"\n\n{rest}"
     );
     Scenario::parse_on(&text, terrain, stats, contact.then(contact_rules))
 }
