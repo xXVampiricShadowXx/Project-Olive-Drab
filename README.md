@@ -50,10 +50,9 @@ Use the issue forms for rules questions, playtest findings, documentation
 inconsistencies, and design proposals. Keep player-identifying details out
 of public reports.
 
-Development tooling for this repository uses AI assistance for technical
-work such as repository setup and code; see
-[CONTRIBUTING.md](CONTRIBUTING.md#use-of-ai-tools) for what that does and
-does not cover.
+Much of this project, code and documentation alike, is written with AI
+assistants under the owner's direction; see
+[CONTRIBUTING.md](CONTRIBUTING.md#use-of-ai-tools).
 
 Olive Drab began as a tabletop game run by a game master. That game was
 dropped in December 2026, and its pages are kept in the

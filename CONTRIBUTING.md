@@ -7,12 +7,13 @@ and its documentation is Markdown, in `docs/`.
 
 ## Use of AI tools
 
-AI assistants are used for parts of this project's technical work —
-repository setup, tooling, and any future software implementation. Game
-design, rules content, and all written material are human-authored, not
-AI-generated. This is separate from the Phase 4 AI rules-testing described
-in the project roadmap, which uses AI to dry-run written rules for clarity
-before human playtesting, not to write them.
+Much of this project is written with AI assistants, mainly Anthropic's
+Claude and OpenAI's Codex, under the project owner's direction. That
+includes most of the code and much of the documentation. The owner makes
+the game's design and rule decisions and decides what is merged. Where a
+rule still leaves a call open, the engine uses a clearly marked placeholder
+formula until the owner decides it; the
+[game code guide](crates/README.md#placeholder-formulas) lists them.
 
 ## Before opening an issue or pull request
 
