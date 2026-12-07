@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use olive_drab_terrain::{Point, Terrain};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::costmap::CostMap;
 use super::route::Mover;
@@ -231,16 +231,6 @@ struct WayFile {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct OnContactFile {
-    response: Response,
-    #[serde(default)]
-    withdraw_at: Option<Strength>,
-    #[serde(default)]
-    withdraw_to: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct UnitFile {
     id: String,
     name: String,
@@ -260,14 +250,75 @@ struct ConditionFile {
     until: String,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+/// What an order tells a unit to do, as written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum ActionKind {
+pub enum ActionKind {
     Move,
     Hold,
     Leave,
 }
 
+/// A standing instruction for contact, as written.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnContactText {
+    pub response: Response,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdraw_at: Option<Strength>,
+    /// A grid reference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdraw_to: Option<String>,
+}
+
+/// An order as a commander writes it: in a scenario's script, where an
+/// `at` time goes with it, or while the world runs, when it counts from
+/// the moment it is given ([`super::World::give`]). Places are grid
+/// references; [`Scenario::read_order`] checks them and the rest.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderText {
+    pub unit: String,
+    /// The order's name. Without one, the engine names it after the
+    /// unit: `N1-1`, `N1-2` and so on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub action: ActionKind,
+    /// Where to move to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    /// The way to leave the map by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub via: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_least_minutes: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub purpose: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_contact: Option<OnContactText>,
+}
+
+impl OrderText {
+    /// An order with nothing but its unit and action.
+    pub fn new(unit: &str, action: ActionKind) -> OrderText {
+        OrderText {
+            unit: unit.to_string(),
+            id: None,
+            action,
+            to: None,
+            by: None,
+            via: Vec::new(),
+            at_least_minutes: None,
+            purpose: String::new(),
+            on_contact: None,
+        }
+    }
+}
+
+/// An order in a scenario's script: an [`OrderText`] with the time it
+/// arrives. Its fields stay in step with [`OrderText`]'s.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct OrderFile {
@@ -287,7 +338,24 @@ struct OrderFile {
     #[serde(default)]
     purpose: String,
     #[serde(default)]
-    on_contact: Option<OnContactFile>,
+    on_contact: Option<OnContactText>,
+}
+
+impl OrderFile {
+    fn split(self) -> (String, OrderText) {
+        let text = OrderText {
+            unit: self.unit,
+            id: self.id,
+            action: self.action,
+            to: self.to,
+            by: self.by,
+            via: self.via,
+            at_least_minutes: self.at_least_minutes,
+            purpose: self.purpose,
+            on_contact: self.on_contact,
+        };
+        (self.at, text)
+    }
 }
 
 /// True when a scenario file's text names a terrain map, so it is a
@@ -550,127 +618,7 @@ impl Scenario {
             conditions.push(window);
         }
 
-        let mut orders = Vec::new();
-        let mut order_ids = BTreeSet::new();
-        let mut per_unit: BTreeMap<String, u32> = BTreeMap::new();
-        for o in file.orders {
-            let Some(setup) = units.iter().find(|u| u.id == o.unit) else {
-                return Err(Error::new(format!(
-                    "an order names unit {}, which is not in the scenario",
-                    o.unit
-                )));
-            };
-            let (unit_side, arrives) = (setup.side, setup.arrives);
-            let at = clock::parse(&o.at)?;
-            if at < start || at >= end {
-                return Err(Error::new(format!(
-                    "order for {} at {} is outside the scenario's time",
-                    o.unit, o.at
-                )));
-            }
-            let n = per_unit.entry(o.unit.clone()).or_insert(0);
-            *n += 1;
-            let id = o.id.unwrap_or_else(|| format!("{}-{n}", o.unit));
-            if !order_ids.insert(id.clone()) {
-                return Err(Error::new(format!("order id {id} is used twice")));
-            }
-            let what = format!("order {id}");
-            if let Some(arrives) = arrives
-                && at < arrives
-            {
-                return Err(Error::new(format!(
-                    "{what} comes at {}, before {} arrives at {}",
-                    o.at,
-                    o.unit,
-                    clock::format(arrives)
-                )));
-            }
-            if o.by.is_some() && !matches!(o.action, ActionKind::Leave) {
-                return Err(Error::new(format!(
-                    "{what} names a way with `by`, which only an order to leave takes"
-                )));
-            }
-            let on_contact = match o.on_contact {
-                None => None,
-                Some(_) if contact.is_none() => {
-                    return Err(Error::new(format!(
-                        "{what} gives an on_contact instruction, but units do not see or fight each other in this scenario"
-                    )));
-                }
-                Some(c) => Some(OnContact {
-                    response: c.response,
-                    withdraw_at: c.withdraw_at,
-                    withdraw_to: c
-                        .withdraw_to
-                        .as_deref()
-                        .map(|r| point(r, &what))
-                        .transpose()?,
-                }),
-            };
-            let via = || -> Result<Vec<Point>> { o.via.iter().map(|v| point(v, &what)).collect() };
-            let action = match o.action {
-                ActionKind::Leave => {
-                    if o.to.is_some() {
-                        return Err(Error::new(format!(
-                            "{what} leaves the map, so it takes no `to`: name one of {unit_side}'s ways with `by`"
-                        )));
-                    }
-                    let names: Vec<&str> =
-                        ways[&unit_side].iter().map(|w| w.name.as_str()).collect();
-                    let by = o.by.clone().ok_or_else(|| {
-                        Error::new(format!(
-                            "{what} leaves the map but names no way: give `by`, one of {unit_side}'s ways"
-                        ))
-                    })?;
-                    if !names.contains(&by.as_str()) {
-                        let known = if names.is_empty() {
-                            format!("{unit_side} has no ways off the map")
-                        } else {
-                            format!("{unit_side}'s ways are \"{}\"", names.join("\", \""))
-                        };
-                        return Err(Error::new(format!(
-                            "{what} leaves by \"{by}\", which is not one of its side's ways: {known}"
-                        )));
-                    }
-                    Action::Leave {
-                        by,
-                        via: via()?,
-                        at_least_minutes: o.at_least_minutes,
-                    }
-                }
-                ActionKind::Move => {
-                    let to =
-                        o.to.ok_or_else(|| Error::new(format!("{what} moves but has no `to`")))?;
-                    Action::Move {
-                        to: point(&to, &what)?,
-                        via: via()?,
-                        at_least_minutes: o.at_least_minutes,
-                    }
-                }
-                ActionKind::Hold => {
-                    if o.to.is_some() || !o.via.is_empty() {
-                        return Err(Error::new(format!(
-                            "{what} holds, so it takes no `to` or `via`"
-                        )));
-                    }
-                    Action::Hold
-                }
-            };
-            orders.push(ScriptedOrder {
-                at,
-                order: Order {
-                    id,
-                    unit: o.unit,
-                    action,
-                    purpose: o.purpose,
-                    on_contact,
-                },
-            });
-        }
-        // Earliest first; orders at the same moment keep their file order.
-        orders.sort_by_key(|o| o.at);
-
-        Ok(Scenario {
+        let mut scenario = Scenario {
             name: file.name,
             terrain_dir,
             terrain,
@@ -682,9 +630,170 @@ impl Scenario {
             ways,
             units,
             conditions,
-            orders,
+            orders: Vec::new(),
             contact,
             seed: file.seed.unwrap_or(0),
+        };
+        let mut order_ids = BTreeSet::new();
+        let mut per_unit: BTreeMap<String, u32> = BTreeMap::new();
+        for o in file.orders {
+            let (at_text, text) = o.split();
+            let arrives = scenario.unit_setup(&text.unit)?.arrives;
+            let at = clock::parse(&at_text)?;
+            if at < start || at >= end {
+                return Err(Error::new(format!(
+                    "order for {} at {at_text} is outside the scenario's time",
+                    text.unit
+                )));
+            }
+            let n = per_unit.entry(text.unit.clone()).or_insert(0);
+            *n += 1;
+            let id = text
+                .id
+                .clone()
+                .unwrap_or_else(|| format!("{}-{n}", text.unit));
+            if !order_ids.insert(id.clone()) {
+                return Err(Error::new(format!("order id {id} is used twice")));
+            }
+            if let Some(arrives) = arrives
+                && at < arrives
+            {
+                return Err(Error::new(format!(
+                    "order {id} comes at {at_text}, before {} arrives at {}",
+                    text.unit,
+                    clock::format(arrives)
+                )));
+            }
+            let order = scenario.read_order(text, id)?;
+            scenario.orders.push(ScriptedOrder { at, order });
+        }
+        // Earliest first; orders at the same moment keep their file order.
+        scenario.orders.sort_by_key(|o| o.at);
+        Ok(scenario)
+    }
+
+    /// The unit an order names.
+    fn unit_setup(&self, unit: &str) -> Result<&UnitSetup> {
+        self.units.iter().find(|u| u.id == unit).ok_or_else(|| {
+            Error::new(format!(
+                "an order names unit {unit}, which is not in the scenario"
+            ))
+        })
+    }
+
+    /// A grid reference as a point on the map. `what` names the thing it
+    /// places, for the error.
+    fn point(&self, reference: &str, what: &str) -> Result<Point> {
+        let frame = self.terrain.frame();
+        let p = frame
+            .point_of(reference)
+            .map_err(|e| Error::new(format!("{what}: {e}")))?;
+        if frame.contains(p) {
+            Ok(p)
+        } else {
+            Err(Error::new(format!(
+                "{what}: {reference} is off the {} map",
+                self.terrain.manifest.name
+            )))
+        }
+    }
+
+    /// Checks an order as written and reads its places, for the order
+    /// named `id`: in a scenario's script or while the world runs. When
+    /// it arrives is for the caller to check.
+    pub fn read_order(&self, text: OrderText, id: String) -> Result<Order> {
+        let unit_side = self.unit_setup(&text.unit)?.side;
+        let OrderText {
+            unit,
+            action,
+            to,
+            by,
+            via,
+            at_least_minutes,
+            purpose,
+            on_contact,
+            ..
+        } = text;
+        let what = format!("order {id}");
+        if by.is_some() && action != ActionKind::Leave {
+            return Err(Error::new(format!(
+                "{what} names a way with `by`, which only an order to leave takes"
+            )));
+        }
+        let on_contact = match on_contact {
+            None => None,
+            Some(_) if self.contact.is_none() => {
+                return Err(Error::new(format!(
+                    "{what} gives an on_contact instruction, but units do not see or fight each other in this scenario"
+                )));
+            }
+            Some(c) => Some(OnContact {
+                response: c.response,
+                withdraw_at: c.withdraw_at,
+                withdraw_to: c
+                    .withdraw_to
+                    .as_deref()
+                    .map(|r| self.point(r, &what))
+                    .transpose()?,
+            }),
+        };
+        let read_via =
+            || -> Result<Vec<Point>> { via.iter().map(|v| self.point(v, &what)).collect() };
+        let action = match action {
+            ActionKind::Leave => {
+                if to.is_some() {
+                    return Err(Error::new(format!(
+                        "{what} leaves the map, so it takes no `to`: name one of {unit_side}'s ways with `by`"
+                    )));
+                }
+                let names: Vec<&str> = self.ways[&unit_side]
+                    .iter()
+                    .map(|w| w.name.as_str())
+                    .collect();
+                let by = by.ok_or_else(|| {
+                    Error::new(format!(
+                        "{what} leaves the map but names no way: give `by`, one of {unit_side}'s ways"
+                    ))
+                })?;
+                if !names.contains(&by.as_str()) {
+                    let known = if names.is_empty() {
+                        format!("{unit_side} has no ways off the map")
+                    } else {
+                        format!("{unit_side}'s ways are \"{}\"", names.join("\", \""))
+                    };
+                    return Err(Error::new(format!(
+                        "{what} leaves by \"{by}\", which is not one of its side's ways: {known}"
+                    )));
+                }
+                Action::Leave {
+                    by,
+                    via: read_via()?,
+                    at_least_minutes,
+                }
+            }
+            ActionKind::Move => {
+                let to = to.ok_or_else(|| Error::new(format!("{what} moves but has no `to`")))?;
+                Action::Move {
+                    to: self.point(&to, &what)?,
+                    via: read_via()?,
+                    at_least_minutes,
+                }
+            }
+            ActionKind::Hold => {
+                if to.is_some() || !via.is_empty() {
+                    return Err(Error::new(format!(
+                        "{what} holds, so it takes no `to` or `via`"
+                    )));
+                }
+                Action::Hold
+            }
+        };
+        Ok(Order {
+            id,
+            unit,
+            action,
+            purpose,
+            on_contact,
         })
     }
 }
@@ -728,6 +837,42 @@ mod tests {
 
     fn order(at: &str, unit: &str, action: &str, rest: &str) -> String {
         format!("\n[[orders]]\nat = \"{at}\"\nunit = \"{unit}\"\naction = \"{action}\"\n{rest}\n")
+    }
+
+    #[test]
+    fn an_order_as_written_reads_back_from_json() {
+        let text = OrderText {
+            unit: "N1".into(),
+            id: Some("out".into()),
+            action: ActionKind::Leave,
+            to: None,
+            by: Some("Polna east".into()),
+            via: vec!["FE 4810 9310".into()],
+            at_least_minutes: Some(5),
+            purpose: "Get out over the bridge.".into(),
+            on_contact: Some(OnContactText {
+                response: Response::Withdraw,
+                withdraw_at: Some(Strength::Depleted),
+                withdraw_to: Some("FE 4838 9356".into()),
+            }),
+        };
+        let json = serde_json::to_string(&text).expect("it writes");
+        assert_eq!(
+            json,
+            r#"{"unit":"N1","id":"out","action":"leave","by":"Polna east","via":["FE 4810 9310"],"at_least_minutes":5,"purpose":"Get out over the bridge.","on_contact":{"response":"withdraw","withdraw_at":"depleted","withdraw_to":"FE 4838 9356"}}"#
+        );
+        assert_eq!(serde_json::from_str::<OrderText>(&json).ok(), Some(text));
+        // A short order writes only what it says.
+        let hold = OrderText::new("N1", ActionKind::Hold);
+        assert_eq!(
+            serde_json::to_string(&hold).ok().as_deref(),
+            Some(r#"{"unit":"N1","action":"hold"}"#)
+        );
+        // An unknown field is a mistake, not something to skip.
+        assert!(
+            serde_json::from_str::<OrderText>(r#"{"unit":"N1","action":"hold","too":"x"}"#)
+                .is_err()
+        );
     }
 
     #[test]

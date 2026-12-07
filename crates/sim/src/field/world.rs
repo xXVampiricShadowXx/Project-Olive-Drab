@@ -22,13 +22,17 @@
 //!   order starts from there at once. A new order for a unit in contact
 //!   waits for the contact to end; its instruction for contact applies at
 //!   once.
+//! - An order given while the world runs ([`World::give`]) reaches the
+//!   unit the second it is given, after everything else due that second,
+//!   and units look again then. It takes no time to travel down a chain
+//!   of command yet.
 //! - The weather when an order starts holds for the whole move, as with
 //!   the movement aid in the sector rules. A move a contact paused keeps
 //!   its route and its pace when it resumes.
 //! - Units look every 10 seconds while anything moves or any side has an
 //!   enemy in view, and at every other moment something happens.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use olive_drab_terrain::Point;
 use olive_drab_terrain::query::distance_m;
@@ -38,9 +42,10 @@ use super::control::Control;
 pub use super::log::{ContactId, Entry, Event};
 use super::picture::Picture;
 use super::route::{Description, Mover, Route, distance, duration};
-use super::scenario::{Action, ContactRules, OnContact, Order, Scenario, short_ref};
+use super::scenario::{Action, ContactRules, OnContact, Order, OrderText, Scenario, short_ref};
 use super::sight::{Glance, Motion, line_of_sight, size_up};
 use super::stats::UnitType;
+use crate::Error;
 use crate::clock::{self, Time};
 use crate::dice::Dice;
 use crate::events::Visibility;
@@ -316,6 +321,9 @@ pub struct World {
     states: Vec<StateChange>,
     /// The objectives and protected sites, and who holds what.
     pub(super) control: Control,
+    /// The name of every order so far, scripted, given while the world
+    /// runs or the engine's own: no two orders share one.
+    pub(super) order_ids: BTreeSet<String>,
 }
 
 /// A line of sight as last worked out: where the watcher and the target
@@ -354,6 +362,7 @@ impl World {
             })
             .collect();
         let control = Control::new(&scenario.terrain);
+        let order_ids = scenario.orders.iter().map(|o| o.order.id.clone()).collect();
         let mut world = World {
             now: scenario.start,
             units,
@@ -375,6 +384,7 @@ impl World {
             look_due: None,
             states: Vec::new(),
             control,
+            order_ids,
             scenario,
         };
 
@@ -491,6 +501,67 @@ impl World {
         if !self.ended && t > self.now {
             self.now = t.min(self.scenario.end);
         }
+    }
+
+    /// Gives an order now, from one side's commander, while the world
+    /// runs: checks it and carries it out at once, as if it arrived this
+    /// second, after everything else due this second. Then units look
+    /// again. Returns the order's name.
+    ///
+    /// An order the engine cannot take is refused, and nothing changes:
+    /// one for a unit the side does not have, for a unit not on the map,
+    /// with a name already used, or with a mistake in it. An order the
+    /// unit cannot carry out, such as a move to a place it cannot reach,
+    /// is taken and comes back in the log, as a scripted order would.
+    pub fn give(&mut self, side: Side, text: OrderText) -> crate::Result<String> {
+        self.advance_to(self.now);
+        if self.ended {
+            return Err(Error::new(format!(
+                "the scenario ended at {}",
+                clock::format(self.now)
+            )));
+        }
+        let Some(unit) = self
+            .units
+            .iter()
+            .position(|u| u.id == text.unit && u.side == side)
+        else {
+            return Err(Error::new(format!(
+                "{side} has no unit called {}",
+                text.unit
+            )));
+        };
+        let u = &self.units[unit];
+        if let Some(at) = u.arrives {
+            return Err(Error::new(format!(
+                "{} is not on the map yet: it comes onto it at {}",
+                u.id,
+                clock::format(at)
+            )));
+        }
+        if let Some(gone) = &u.left {
+            return Err(Error::new(format!(
+                "{} left the map by {} at {}",
+                u.id,
+                gone.way,
+                clock::format(gone.at)
+            )));
+        }
+        let id = match &text.id {
+            Some(id) if self.order_ids.contains(id) => {
+                return Err(Error::new(format!("order name {id} is taken")));
+            }
+            Some(id) => id.clone(),
+            None => (1..)
+                .map(|n| format!("{}-{n}", text.unit))
+                .find(|id| !self.order_ids.contains(id))
+                .expect("some number is free"),
+        };
+        let order = self.scenario.read_order(text, id.clone())?;
+        self.order_ids.insert(id.clone());
+        self.order(order, false);
+        self.settle();
+        Ok(id)
     }
 
     // --- Read access -------------------------------------------------
@@ -1378,6 +1449,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::field::scenario::{ActionKind, OnContactText};
     use crate::field::stats::Stats;
     use crate::field::testmap::{grid, m, nato_ways, stats, unit, valley_scenario};
 
@@ -2325,6 +2397,301 @@ mod tests {
             )),
             "{nato:#?}"
         );
+    }
+
+    /// An order to move to `to`, as written.
+    fn move_to(unit: &str, to: Point) -> OrderText {
+        let mut text = OrderText::new(unit, ActionKind::Move);
+        text.to = Some(grid(to));
+        text
+    }
+
+    fn at(time: &str) -> Time {
+        clock::parse(time).expect("a time")
+    }
+
+    #[test]
+    fn an_order_given_while_the_world_runs_is_carried_out_at_once() {
+        let units = unit("N1", "nato", "truck", m(150.0, 20.0));
+        let scripted = run(&format!(
+            "{units}{}",
+            order(
+                "08:05",
+                "N1",
+                "move",
+                &format!("to = \"{}\"", grid(m(260.0, 20.0)))
+            )
+        ));
+
+        let mut live = World::from_scenario(scenario(&units).expect("the scenario loads"));
+        live.advance_to(at("08:05"));
+        let before = live.events().len();
+        let id = live
+            .give(Side::Nato, move_to("N1", m(260.0, 20.0)))
+            .expect("the order is taken");
+        assert_eq!(id, "N1-1");
+        // It is carried out at once: the unit sets off this second.
+        let new = &live.events()[before..];
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0].at, at("08:05"));
+        assert!(
+            new[0].text.starts_with("Order N1-1 accepted: N1 moves to "),
+            "{}",
+            new[0].text
+        );
+        assert!(live.unit("N1").expect("N1").is_moving());
+
+        // The same order in the script gives the same run.
+        live.run();
+        assert_eq!(texts(&live), texts(&scripted));
+        assert_eq!(
+            live.unit("N1").expect("N1").legs,
+            scripted.unit("N1").expect("N1").legs
+        );
+    }
+
+    #[test]
+    fn orders_given_while_the_world_runs_get_names_of_their_own() {
+        let units = unit("N1", "nato", "truck", m(150.0, 20.0));
+        let rest = format!(
+            "{units}{}",
+            order(
+                "08:30",
+                "N1",
+                "move",
+                &format!("to = \"{}\"", grid(m(100.0, 20.0)))
+            )
+        );
+        let mut world = World::from_scenario(scenario(&rest).expect("the scenario loads"));
+        world.advance_to(at("08:05"));
+        // The script already uses N1-1, so the first free name is N1-2.
+        let first = world.give(Side::Nato, move_to("N1", m(390.0, 50.0)));
+        assert_eq!(first.expect("taken"), "N1-2");
+        // An order the commander names, while the first is under way.
+        world.advance_to(at("08:05:03"));
+        let mut named = move_to("N1", m(150.0, 20.0));
+        named.id = Some("back home".into());
+        assert_eq!(
+            world.give(Side::Nato, named.clone()).expect("taken"),
+            "back home"
+        );
+        world.advance_to(at("08:05:04"));
+        let e = world.give(Side::Nato, named).expect_err("refused");
+        assert_eq!(e.to_string(), "order name back home is taken");
+        world.run();
+        let nato = side_texts(&world, Side::Nato);
+        // A new order stops the moving unit where it is and replaces the
+        // last, as a scripted order does; the script's own order keeps
+        // its name.
+        for expected in [
+            "Order back home accepted: N1 moves to FE 4815 9302, ",
+            "Replaces order N1-2.",
+            "Order N1-1 accepted: N1 moves to FE 4810 9302, ",
+        ] {
+            assert!(nato.iter().any(|t| t.contains(expected)), "{nato:#?}");
+        }
+    }
+
+    #[test]
+    fn an_order_the_engine_cannot_take_is_refused_and_changes_nothing() {
+        let rest = format!(
+            "{}{}{}arrives = \"08:30\"\n{}{}",
+            nato_ways(),
+            unit("N1", "nato", "truck", m(150.0, 20.0)),
+            unit("N2", "nato", "truck", m(399.0, 50.0)),
+            unit("R1", "russia", "tank", m(350.0, 500.0)),
+            order("08:01", "N1", "leave", "by = \"Polna east\""),
+        );
+        let mut world = World::from_scenario(scenario(&rest).expect("the scenario loads"));
+        world.advance_to(at("08:00:30"));
+        let log = world.events().len();
+        let refused = |world: &mut World, side: Side, text: OrderText| {
+            world.give(side, text).expect_err("refused").to_string()
+        };
+
+        // Another side's unit, or one that does not exist.
+        assert_eq!(
+            refused(&mut world, Side::Nato, move_to("R1", m(300.0, 500.0))),
+            "NATO has no unit called R1"
+        );
+        assert_eq!(
+            refused(
+                &mut world,
+                Side::Russia,
+                OrderText::new("N1", ActionKind::Hold)
+            ),
+            "Russia has no unit called N1"
+        );
+        assert_eq!(
+            refused(
+                &mut world,
+                Side::Nato,
+                OrderText::new("N9", ActionKind::Hold)
+            ),
+            "NATO has no unit called N9"
+        );
+        // A unit that has not come onto the map yet.
+        assert_eq!(
+            refused(
+                &mut world,
+                Side::Nato,
+                OrderText::new("N2", ActionKind::Hold)
+            ),
+            "N2 is not on the map yet: it comes onto it at D1 08:30"
+        );
+        // Mistakes in the order: the scenario's own checks.
+        let mut no_way = OrderText::new("N1", ActionKind::Leave);
+        no_way.by = Some("the river".into());
+        assert_eq!(
+            refused(&mut world, Side::Nato, no_way),
+            "order N1-2 leaves by \"the river\", which is not one of its side's ways: NATO's ways are \"Polna east\", \"the north edge\""
+        );
+        let mut off_map = OrderText::new("N1", ActionKind::Move);
+        off_map.to = Some("FE 9000 9000".into());
+        assert!(refused(&mut world, Side::Nato, off_map).starts_with("order N1-2: "),);
+        let mut hold_with_to = move_to("N1", m(100.0, 20.0));
+        hold_with_to.action = ActionKind::Hold;
+        assert_eq!(
+            refused(&mut world, Side::Nato, hold_with_to),
+            "order N1-2 holds, so it takes no `to` or `via`"
+        );
+        let mut instruction = OrderText::new("N1", ActionKind::Hold);
+        instruction.on_contact = Some(OnContactText {
+            response: Response::Hold,
+            withdraw_at: None,
+            withdraw_to: None,
+        });
+        assert_eq!(
+            refused(&mut world, Side::Nato, instruction),
+            "order N1-2 gives an on_contact instruction, but units do not see or fight each other in this scenario"
+        );
+        // Nothing changed, and the refused names stay free.
+        assert_eq!(world.events().len(), log);
+        assert!(!world.unit("N1").expect("N1").is_moving());
+
+        // A unit that has left the map.
+        world.advance_to(at("08:10"));
+        assert!(world.unit("N1").expect("N1").left.is_some());
+        let e = refused(
+            &mut world,
+            Side::Nato,
+            OrderText::new("N1", ActionKind::Hold),
+        );
+        assert!(
+            e.starts_with("N1 left the map by Polna east at D1 08:0"),
+            "{e}"
+        );
+        // After the end.
+        world.run();
+        assert_eq!(
+            refused(
+                &mut world,
+                Side::Nato,
+                OrderText::new("N1", ActionKind::Hold)
+            ),
+            "the scenario ended at D1 09:00"
+        );
+    }
+
+    #[test]
+    fn a_world_run_a_second_at_a_time_matches_a_run_in_one_go() {
+        let rest = format!(
+            "{}{}{}{}",
+            unit("N1", "nato", "infantry", m(100.0, 100.0)),
+            unit("R1", "russia", "infantry", m(330.0, 100.0)),
+            order(
+                "08:02",
+                "N1",
+                "move",
+                &format!("to = \"{}\"", grid(m(300.0, 100.0)))
+            ),
+            order(
+                "08:02",
+                "R1",
+                "move",
+                &format!("to = \"{}\"", grid(m(120.0, 100.0)))
+            ),
+        );
+        let mut whole = fighting(&rest, 100.0);
+        whole.run();
+        assert!(whole.contacts().count() > 0, "the units meet");
+
+        let mut stepped = fighting(&rest, 100.0);
+        let mut t = stepped.start();
+        while !stepped.has_ended() {
+            t = t.plus_seconds(1);
+            stepped.advance_to(t);
+        }
+        assert_eq!(texts(&stepped), texts(&whole));
+        assert_eq!(stepped.states(), whole.states());
+    }
+
+    #[test]
+    fn orders_given_at_the_same_moments_give_the_same_run() {
+        let rest = format!(
+            "{}{}",
+            unit("N1", "nato", "infantry", m(100.0, 100.0)),
+            unit("R1", "russia", "infantry", m(330.0, 100.0)),
+        );
+        let mut hold = OrderText::new("R1", ActionKind::Hold);
+        hold.on_contact = Some(OnContactText {
+            response: Response::Withdraw,
+            withdraw_at: None,
+            withdraw_to: Some(grid(m(380.0, 560.0))),
+        });
+        // NATO's commander names an order as the engine would name one of
+        // its own.
+        let mut back = move_to("N1", m(100.0, 100.0));
+        back.id = Some("R1-withdraw-1".into());
+        let orders = [
+            ("08:01:17", Side::Nato, move_to("N1", m(300.0, 100.0))),
+            ("08:01:17", Side::Russia, move_to("R1", m(120.0, 100.0))),
+            ("08:04:41", Side::Russia, hold),
+            ("08:20:05", Side::Nato, back),
+        ];
+
+        // Given while the world runs a second at a time...
+        let mut live = fighting(&rest, 100.0);
+        let mut t = live.start();
+        let mut given = Vec::new();
+        while !live.has_ended() {
+            for (time, side, text) in &orders {
+                if at(time) == t {
+                    given.push(live.give(*side, text.clone()));
+                }
+            }
+            t = t.plus_seconds(1);
+            live.advance_to(t);
+        }
+        assert!(given.iter().all(Result::is_ok), "{given:?}");
+        assert!(live.contacts().count() > 0, "the units meet");
+        assert!(
+            texts(&live).iter().any(|t| t.starts_with(
+                "Order R1-withdraw-1 accepted: N1 moves to FE 4810 9310 once its contact ends"
+            )),
+            "the last order waits for the contact to end: {:#?}",
+            texts(&live)
+        );
+        // The engine's own order takes the next free name.
+        assert!(
+            texts(&live)
+                .iter()
+                .any(|t| t.starts_with("Order R1-withdraw-2: R1 withdraws to ")),
+            "{:#?}",
+            texts(&live)
+        );
+
+        // ...and given again with the world jumping from one order to the
+        // next: the same run.
+        let mut again = fighting(&rest, 100.0);
+        for (time, side, text) in &orders {
+            again.advance_to(at(time));
+            again.give(*side, text.clone()).expect("taken");
+        }
+        again.run();
+        assert_eq!(texts(&again), texts(&live));
+        assert_eq!(again.states(), live.states());
+        assert_eq!(again.sight_spans(), live.sight_spans());
     }
 
     #[test]
