@@ -166,7 +166,7 @@ aside{display:block}
     <div class="readout" id="readout"></div>
     <div class="scalebar"><span id="scalelabel"></span><i id="scaleline"></i></div>
   </section>
-  <aside>
+  <aside id="aside">
     <section class="score" id="score" hidden>
       <h2>Objectives</h2>
       <div class="tally" id="tally"></div>
@@ -189,541 +189,85 @@ aside{display:block}
   </aside>
 </main>
 <script id="data" type="application/json">{{DATA}}</script>
+<script id="viewer" type="application/wasm">{{VIEWER}}</script>
 <script>
+/* The replay viewer is Rust, in crates/viewer, built for WebAssembly and
+   carried above in base64. This loader starts it on the run's data, passes
+   it every click, key, drag and animation frame, and applies the changes it
+   sends back: see crates/viewer/src/ops.rs. */
 {
-const D = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id);
-const NS = 'http://www.w3.org/2000/svg';
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const F = D.frame;
-const MPP = F.m_per_px;
-const PW = F.width_m / MPP, PH = F.height_m / MPP;
-const px = (x, y) => [x / MPP, (F.height_m - y) / MPP];
-
-/* Clock and grid references, as the engine writes them. */
-const pad = (n, w) => String(Math.floor(n)).padStart(w, '0');
-const stamp = t => {
-  const s = Math.round(t), day = Math.floor(s / 86400) + 1, r = s % 86400;
-  const sec = r % 60;
-  return `D${day} ${pad(r / 3600, 2)}:${pad(r / 60 % 60, 2)}` + (sec ? `:${pad(sec, 2)}` : '');
+const svg = $('map'), enc = new TextEncoder(), dec = new TextDecoder();
+let x = null, stopped = false;
+const read = (p, n) => dec.decode(new Uint8Array(x.memory.buffer, p, n));
+const put = s => { const b = enc.encode(s), p = x.input(b.length); new Uint8Array(x.memory.buffer, p, b.length).set(b); return b.length; };
+/* Calls the viewer, unless it has stopped: after a failure its state can't be trusted. */
+const call = (f, ...a) => { if (!stopped) x[f](...a); };
+const act = s => { if (!stopped) x.act(put(s)); };
+/* Says why the replay can't play, in place of the run's description, and turns the controls off. The first reason stays. */
+const stop = m => {
+  console.error(m);
+  if (stopped) return;
+  stopped = true;
+  $('about').textContent = m;
+  for (const el of document.querySelectorAll('button, input, select')) el.disabled = true;
 };
-const grid = (x, y) => {
-  const e = F.west_m + x, n = F.south_m + y;
-  const sq = F.squares.find(q => e >= q.e0 && e < q.e0 + 100000 && n >= q.n0 && n < q.n0 + 100000);
-  return sq ? `${sq.letters} ${pad((e - sq.e0) / 10, 4)} ${pad((n - sq.n0) / 10, 4)}` : 'off the grid';
+/* Scrolls the log box so that the current line shows. */
+const keep = li => {
+  const lb = $('logbox');
+  if (lb.scrollHeight <= lb.clientHeight) return;
+  const top = li.offsetTop, bottom = top + li.offsetHeight;
+  if (top < lb.scrollTop || bottom > lb.scrollTop + lb.clientHeight) lb.scrollTop = Math.max(0, bottom - lb.clientHeight * 0.75);
 };
-
-/* Each unit's track: one list of moments and places across all its moves. */
-const units = D.units.map(u => {
-  const T = [D.start], X = [u.start[0]], Y = [u.start[1]];
-  for (const leg of u.legs) for (const [t, x, y] of leg.points) { T.push(t); X.push(x); Y.push(y); }
-  const legs = u.legs.map(l => ({...l, end: l.points[l.points.length - 1][0], plan: l.planned || l.points}));
-  return {...u, T, X, Y, legs};
-});
-const at = (u, t) => {
-  const T = u.T;
-  let lo = 0, hi = T.length - 1;
-  if (t >= T[hi]) return [u.X[hi], u.Y[hi], hi];
-  if (t < T[0]) return [u.X[0], u.Y[0], 0];
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (T[mid] <= t) lo = mid; else hi = mid - 1; }
-  const j = lo + 1, f = T[j] > T[lo] ? (t - T[lo]) / (T[j] - T[lo]) : 1;
-  return [u.X[lo] + (u.X[j] - u.X[lo]) * f, u.Y[lo] + (u.Y[j] - u.Y[lo]) * f, lo];
-};
-const legAt = (u, t) => u.legs.find(l => l.start <= t && t < l.end);
-
-/* Unit symbols, drawn in screen pixels around the unit's place. */
-const symbol = u => {
-  const friend = u.side === 'nato';
-  const frame = friend
-    ? '<rect x="-13" y="-9" width="26" height="18" rx="1"/>'
-    : '<path d="M0 -14L14 0L0 14L-14 0Z"/>';
-  const fill = friend ? 'var(--nato-fill)' : 'var(--russia-fill)';
-  const w = friend ? 9 : 6, h = friend ? 6 : 6, foot = friend ? 9 : 14;
-  let inside = '';
-  if (u.moves === 'on foot') inside = `<path d="M${-w} ${-h}L${w} ${h}M${-w} ${h}L${w} ${-h}"/>`;
-  else if (u.moves === 'tracked') inside = `<ellipse rx="${w - 1}" ry="${h - 2}" fill="none"/>`;
-  else if (u.moves === 'boat') inside = `<path d="M-8 -2H8L5 4H-5Z" fill="var(--sym)"/>`;
-  let under = '';
-  if (u.moves === 'wheeled') under += `<circle cx="-5" cy="${foot + 4}" r="2.6" fill="var(--halo)"/><circle cx="5" cy="${foot + 4}" r="2.6" fill="var(--halo)"/>`;
-  if (u.water && u.moves !== 'boat') {
-    const y = foot + (u.moves === 'wheeled' ? 10 : 4);
-    under += `<path d="M-9 ${y}q2.25 -3 4.5 0t4.5 0t4.5 0t4.5 0" fill="none"/>`;
+const apply = (p, n) => {
+  for (const op of read(p, n).split('\x1e')) {
+    const [o, id, a, b] = op.split('\x1f'), el = $(id);
+    if (!el) continue;
+    if (o === 'h') el.innerHTML = a;
+    else if (o === 't') el.textContent = a;
+    else if (o === 'a') el.setAttribute(a, b);
+    else if (o === 'r') el.removeAttribute(a);
+    else if (o === 'c') el.classList.toggle(a, b === '1');
+    else if (o === 'v') el.value = a;
+    else if (o === 's') el.style.setProperty(a, b);
+    else if (o === 'k') keep(el);
   }
-  return `<g fill="${fill}" stroke="var(--sym)" stroke-width="1.6" stroke-linejoin="round">${frame}${inside}${under}</g>`;
 };
-
-/* The page's text. */
-const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
-$('name').textContent = D.name;
-const forces = [D.sides.nato, D.sides.russia].filter(Boolean).join(' against the ');
-const whose = D.view === 'master' ? 'The whole picture, both sides' : `What the ${D.view === 'nato' ? 'NATO' : 'Russian'} commander sees`;
-const how = D.contact
-  ? `Units move by the engine's placeholder stats, see each other by distance, line of sight and cover, and fight by the contact procedure's response windows and dice, seed ${D.seed}.`
-  : `Units move and cross water by the engine's placeholder stats; in this scenario they do not see or fight each other.`;
-const goal = D.control ? ` ${cap(D.control.start === 'nato' ? 'NATO' : 'Russia')} holds every objective at the start; a unit standing on one, out of a fight, takes it for its side.` : '';
-$('about').textContent = `${forces ? forces + ', on' : 'On'} the ${D.map} terrain map from ${stamp(D.start)} to ${stamp(D.end)}. ${whose}. ${how}${goal}`;
-$('key-contact').hidden = !D.contact;
-$('key-sites').textContent = D.control
-  ? 'Diamonds on the map are objectives, largest for primary and smallest for tertiary, filled in the colour of the side that holds them, with an orange ring while units of both sides stand on one. Rings are protected sites, never objectives. An arrow or a dashed band at the map\'s edge in a side\'s colour is one of its ways on or off the map.'
-  : 'Diamonds on the map are objectives, largest and darkest for primary; rings are protected sites.';
-if ((D.credits || []).length) { $('credit').textContent = `Map data: ${D.credits.join(' ')}`; $('credit').hidden = false; }
-/* Sight and contact: unit states, each side's reports, and who sees whom. */
-const LEVEL = {none: 0, suspected: 1, reported: 2, confirmed: 3};
-const AGED = ['too old to trust', 'suspected', 'reported', 'confirmed'];
-const DASH = {confirmed: '', reported: '8 5', suspected: '1.5 5'};
-const byUnit = new Map(units.map(u => [u.id, u]));
-const lastBy = (list, t) => {
-  let lo = 0, hi = list.length - 1, r = null;
-  while (lo <= hi) { const mid = (lo + hi) >> 1; if (list[mid].t <= t) { r = list[mid]; lo = mid + 1; } else hi = mid - 1; }
-  return r;
-};
-const statesOf = new Map();
-for (const s of D.states || []) {
-  if (!statesOf.has(s.unit)) statesOf.set(s.unit, []);
-  statesOf.get(s.unit).push(s);
-}
-const stateAt = (id, t) => lastBy(statesOf.get(id) || [], t);
-const reportsOf = {};
-for (const [s, list] of Object.entries(D.pictures || {})) {
-  const m = new Map();
-  for (const r of list) { if (!m.has(r.label)) m.set(r.label, []); m.get(r.label).push(r); }
-  reportsOf[s] = m;
-}
-/* A report loses one step of confidence for each stale_s seconds since it was made. */
-const aged = (r, t) => Math.max(0, LEVEL[r.sight] - (D.stale_s ? Math.floor(Math.max(0, t - r.reported) / D.stale_s) : 0));
-const fights = [];
-for (const list of statesOf.values()) {
-  let from = null;
-  for (const s of list) {
-    if (s.contact != null && from == null) from = s.t;
-    else if (s.contact == null && from != null) { fights.push([from, s.t]); from = null; }
-  }
-  if (from != null) fights.push([from, D.end]);
-}
-/* A unit standing still, by its posture; a paused move reads as halted. */
-const STILL = {holding: 'Holding', probing: 'Probing', attacking: 'Attacking', withdrawing: 'Withdrawing', reorganizing: 'Reorganizing'};
-const STAR = (() => {
-  let d = '';
-  for (let i = 0; i < 24; i++) { const a = Math.PI * i / 12, r = i % 2 ? 17 : 25; d += (i ? 'L' : 'M') + (r * Math.sin(a)).toFixed(1) + ' ' + (-r * Math.cos(a)).toFixed(1); }
-  return d + 'Z';
-})();
-
-/* Objectives: who holds each one at a moment, and the moments one changed hands. */
-const holdsOf = new Map(), takes = [];
-if (D.control) {
-  const holder = new Map();
-  for (const c of D.control.changes) {
-    if (!holdsOf.has(c.i)) holdsOf.set(c.i, []);
-    holdsOf.get(c.i).push(c);
-    if (c.holder !== (holder.get(c.i) || D.control.start)) takes.push(c);
-    holder.set(c.i, c.holder);
-  }
-}
-const holdAt = (i, t) => lastBy(holdsOf.get(i) || [], t) || {holder: D.control.start, contested: false};
-const TIERS = ['primary', 'secondary', 'tertiary'];
-const objectives = D.sites.filter(s => s.obj != null);
-
-$('t0').textContent = stamp(D.start);
-$('t1').textContent = stamp(D.end);
-const range = $('time');
-range.min = D.start; range.max = D.end;
-const span = Math.max(1, D.end - D.start);
-const pct = t => ((t - D.start) / span * 100).toFixed(3) + '%';
-$('lane').innerHTML =
-  fights.map(([a, b]) => `<div class="fight" style="left:${pct(a)};width:calc(${pct(b)} - ${pct(a)})"></div>`).join('') +
-  D.conditions.map(c => `<div class="wx" style="left:${pct(c.from)};width:calc(${pct(c.until)} - ${pct(c.from)})" title="${esc(c.kind)}, ${stamp(c.from)} to ${stamp(c.until)}"></div>`).join('') +
-  D.events.filter(e => e.unit).map(e => `<span class="tick ${esc(e.to)}" style="left:${pct(e.t)}"></span>`).join('') +
-  takes.map(c => `<span class="take ${esc(c.holder)}" style="left:${pct(c.t)}" title="${esc(objectives.find(o => o.obj === c.i)?.name)} taken by ${c.holder === 'nato' ? 'NATO' : 'Russia'}, ${stamp(c.t)}"></span>`).join('');
-
-/* Whose picture: the whole record can be filtered to one side. */
-let side = null;
-const views = $('views');
-if (D.view === 'master') {
-  views.hidden = false;
-  views.innerHTML = [['', 'Both sides'], ['nato', 'NATO'], ['russia', 'Russia']]
-    .map(([k, l]) => `<button type="button" data-side="${k}" aria-pressed="${k === '' ? 'true' : 'false'}">${l}</button>`).join('');
-  views.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    side = b.dataset.side || null;
-    for (const o of views.children) o.setAttribute('aria-pressed', String(o === b));
-    drawWays(); build(); draw();
-  });
-}
-const visible = u => !side || u.side === side;
-const viewer = () => side || (D.view === 'master' ? null : D.view);
-const shownEvent = e => !side || e.to === 'public' || e.to === side;
-
-/* Places and sites, once. */
-const label = (x, y, text, size, weight, fill) =>
-  `<text data-x="${x}" data-y="${y}" data-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="middle">${esc(text)}</text>`;
-$('places').innerHTML = D.places
-  .filter(p => p.kind === 'town' || p.kind === 'village')
-  .map(p => { const [x, y] = px(p.x, p.y); return label(x, y, p.name, p.kind === 'town' ? 15 : 12, p.kind === 'town' ? 700 : 500, '#3b3f30'); }).join('');
-const tierFill = {primary: 'var(--sym)', secondary: '#6b6f5c', tertiary: 'var(--halo)'};
-const tierSize = {primary: 8, secondary: 6, tertiary: 4.5};
-const sideFill = {nato: 'var(--nato)', russia: 'var(--russia)'};
-$('sites').innerHTML = D.sites.map(s => {
-  const [x, y] = px(s.x, s.y), r = tierSize[s.tier] || 6;
-  const shape = s.tier === 'protected'
-    ? '<circle r="4" fill="none" stroke="#6b6f5c" stroke-width="1.5"/>'
-    : `<circle class="ring" r="${r + 5}" fill="none" stroke="var(--fight)" stroke-width="3" visibility="hidden"/><path class="obj" d="M0 ${-r}L${r} 0L0 ${r}L${-r} 0Z" fill="${tierFill[s.tier] || 'var(--halo)'}" stroke="var(--sym)" stroke-width="1.2"/>`;
-  const what = s.tier === 'protected' ? 'protected site' : `${s.tier} objective`;
-  return `<g class="site"${s.obj != null ? ` data-obj="${s.obj}"` : ''} data-x="${x}" data-y="${y}"><title>${esc(s.name)} (${esc(s.kind)}), ${what}, ${esc(s.ref)}</title>${shape}</g>`;
-}).join('');
-/* A way is a place on the map's edge, drawn as an arrow pointing off the map, or a stretch of the edge, drawn as a dashed band. */
-const drawWays = () => {
-  const out = [];
-  for (const w of D.ways || []) {
-    if (side && w.side !== side) continue;
-    const c = sideFill[w.side];
-    const [ax, ay] = px(...w.from), [bx, by] = px(...w.to);
-    const [mx, my] = [(w.from[0] + w.to[0]) / 2, (w.from[1] + w.to[1]) / 2];
-    /* The edge it lies on, and the way off the map from there, in screen terms. */
-    /* West and east, the name reads inside the map; south and north, along the edge outside it. */
-    const edges = [[mx, 180, 'start', 16, 4], [F.width_m - mx, 0, 'end', -16, 4], [my, 90, 'middle', 0, 22], [F.height_m - my, -90, 'middle', 0, -14]];
-    const [, rot, anchor, lx, ly] = edges.reduce((a, b) => (b[0] < a[0] ? b : a));
-    const [cx, cy] = px(mx, my);
-    let mark = `<path d="M-2 -8L10 0L-2 8Z" fill="${c}" stroke="var(--sym)" stroke-width="1.2" stroke-linejoin="round" transform="rotate(${rot})"/>`;
-    if (ax !== bx || ay !== by) {
-      out.push(`<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="${c}" stroke-width="6" stroke-dasharray="12 7" stroke-opacity=".75" vector-effect="non-scaling-stroke"><title>${esc(w.name)}</title></line>`);
-      mark = '';
-    }
-    out.push(`<g class="way" data-x="${cx.toFixed(1)}" data-y="${cy.toFixed(1)}"><title>${esc(w.name)}: a way on and off the map for ${w.side === 'nato' ? 'NATO' : 'Russia'}</title>${mark}<text x="${lx}" y="${ly}" font-size="12" font-weight="650" fill="var(--sym)" stroke-width="3.5" text-anchor="${anchor}">${esc(w.name)}</text></g>`);
-  }
-  $('ways').innerHTML = out.join('');
-};
-/* The objectives panel: who holds how many of each tier at the moment shown, and the result at the end. */
-let lastTally = '';
-const drawScore = () => {
-  if (!D.control) return;
-  const rows = TIERS.map(tier => {
-    const r = {tier, nato: 0, russia: 0, contested: 0, total: 0};
-    for (const o of objectives) if (o.tier === tier) { const h = holdAt(o.obj, t); r.total++; r[h.holder]++; if (h.contested) r.contested++; }
-    return r;
-  }).filter(r => r.total);
-  const end = t >= D.end && D.control.result;
-  const key = JSON.stringify(rows) + end;
-  if (key === lastTally) return;
-  lastTally = key;
-  $('tally').innerHTML = rows.map(r => `<span class="tname">${cap(r.tier)} <small>${r.total}</small></span>` +
-    `<span class="tbar" role="img" aria-label="NATO ${r.nato}, Russia ${r.russia}"><i class="nato" style="width:${(r.nato / r.total * 100).toFixed(1)}%"></i><i class="russia" style="width:${(r.russia / r.total * 100).toFixed(1)}%"></i></span>` +
-    `<span class="tnum"><b class="nato">${r.nato}</b> NATO, <b class="russia">${r.russia}</b> Russia${r.contested ? `, <em>${r.contested} contested</em>` : ''}</span>`).join('');
-  const res = $('result');
-  res.classList.toggle('final', !!end);
-  res.textContent = end ? D.control.result : 'A side that holds every primary objective at the end, none of them contested, wins the day.';
-  if (end && D.control.secondary) { const sm = document.createElement('small'); sm.textContent = D.control.secondary; res.append(sm); }
-};
-if (D.control) { $('score').hidden = false; $('score').parentElement.classList.add('scored'); }
-if (!document.getElementById('land')) {
-  const r = document.createElementNS(NS, 'rect');
-  r.setAttribute('width', PW); r.setAttribute('height', PH); r.setAttribute('fill', 'var(--panel)');
-  $('view').prepend(r);
-}
-
-/* Units: a footprint, a trail, the planned way on, and the symbol. */
-let selected = null;
-const parts = new Map();
-const build = () => {
-  const trails = [], marks = [];
-  for (const u of units) {
-    if (!visible(u)) continue;
-    const c = u.side === 'nato' ? 'var(--nato)' : 'var(--russia)';
-    const r = (u.footprint_m || 0) / 2 / MPP;
-    trails.push(`<g id="tr-${esc(u.id)}"><circle class="fp" r="${r}" fill="${c}" fill-opacity=".12" stroke="${c}" stroke-opacity=".5" stroke-width="1" vector-effect="non-scaling-stroke"/><polyline class="ahead" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 5" stroke-opacity=".8" vector-effect="non-scaling-stroke"/><polyline class="done" fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></g>`);
-    marks.push(`<g id="mk-${esc(u.id)}" class="mk"><path class="burst" d="${STAR}" fill="var(--fight)" stroke="var(--sym)" stroke-width="1" stroke-linejoin="round" visibility="hidden"/><circle class="sel" r="21" fill="var(--now)" stroke="var(--sym)" stroke-width="1.2" visibility="hidden"/>${symbol(u)}<text x="19" y="5" font-size="13" font-weight="700" fill="var(--sym)" stroke-width="3.5">${esc(u.id)}</text></g>`);
-  }
-  $('trails').innerHTML = trails.join('');
-  $('marks').innerHTML = marks.join('');
-  parts.clear();
-  for (const u of units) {
-    if (!visible(u)) continue;
-    const g = $('tr-' + u.id);
-    const mark = $('mk-' + u.id);
-    parts.set(u.id, {fp: g.querySelector('.fp'), ahead: g.querySelector('.ahead'), done: g.querySelector('.done'), mark, burst: mark.querySelector('.burst'), k: -1});
-  }
-  $('unitlist').innerHTML = units.filter(visible).map(u => `<li><button type="button" data-unit="${esc(u.id)}" aria-pressed="${u.id === selected}"><svg viewBox="-17 -16 34 34" aria-hidden="true">${symbol(u)}</svg><span><b>${esc(u.id)}</b> ${esc(u.name)}</span><small id="st-${esc(u.id)}"></small></button></li>`).join('') || '<li class="empty">No units on this side.</li>';
-  $('log').innerHTML = D.events.map((e, i) => shownEvent(e)
-    ? `<li data-i="${i}" class="${e.unit && e.unit === selected ? 'mine' : ''}"><button type="button" class="${esc(e.to)}"><time>${esc(e.time.replace(/^D\d+ /, ''))}</time><span><span class="who" title="${esc(e.to)}"></span>${esc(e.text)}</span></button></li>` : '').join('');
-  lastCurrent = -2;
-};
-
-/* The view: which part of the map fills the box, in map pixels. */
-const svg = $('map');
-let vx = 0, vy = 0, vw = PW;
 const box = () => svg.getBoundingClientRect();
-const k = () => vw / Math.max(1, box().width);
-const setView = () => {
-  const b = box(), vh = vw * b.height / Math.max(1, b.width);
-  svg.setAttribute('viewBox', `${vx} ${vy} ${vw} ${vh}`);
-};
-const fitTo = (x0, y0, x1, y1) => {
-  const b = box(), aspect = b.height / Math.max(1, b.width);
-  const w = Math.max(x1 - x0, (y1 - y0) / aspect, 1500 / MPP);
-  vw = Math.min(w * 1.15, PW * 1.2);
-  const vh = vw * aspect;
-  vx = (x0 + x1) / 2 - vw / 2; vy = (y0 + y1) / 2 - vh / 2;
-  draw();
-};
-const fitUnits = () => {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const u of units) if (visible(u)) for (let i = 0; i < u.T.length; i++) {
-    const [x, y] = px(u.X[i], u.Y[i]);
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-  }
-  if (x0 === Infinity) fitTo(0, 0, PW, PH); else fitTo(x0, y0, x1, y1);
-};
-const zoom = (factor, cx, cy) => {
+/* Anything that stops the start, even before the promise, comes to the catch below. */
+new Promise(started => {
+  if (typeof WebAssembly !== 'object') throw new Error('this browser has WebAssembly turned off');
+  const wasm = Uint8Array.from(atob($('viewer').textContent.trim()), c => c.charCodeAt(0));
+  started(WebAssembly.instantiate(wasm, {env: {
+    apply,
+    fail: (p, n) => stop(read(p, n)),
+    request_frame: () => requestAnimationFrame(t => call('frame', t)),
+    now: () => performance.now(),
+  }}));
+}).then(({instance}) => {
+  x = instance.exports;
   const b = box();
-  const mx = vx + (cx - b.left) * k(), my = vy + (cy - b.top) * k();
-  vw = Math.min(PW * 1.5, Math.max(80, vw * factor));
-  vx = mx - (cx - b.left) * k(); vy = my - (cy - b.top) * k();
-  draw();
-};
-const NICE = [50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
-
-/* An enemy unit as a side's report shows it: the side's frame with no type inside, since a report does not say what the enemy is. */
-const ghost = (enemy, lvl) => {
-  const c = enemy === 'nato' ? 'var(--nato)' : 'var(--russia)';
-  const frame = enemy === 'nato' ? '<rect x="-13" y="-9" width="26" height="18" rx="1"/>' : '<path d="M0 -14L14 0L0 14L-14 0Z"/>';
-  return `<g fill="var(--halo)" fill-opacity=".75" stroke="${c}" stroke-width="2" stroke-linejoin="round">${frame}</g>` +
-    (lvl < 2 ? `<text y="5" font-size="14" font-weight="800" text-anchor="middle" fill="${c}" stroke-width="0">?</text>` : '');
-};
-const drawReports = kk => {
-  const g = $('reports'), v = viewer(), list = v && reportsOf[v];
-  if (!list) { if (g.firstChild) g.innerHTML = ''; return; }
-  const enemy = v === 'nato' ? 'russia' : 'nato', c = enemy === 'nato' ? 'var(--nato)' : 'var(--russia)';
-  const items = [];
-  for (const [name, history] of list) {
-    const r = lastBy(history, t); if (!r) continue;
-    const lvl = aged(r, t);
-    const now = `${AGED[lvl]}${r.moving ? ', moving' : ''}${r.in_view ? '' : ', out of view'}`;
-    const [cx, cy] = px(r.x, r.y);
-    items.push({name, r, lvl, now, cx, cy, sx: cx / kk, sy: cy / kk});
-  }
-  /* Each label sits left of its report; one that would cover another label or report moves down or up, with a line back to it. */
-  const taken = items.map(o => ({l: o.sx - 15, r: o.sx + 15, t: o.sy - 15, b: o.sy + 15}));
-  for (const o of items.sort((a, b) => a.sy - b.sy)) {
-    const right = o.sx - 19, left = right - Math.max(o.name.length * 8, o.now.length * 6.5);
-    const free = dy => !taken.some(q => left < q.r && q.l < right && o.sy + dy - 13 < q.b && q.t < o.sy + dy + 19);
-    o.dy = [0, 34, -34, 68, -68, 102, -102].find(free) ?? 0;
-    taken.push({l: left, r: right, t: o.sy + o.dy - 13, b: o.sy + o.dy + 19});
-  }
-  const out = [];
-  for (const {name, r, lvl, now, cx, cy, dy} of items) {
-    const half = r.sq / 2, w = (r.sq / MPP).toFixed(1), [x0, y0] = px(r.x - half, r.y + half);
-    const lead = dy ? `<line x1="-13" y1="0" x2="-18" y2="${dy > 0 ? dy - 12 : dy + 18}" stroke="var(--sym)" stroke-width="1.2"/>` : '';
-    out.push(`<g opacity="${[0.35, 0.55, 0.8, 1][lvl]}"><title>${esc(name)}: ${esc(r.sight)} at ${esc(r.grid)}, ${esc(stamp(r.reported))}; now ${esc(now)}</title>` +
-      `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${w}" height="${w}" fill="${c}" fill-opacity=".08" stroke="${c}" stroke-width="1.6" vector-effect="non-scaling-stroke"${r.in_view ? '' : ' stroke-dasharray="7 5"'}/>` +
-      `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) scale(${kk})">${ghost(enemy, lvl)}${lead}` +
-      `<text x="-19" y="${dy}" font-size="13" font-weight="700" fill="var(--sym)" stroke-width="3.5" text-anchor="end">${esc(name)}</text>` +
-      `<text x="-19" y="${dy + 15}" font-size="12" fill="var(--sym)" stroke-width="3.5" text-anchor="end">${esc(now)}</text></g></g>`);
-  }
-  g.innerHTML = out.join('');
-};
-const drawSight = kk => {
-  const g = $('sightlines');
-  if (viewer() || !(D.sight || []).length) { if (g.firstChild) g.innerHTML = ''; return; }
-  const out = [];
-  for (const s of D.sight) {
-    if (s.from > t || (s.until != null && s.until <= t)) continue;
-    const w = byUnit.get(s.w), u = byUnit.get(s.u); if (!w || !u) continue;
-    const [ax, ay] = px(...at(w, t)), [bx, by] = px(...at(u, t));
-    const len = Math.hypot(bx - ax, by - ay) || 1, ox = -(by - ay) / len * 2.5 * kk, oy = (bx - ax) / len * 2.5 * kk;
-    const dash = DASH[s.sight] ? ` stroke-dasharray="${DASH[s.sight]}"` : '';
-    out.push(`<line x1="${(ax + ox).toFixed(1)}" y1="${(ay + oy).toFixed(1)}" x2="${(bx + ox).toFixed(1)}" y2="${(by + oy).toFixed(1)}" stroke="${w.side === 'nato' ? 'var(--nato)' : 'var(--russia)'}" stroke-width="1.8" stroke-linecap="round" vector-effect="non-scaling-stroke"${dash}><title>${esc(s.w)} sees ${esc(s.u)}: ${esc(s.sight)}</title></line>`);
-  }
-  g.innerHTML = out.join('');
-};
-const drawContacts = kk => {
-  const g = $('contacts');
-  if (viewer() || !(D.contacts || []).length) { if (g.firstChild) g.innerHTML = ''; return; }
-  const out = [];
-  for (const c of D.contacts) {
-    if (c.from > t || (c.until != null && c.until <= t)) continue;
-    const here = [];
-    for (const id of c.units) {
-      const u = byUnit.get(id), s = stateAt(id, t);
-      if (u && s && s.contact === c.id) here.push(px(...at(u, t)));
-    }
-    if (!here.length) here.push(px(c.x, c.y));
-    const X = here.reduce((a, p) => a + p[0], 0) / here.length, Y = here.reduce((a, p) => a + p[1], 0) / here.length;
-    /* Between its units when they stand apart on screen, above them when they are close together. */
-    const apart = Math.max(...here.map(p => Math.hypot(p[0] - X, p[1] - Y))) / kk > 60;
-    out.push(`<text x="${X.toFixed(1)}" y="${(Y - (apart ? 0 : 34) * kk).toFixed(1)}" font-size="${(14 * kk).toFixed(2)}" font-weight="750" fill="var(--sym)" stroke-width="${(4 * kk).toFixed(2)}" text-anchor="middle">Contact ${esc(c.id)}</text>`);
-  }
-  g.innerHTML = out.join('');
-};
-
-/* Drawing a moment. */
-let t = D.start, lastCurrent = -2;
-const draw = () => {
-  setView();
-  const kk = k();
-  for (const el of $('places').children) {
-    el.setAttribute('x', el.dataset.x); el.setAttribute('y', el.dataset.y);
-    el.setAttribute('font-size', el.dataset.size * kk); el.setAttribute('stroke-width', 3.5 * kk);
-  }
-  for (const el of $('sites').children) el.setAttribute('transform', `translate(${el.dataset.x} ${el.dataset.y}) scale(${kk})`);
-  /* A way's name shows once the map is drawn at 14 m to a screen pixel or closer: on a phone's whole map they would cover the town. */
-  const named = kk * MPP <= 14;
-  for (const el of $('ways').children) if (el.dataset.x) {
-    el.setAttribute('transform', `translate(${el.dataset.x} ${el.dataset.y}) scale(${kk})`);
-    el.querySelector('text').setAttribute('visibility', named ? 'visible' : 'hidden');
-  }
-  for (const el of $('sites').children) {
-    if (el.dataset.obj == null || !D.control) continue;
-    const h = holdAt(+el.dataset.obj, t);
-    el.querySelector('.obj').setAttribute('fill', sideFill[h.holder]);
-    el.querySelector('.ring').setAttribute('visibility', h.contested ? 'visible' : 'hidden');
-  }
-  drawScore();
-  for (const u of units) {
-    const p = parts.get(u.id); if (!p) continue;
-    const [x, y, i] = at(u, t), [sx, sy] = px(x, y);
-    const before = u.arrives && t < u.arrives.t, gone = u.left && t >= u.left.t;
-    p.mark.setAttribute('visibility', before || gone ? 'hidden' : 'visible');
-    p.fp.setAttribute('visibility', before || gone ? 'hidden' : 'visible');
-    p.mark.setAttribute('transform', `translate(${sx.toFixed(2)} ${sy.toFixed(2)}) scale(${kk})`);
-    p.mark.querySelector('.sel').setAttribute('visibility', u.id === selected ? 'visible' : 'hidden');
-    const state = stateAt(u.id, t);
-    p.burst.setAttribute('visibility', state && state.contact != null ? 'visible' : 'hidden');
-    p.fp.setAttribute('cx', sx); p.fp.setAttribute('cy', sy);
-    if (p.k !== i) {
-      p.k = i;
-      p.base = [];
-      for (let j = 0; j <= i; j++) { const [a, b] = px(u.X[j], u.Y[j]); p.base.push(`${a.toFixed(1)},${b.toFixed(1)}`); }
-    }
-    p.done.setAttribute('points', p.base.join(' ') + ` ${sx.toFixed(1)},${sy.toFixed(1)}`);
-    const leg = legAt(u, t);
-    if (leg) {
-      const rest = leg.plan.filter(q => q[0] > t).map(q => px(q[1], q[2]).map(v => v.toFixed(1)).join(','));
-      p.ahead.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ` + rest.join(' '));
-    } else p.ahead.setAttribute('points', '');
-    const st = $('st-' + u.id);
-    if (st) {
-      const here = grid(x, y);
-      let text;
-      if (leg) {
-        const last = leg.plan[leg.plan.length - 1];
-        const verb = state && state.posture === 'withdrawing' ? 'Falling back' : 'Moving';
-        text = `${verb} to ${grid(last[1], last[2])}, due ${stamp(Math.ceil(last[0])).replace(/^D\d+ /, '')}. Now ${here}`;
-      } else {
-        const still = D.contact && state && STILL[state.posture];
-        text = `${still || (u.legs.some(l => l.start <= t) ? 'Halted' : 'Waiting')} at ${here}`;
-      }
-      if (D.contact && state) text += `. ${cap(state.strength)}, ${state.readiness}, ${state.preparation}${state.contact != null ? `; in contact ${state.contact}` : ''}`;
-      if (before) text = `Comes onto the map at ${stamp(u.arrives.t).replace(/^D\d+ /, '')}${u.arrives.way ? ` by ${u.arrives.way}` : ''}`;
-      if (gone) text = `Left the map by ${u.left.way} at ${stamp(u.left.t).replace(/^D\d+ /, '')}`;
-      st.textContent = text;
-    }
-  }
-  drawReports(kk); drawSight(kk); drawContacts(kk);
-  const m = 110 * kk * MPP, nice = NICE.filter(n => n <= m).pop() || 50;
-  $('scaleline').style.width = (nice / MPP / kk).toFixed(0) + 'px';
-  $('scalelabel').textContent = nice >= 1000 ? `${nice / 1000} km` : `${nice} m`;
-  $('clock').textContent = stamp(t);
-  range.value = Math.round(t);
-  let current = -1;
-  for (let i = 0; i < D.events.length; i++) if (D.events[i].t <= t) current = i;
-  if (current !== lastCurrent) {
-    lastCurrent = current;
-    for (const li of $('log').children) {
-      const i = +li.dataset.i;
-      li.classList.toggle('later', D.events[i].t > t);
-      li.classList.toggle('current', i === current);
-    }
-    const cur = $('log').querySelector('li.current'), lb = $('logbox');
-    if (cur && lb.scrollHeight > lb.clientHeight) {
-      const top = cur.offsetTop, bottom = top + cur.offsetHeight;
-      if (top < lb.scrollTop || bottom > lb.scrollTop + lb.clientHeight) lb.scrollTop = Math.max(0, bottom - lb.clientHeight * 0.75);
-    }
-  }
-};
-
-/* Playing. */
-let playing = false, last = 0;
-const icon = () => {
-  $('play').innerHTML = playing
-    ? '<svg viewBox="0 0 18 18"><rect x="3" y="2" width="4" height="14" fill="currentColor"/><rect x="11" y="2" width="4" height="14" fill="currentColor"/></svg>'
-    : '<svg viewBox="0 0 18 18"><path d="M4 2L16 9L4 16Z" fill="currentColor"/></svg>';
-  $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
-};
-const frame = now => {
-  if (!playing) return;
-  /* A frame's time can be a moment earlier than the key or click that started playback, so never step back. */
-  const dt = Math.max(0, Math.min(0.25, (now - last) / 1000)); last = now;
-  t = Math.min(D.end, t + dt * +$('speed').value);
-  draw();
-  if (t >= D.end) { playing = false; icon(); return; }
-  requestAnimationFrame(frame);
-};
-const play = on => {
-  if (on && t >= D.end) t = D.start;
-  playing = on && t < D.end;
-  icon();
-  if (playing) { last = performance.now(); requestAnimationFrame(frame); }
-};
-$('play').addEventListener('click', () => play(!playing));
-range.addEventListener('input', () => { t = +range.value; draw(); });
-document.addEventListener('keydown', e => {
-  if (e.key === ' ' && !e.target.closest('button,select,input,summary')) { e.preventDefault(); play(!playing); }
-});
-$('log').addEventListener('click', e => {
-  const li = e.target.closest('li[data-i]'); if (!li) return;
-  const ev = D.events[+li.dataset.i];
-  t = ev.t; if (ev.unit) select(ev.unit, false); draw();
-});
-const select = (id, centre) => {
-  selected = selected === id && centre ? null : id;
-  for (const b of $('unitlist').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.unit === selected));
-  for (const li of $('log').children) li.classList.toggle('mine', !!selected && D.events[+li.dataset.i].unit === selected);
-  const u = units.find(v => v.id === selected);
-  if (u && centre) { const [x, y] = at(u, t), [sx, sy] = px(x, y), b = box(); vx = sx - vw / 2; vy = sy - vw * b.height / b.width / 2; }
-  draw();
-};
-$('unitlist').addEventListener('click', e => { const b = e.target.closest('button[data-unit]'); if (b) select(b.dataset.unit, true); });
-
-/* Moving the map: drag, wheel, pinch and the buttons. */
-const pointers = new Map();
-let pinch = 0;
-svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); svg.classList.add('dragging'); });
-svg.addEventListener('pointermove', e => {
-  const b = box();
-  const mx = vx + (e.clientX - b.left) * k(), my = vy + (e.clientY - b.top) * k();
-  $('readout').textContent = `${F.zone_band} ${grid(mx * MPP, F.height_m - my * MPP)}`;
-  if (!pointers.has(e.pointerId)) return;
-  const [ox, oy] = pointers.get(e.pointerId);
-  pointers.set(e.pointerId, [e.clientX, e.clientY]);
-  if (pointers.size === 1) { vx -= (e.clientX - ox) * k(); vy -= (e.clientY - oy) * k(); draw(); }
-  else if (pointers.size === 2) {
-    const [a, c] = [...pointers.values()], d = Math.hypot(a[0] - c[0], a[1] - c[1]);
-    if (pinch) zoom(pinch / d, (a[0] + c[0]) / 2, (a[1] + c[1]) / 2);
-    pinch = d;
-  }
-});
-const up = e => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = 0; if (!pointers.size) svg.classList.remove('dragging'); };
-svg.addEventListener('pointerup', up);
-svg.addEventListener('pointercancel', up);
-svg.addEventListener('pointerleave', () => { $('readout').textContent = `${F.zone_band} grid: point at the map`; });
-svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.18 : 1 / 1.18, e.clientX, e.clientY); }, {passive: false});
-const centre = () => { const b = box(); return [b.left + b.width / 2, b.top + b.height / 2]; };
-$('zin').addEventListener('click', () => zoom(1 / 1.5, ...centre()));
-$('zout').addEventListener('click', () => zoom(1.5, ...centre()));
-$('fit').addEventListener('click', fitUnits);
-$('all').addEventListener('click', () => fitTo(0, 0, PW, PH));
-const ro = new ResizeObserver(() => draw());
-ro.observe(svg);
-
-/* Open at the first contact, or else at the busiest moment of the run, paused. */
-let best = [-1, D.start];
-for (let i = 0; i <= 400; i++) {
-  const s = D.start + span * i / 400;
-  const n = units.filter(u => legAt(u, s)).length;
-  if (n > best[0]) best = [n, s];
-}
-t = fights.length ? Math.min(...fights.map(f => f[0])) : Math.round(best[1]);
-$('readout').textContent = `${F.zone_band} grid: point at the map`;
-drawWays(); build(); icon(); fitUnits();
+  x.init(put($('data').textContent), b.width, b.height);
+  $('play').addEventListener('click', () => act('play'));
+  $('time').addEventListener('input', e => call('scrub', +e.target.value));
+  $('speed').addEventListener('change', e => call('speed', +e.target.value));
+  document.addEventListener('keydown', e => {
+    if (e.key === ' ' && !e.target.closest('button,select,input,summary')) { e.preventDefault(); act('play'); }
+  });
+  $('views').addEventListener('click', e => { const v = e.target.closest('button'); if (v) act('side:' + v.dataset.side); });
+  $('unitlist').addEventListener('click', e => { const u = e.target.closest('button[data-unit]'); if (u) act('unit:' + u.dataset.unit); });
+  $('log').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (li) act('log:' + li.dataset.i); });
+  for (const id of ['zin', 'zout', 'fit', 'all']) $(id).addEventListener('click', () => act(id));
+  /* Pointers on the map, in CSS pixels from its top left: down, move, up, leave. */
+  const point = (kind, e) => { const r = box(); call('pointer', kind, e.pointerId, e.clientX - r.left, e.clientY - r.top); };
+  svg.addEventListener('pointerdown', e => { svg.setPointerCapture(e.pointerId); point(0, e); });
+  svg.addEventListener('pointermove', e => point(1, e));
+  svg.addEventListener('pointerup', e => point(2, e));
+  svg.addEventListener('pointercancel', e => point(2, e));
+  svg.addEventListener('pointerleave', e => point(3, e));
+  svg.addEventListener('wheel', e => { e.preventDefault(); const r = box(); call('wheel', e.deltaY, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
+  new ResizeObserver(() => { const r = box(); call('resize', r.width, r.height); }).observe(svg);
+}).catch(e => stop(`The replay can't play, because its viewer could not start: ${e.message}`));
 }
 </script>
 </body>

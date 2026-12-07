@@ -13,5 +13,9 @@ olive-drab-sim = { path = "../sim" }
 olive-drab-terrain = { path = "../terrain" }
 serde_json.workspace = true
 
+[dev-dependencies]
+# The tests play each replay with the viewer, built natively.
+olive-drab-viewer = { path = "../viewer" }
+
 [lints]
 workspace = true
