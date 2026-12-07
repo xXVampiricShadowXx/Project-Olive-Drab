@@ -62,17 +62,16 @@ Before requesting review, run the repository's available validation commands and
 `git diff --check`. Review rendered Markdown links and check that templates and
 workflow YAML remain valid.
 
-The Markdown-link check used by CI can also be run locally with Python 3:
+To run the Markdown-link check locally, use the following command.
 
 ```sh
-python scripts/validate_markdown_links.py
+cargo test --locked --test markdown_links
 ```
 
 It checks every repository Markdown file for relative links that escape the
 repository or point to missing paths or heading fragments, including same-file
-fragments and compatibility redirects. It ignores external links and uses only
-Python's standard library. The workflow runs this same script on pull requests
-to `main` and pushes to `main`.
+fragments and compatibility redirects. It ignores external links. CI runs the
+same tests on pull requests to `main` and pushes to `main`.
 
 ## Licensing
 
