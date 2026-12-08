@@ -2,8 +2,9 @@
 //! Runs the Sejny day, a whole scripted day on the committed Sejny map,
 //! and checks stage 1's gate: the day runs start to finish with no call
 //! left for a person. On the way, units come onto the map and leave it by
-//! their sides' ways, objectives change hands, fire near protected sites
-//! is noted, and the day ends with its result on the objectives.
+//! their sides' ways, objectives change hands, cover counts in the
+//! exchanges, fire near protected sites is noted, and the day ends with
+//! its result on the objectives.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -184,6 +185,21 @@ fn objectives_change_hands_and_protected_sites_are_never_fought_for() {
                 .all(|e| !e.text.contains("protected sites"))
         );
     }
+}
+
+#[test]
+fn cover_counts_in_the_exchanges() {
+    // NATO holds the town from its buildings, and the band counts the
+    // cover in some of the fights there.
+    let world = run();
+    assert!(
+        world
+            .events()
+            .iter()
+            .any(|e| matches!(e.event, Event::ExchangeJudged { .. })
+                && e.text.contains("NATO: cover")),
+        "no exchange counts NATO's cover"
+    );
 }
 
 #[test]

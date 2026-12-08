@@ -164,11 +164,10 @@ fn a_seat_gets_the_same_messages_whatever_the_enemy_is_called() {
 fn orders_the_enemy_gives_unseen_change_nothing_a_seat_gets() {
     // A Russian reserve platoon stands in woods in the south-east corner,
     // more than 6 km from any NATO unit. One run gives it nothing to do;
-    // the other has it observe, reorganize and hold. The orders come at
-    // moments the script has orders anyway, since the engine looks
-    // around at every moment something happens: a report at an odd
-    // second could hint at an order given then. That is the one hint the
-    // engine still gives (crates/README.md, "What a side may know").
+    // the other has it observe, reorganize and hold, at odd seconds, when
+    // nothing else happens. Units look only on the beat, so no report
+    // NATO gets may come at an order's second, nor any sooner or later
+    // for it.
     let base = || {
         let mut s = scenario("sejny-contact.toml");
         let mut reserve = s.units.iter().find(|u| u.id == "R2").cloned().expect("R2");
@@ -184,10 +183,11 @@ fn orders_the_enemy_gives_unseen_change_nothing_a_seat_gets() {
     };
     let quiet: Vec<Given> = Vec::new();
     let busy = vec![
-        given("D1 08:05", Side::Russia, "R9", ActionKind::Observe),
-        given("D1 08:30", Side::Russia, "R9", ActionKind::Reorganize),
-        given("D1 09:15", Side::Russia, "R9", ActionKind::Hold),
-        given("D1 09:15", Side::Russia, "R9", ActionKind::Observe),
+        given("D1 08:05:07", Side::Russia, "R9", ActionKind::Observe),
+        given("D1 08:12:33", Side::Russia, "R9", ActionKind::Reorganize),
+        given("D1 08:30:41", Side::Russia, "R9", ActionKind::Hold),
+        given("D1 08:30:41", Side::Russia, "R9", ActionKind::Observe),
+        given("D1 09:15:19", Side::Russia, "R9", ActionKind::Reorganize),
     ];
     let a = messages(base(), Side::Nato, 30, &quiet);
     let b = messages(base(), Side::Nato, 30, &busy);
@@ -214,7 +214,65 @@ fn orders_the_enemy_gives_unseen_change_nothing_a_seat_gets() {
         .iter()
         .filter(|e| e.text.contains("R9"))
         .count();
-    assert!(orders >= 4, "Russia's log has the reserve's orders");
+    assert!(orders >= 5, "Russia's log has the reserve's orders");
+}
+
+#[test]
+fn when_an_enemy_order_comes_unseen_changes_nothing_a_seat_gets() {
+    // The world is quiet until 08:20: nothing moves and nobody sees
+    // anyone. Then Russia's tanks drive into town, where NATO sees them.
+    // In one run, Russia's reserve also sets off at 08:12:07, an odd
+    // second, on a move NATO never sees. Were units to look at the
+    // second of every order, the reserve's order would set the seconds
+    // at which they looked from then on, and NATO's reports of the tanks
+    // would come at seconds that tell when it was given.
+    let base = || {
+        let mut s = scenario("sejny-contact.toml");
+        let start = s.start;
+        s.orders
+            .retain(|o| o.at == start && ["N1", "N2", "N3", "R1"].contains(&o.order.unit.as_str()));
+        for o in &mut s.orders {
+            if o.order.unit == "R1" {
+                o.at = at("D1 08:20");
+            }
+        }
+        let mut reserve = s.units.iter().find(|u| u.id == "R2").cloned().expect("R2");
+        reserve.id = "R9".into();
+        reserve.name = "reserve platoon".into();
+        reserve.at = s
+            .terrain
+            .frame()
+            .point_of("34U FE 5780 9330")
+            .expect("on the map");
+        s.units.push(reserve);
+        s
+    };
+    let mut setting_off = given("D1 08:12:07", Side::Russia, "R9", ActionKind::Move);
+    setting_off.order.to = Some("FE 5680 9380".into());
+    let a = messages(base(), Side::Nato, 30, &[]);
+    let b = messages(base(), Side::Nato, 30, std::slice::from_ref(&setting_off));
+    assert_same(Side::Nato, &a, &b);
+
+    // The premise: NATO saw the tanks, but never the reserve, which did
+    // move, and was in no contact.
+    assert!(a.join("\n").contains("Report: enemy 1"), "NATO saw nothing");
+    let mut world = World::from_scenario(base());
+    world.advance_to(setting_off.at);
+    world
+        .give(Side::Russia, setting_off.order.clone())
+        .expect("taken");
+    world.run();
+    for e in world.events() {
+        match &e.event {
+            Event::Seen { target, .. } => assert_ne!(target, "R9", "{}", e.text),
+            Event::ContactOpened { units, .. } | Event::ContactJoined { units, .. } => {
+                assert!(!units.iter().any(|u| u == "R9"), "{}", e.text)
+            }
+            _ => {}
+        }
+    }
+    let reserve = world.unit("R9").expect("R9");
+    assert!(!reserve.legs.is_empty() && !reserve.is_moving(), "R9 moved");
 }
 
 #[test]
