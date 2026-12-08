@@ -97,6 +97,13 @@ impl Bot {
         &self.view
     }
 
+    /// How many of its orders have had no answer yet. A bot stops reading
+    /// once the world ends, so the answers to orders it gave just before
+    /// never reach it.
+    pub fn unanswered(&self) -> usize {
+        self.pending.len()
+    }
+
     fn mine(&self, unit: &str) -> bool {
         self.units.is_empty() || self.units.iter().any(|u| u == unit)
     }

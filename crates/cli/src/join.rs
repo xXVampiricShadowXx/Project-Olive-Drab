@@ -144,9 +144,13 @@ fn play_bot(
     if let Some(result) = &bot.result {
         writeln!(out, "{result}")?;
     }
+    let unanswered = match bot.unanswered() {
+        0 => String::new(),
+        n => format!(", and {n} still waiting for an answer when the world ended"),
+    };
     writeln!(
         out,
-        "The bot gave {} orders: {} taken, {} refused. It read {} log entries, {} of them contact reports.",
+        "The bot gave {} orders: {} taken, {} refused{unanswered}. It read {} log entries, {} of them contact reports.",
         tally.orders, tally.taken, tally.refused, tally.log_entries, tally.contact_reports
     )?;
     if let Some(reason) = &bot.last_refusal {

@@ -25,11 +25,12 @@ use olive_drab_sim::units::Side;
 /// fourteen seconds.
 const SPEED: u32 = 3600;
 
-/// What one bot got: its side, what it did, and the text of every
-/// message.
+/// What one bot got: its side, what it did, how many of its orders had
+/// no answer when the world ended, and the text of every message.
 struct Played {
     side: Side,
     tally: Tally,
+    unanswered: u64,
     texts: Vec<String>,
 }
 
@@ -52,6 +53,7 @@ fn play(address: String, code: String) -> thread::JoinHandle<Played> {
         Played {
             side: seated.seat.side,
             tally: bot.tally.clone(),
+            unanswered: bot.unanswered() as u64,
             texts,
         }
     })
@@ -110,6 +112,15 @@ fn two_bots_play_a_sejny_day_over_the_network_and_neither_learns_what_it_may_not
         assert!(all.contains("Result: "), "{} got the result", p.side);
         assert_eq!(p.tally.gaps, 0, "{}'s log came in order", p.side);
         assert!(p.tally.taken > 0, "{} gave orders: {:?}", p.side, p.tally);
+        // Each order got one answer, or was still on its way when the
+        // world ended.
+        assert_eq!(
+            p.tally.orders,
+            p.tally.taken + p.tally.refused + p.unanswered,
+            "{}: {:?}",
+            p.side,
+            p.tally
+        );
         assert!(
             p.tally.contact_reports > 0,
             "{} fought: {:?}",
