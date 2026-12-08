@@ -29,6 +29,7 @@
 //! invite = "QF7M-2KXD-9TWB"
 //! ```
 
+use std::io::Read;
 use std::path::Path;
 
 use olive_drab_sim::field::Scenario;
@@ -46,6 +47,9 @@ const CODE_LETTERS: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LEN: usize = 12;
 /// The longest player's name a seat keeps.
 const NAME_MAX: usize = 40;
+/// The largest seats file a world reads, in bytes: far more than the
+/// seats of any world take.
+const MAX_FILE: usize = 1 << 20;
 
 /// One seat.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -96,8 +100,8 @@ impl Seats {
     /// Reads a world's seats; none if it has no seats file yet.
     pub fn load(folder: &Path) -> Result<Seats> {
         let path = folder.join(SEATS_FILE);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(text) => text,
+        let file = match std::fs::File::open(&path) {
+            Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Seats::default()),
             Err(e) => {
                 return Err(Error::new(format!(
@@ -106,6 +110,19 @@ impl Seats {
                 )));
             }
         };
+        // Read one byte past the limit, and no more, to tell a file
+        // that is too big from one that just fits.
+        let mut text = String::new();
+        file.take(MAX_FILE as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|e| Error::new(format!("could not read {}: {e}", path.display())))?;
+        if text.len() > MAX_FILE {
+            return Err(Error::new(format!(
+                "{} is too big to be a seats file: over {} KiB",
+                path.display(),
+                MAX_FILE >> 10
+            )));
+        }
         let seats: Seats =
             toml::from_str(&text).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
         for (i, seat) in seats.seats.iter().enumerate() {
@@ -404,5 +421,30 @@ mod tests {
                 .add(Side::Nato, Vec::new(), Some("A Company".into()))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn seats_come_back_as_saved_and_a_huge_file_is_refused() {
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-scratch/server/seats");
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("a scratch folder");
+        assert_eq!(Seats::load(&folder).expect("no file yet"), Seats::default());
+
+        let mut seats = Seats::default();
+        seats
+            .add(Side::Nato, vec!["N1".into()], Some("A Company".into()))
+            .expect("added");
+        seats.add(Side::Russia, Vec::new(), None).expect("added");
+        seats.save(&folder).expect("saved");
+        assert_eq!(Seats::load(&folder).expect("read back"), seats);
+
+        // A file that just fits is read; one byte more is refused.
+        let comment = |bytes: usize| format!("#{}\n", "x".repeat(bytes - 2));
+        std::fs::write(folder.join(SEATS_FILE), comment(MAX_FILE)).expect("written");
+        assert_eq!(Seats::load(&folder).expect("fits"), Seats::default());
+        std::fs::write(folder.join(SEATS_FILE), comment(MAX_FILE + 1)).expect("written");
+        let e = Seats::load(&folder).expect_err("too big");
+        assert!(e.to_string().contains("too big to be a seats file"), "{e}");
     }
 }
