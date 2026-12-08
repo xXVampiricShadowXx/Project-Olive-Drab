@@ -832,8 +832,11 @@ impl World {
             c.exchanges += 1;
             (c.exchanges, c.surprised.clone())
         };
-        let mut members: Vec<usize> = self.contacts[&id].members.iter().copied().collect();
-        members.sort_by(|a, b| self.units[*a].id.cmp(&self.units[*b].id));
+        // The units in the scenario's order. Never by callsign: what a
+        // unit's name is must change nothing in the fight, or a side
+        // could learn something of the enemy's names from how its own
+        // units fare.
+        let members: Vec<usize> = self.contacts[&id].members.iter().copied().collect();
         let places = self.places();
         let armed: Vec<bool> = (0..self.units.len())
             .map(|u| self.unit_type(u).is_armed())
@@ -985,7 +988,7 @@ impl World {
         );
         self.note_fire_on_protected_sites(id, number, &members, &places);
 
-        // 7. Apply graduated consequences (J4), unit by unit in id order.
+        // 7. Apply graduated consequences (J4), unit by unit in order.
         let strongest = |side: Side| -> Option<Class> {
             members
                 .iter()

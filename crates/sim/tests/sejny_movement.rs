@@ -48,12 +48,19 @@ fn the_sejny_morning_follows_the_crossing_rules() {
             .any(|e| matches!(e.event, Event::OrderReturned { .. })),
         "an order was returned"
     );
-    match &events.last().expect("a log").event {
-        Event::ScenarioEnded { moving, .. } => {
-            assert!(moving.is_empty(), "{moving:?} still moving")
-        }
-        other => panic!("the log ends with {other:?}"),
-    }
+    assert!(
+        matches!(
+            events.last().expect("a log").event,
+            Event::ScenarioEnded { .. }
+        ),
+        "the log ends with the end of the scenario"
+    );
+    let still: Vec<&str> = events
+        .iter()
+        .filter(|e| matches!(e.event, Event::StillMoving { .. }))
+        .map(|e| e.text.as_str())
+        .collect();
+    assert!(still.is_empty(), "{still:?}");
 
     // Vehicles cross the Marycha by road bridges, and infantry on foot by
     // any bridge.
