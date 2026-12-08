@@ -138,6 +138,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "olive-drab-server"
+version = "0.1.0"
+dependencies = [
+ "olive-drab-sim",
+ "olive-drab-terrain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "olive-drab-sim"
 version = "0.1.0"
 dependencies = [

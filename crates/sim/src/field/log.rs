@@ -41,12 +41,18 @@ pub struct Entry {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
+    /// Public: the scenario, its map and its end. The dice's seed is
+    /// the master record's ([`Event::DiceSeed`]): with it and the rules,
+    /// anyone could tell every roll to come.
     ScenarioStarted {
         name: String,
         map: String,
         ends: String,
-        /// The dice's seed, when units see and fight each other.
-        seed: Option<u64>,
+    },
+    /// Master record only, when units see and fight each other: the
+    /// dice's seed.
+    DiceSeed {
+        seed: u64,
     },
     SideBriefed {
         side: Side,
@@ -347,9 +353,12 @@ pub enum Event {
         contact: ContactId,
         reason: String,
     },
+    /// One side's units still moving at the end, which stop where they
+    /// are: for that side only, since reports never name enemy units.
+    StillMoving {
+        units: Vec<UnitId>,
+    },
     ScenarioEnded {
-        /// Units still moving.
-        moving: Vec<UnitId>,
         /// Contacts still open: their last state stands.
         unresolved: Vec<ContactId>,
     },
@@ -366,8 +375,10 @@ pub enum Event {
     /// The secondary conditions (C4).
     SecondaryConditions {
         preservation: Option<Preservation>,
-        /// Each side that got every unit that is not broken off the map.
-        evacuation: Vec<(Side, Vec<UnitId>)>,
+        /// Each side that got every unit that is not broken off the map,
+        /// and how many units that was. The entry is public, so it
+        /// counts them rather than name them.
+        evacuation: Vec<(Side, usize)>,
     },
 }
 
@@ -512,19 +523,12 @@ impl Event {
     /// The event in words.
     pub fn describe(&self) -> String {
         match self {
-            Event::ScenarioStarted {
-                name,
-                map,
-                ends,
-                seed,
-            } => match seed {
-                Some(seed) => format!(
-                    "Scenario \"{name}\" starts on the {map} terrain map with seed {seed}. It ends at {ends}."
-                ),
-                None => format!(
-                    "Scenario \"{name}\" starts on the {map} terrain map. It ends at {ends}."
-                ),
-            },
+            Event::ScenarioStarted { name, map, ends } => {
+                format!("Scenario \"{name}\" starts on the {map} terrain map. It ends at {ends}.")
+            }
+            Event::DiceSeed { seed } => format!(
+                "The dice's seed is {seed}: the same seed and the same orders always roll the same."
+            ),
             Event::SideBriefed {
                 side,
                 name,
@@ -904,11 +908,17 @@ impl Event {
                 reason,
             } => format!("{unit}'s order {order} was closed: {reason}."),
             Event::Disengaged { contact, reason } => format!("Contact {contact} ended: {reason}."),
-            Event::ScenarioEnded { moving, unresolved } => {
+            Event::StillMoving { units } => format!(
+                "Still moving at the end, so stopped where {}: {}.",
+                if units.len() == 1 {
+                    "it is"
+                } else {
+                    "they are"
+                },
+                list(units)
+            ),
+            Event::ScenarioEnded { unresolved } => {
                 let mut text = "The scenario ends.".to_string();
-                if !moving.is_empty() {
-                    text += &format!(" Still moving: {}.", moving.join(", "));
-                }
                 for c in unresolved {
                     text += &format!(" Contact {c} is unresolved; its last state stands.");
                 }
@@ -955,15 +965,15 @@ impl Event {
                     evacuation
                         .iter()
                         .map(|(side, units)| {
-                            format!(
-                                "Evacuation achieved by {side}: {}, {}, left the map.",
-                                list(units),
-                                if units.len() == 1 {
-                                    "its only unbroken unit"
-                                } else {
-                                    "all its unbroken units"
-                                }
-                            )
+                            if *units == 1 {
+                                format!(
+                                    "Evacuation achieved by {side}: its only unbroken unit left the map."
+                                )
+                            } else {
+                                format!(
+                                    "Evacuation achieved by {side}: all {units} of its unbroken units left the map."
+                                )
+                            }
                         })
                         .collect::<Vec<_>>()
                         .join(" ")

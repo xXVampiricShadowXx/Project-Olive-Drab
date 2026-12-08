@@ -8,7 +8,7 @@ A stage or milestone is complete when it has produced something specific and usa
 
 Stage 1 is done. The rules engine plays a whole scripted day on a real 10 km map of Sejny, a town in the Suwałki Gap, with fog of war for each side. The [game code guide](../../crates/README.md) explains how to run it. Where the rules leave a call to the game master, the engine uses a placeholder formula that the rule owner has not decided yet. The guide lists them, with every open question.
 
-Milestone 1 of the playable prototype, the live engine, is done too. A world takes orders at any moment and runs for days, with night, recovery out of contact and reinforcements. It saves as it goes, catches up after downtime, and passed its gate on a scripted Sejny week. Milestone 2, the world server, is next.
+Milestone 1 of the playable prototype, the live engine, is done too. A world takes orders at any moment and runs for days, with night, recovery out of contact and reinforcements. It saves as it goes, catches up after downtime, and passed its gate on a scripted Sejny week. Milestone 2, the world server, is under way.
 
 The tabletop prototype was dropped on 7 December 2026, so its human test will not run. The engine still plays the tabletop's [prototype rules](../reference/prototype/index.md).
 
@@ -19,7 +19,7 @@ The prototype is ready when a Sejny world runs for a week on the owner's machine
 | Milestone | What it adds | Gate | Status |
 | --- | --- | --- | --- |
 | 1. Live engine | Orders at any moment; worlds that run for days, with night, recovery and reinforcements; saving and resuming | A seven-day world runs unattended, resumes from a save unchanged, and never gets stuck | Done |
-| 2. World server | A server for one world, a versioned protocol, seats locked to a side, and invite codes | Two test clients play a day over the network, and neither receives anything its side couldn't know | Planned |
+| 2. World server | A server for one world, a versioned protocol, seats locked to a side, and invite codes | Two test clients play a day over the network, and neither receives anything its side couldn't know | Under way |
 | 3. Desktop client | The Godot client: the map, your units, reported enemies, objectives, orders, reports and alerts | A player plays a whole Sejny day in real time in the client, against a scripted enemy | Planned |
 | 4. People and the chain of command | A leader character for every unit, player-written character sheets, and orders and reports that travel the chain with delays | Any computer-run choice can be explained from that character's sheet and what they knew | Planned |
 | 5. Computer commander | An AI commander who is a character, sees only its own side's picture, and holds any empty seat | It wins some and loses some, and never reads hidden information | Planned |

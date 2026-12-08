@@ -518,7 +518,11 @@ impl World {
             Visibility::Public,
             Event::SecondaryConditions {
                 preservation: result.preservation,
-                evacuation: result.evacuation.clone(),
+                evacuation: result
+                    .evacuation
+                    .iter()
+                    .map(|(side, units)| (*side, units.len()))
+                    .collect(),
             },
         );
         self.control.result = Some(result);

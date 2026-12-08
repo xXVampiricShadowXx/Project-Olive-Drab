@@ -1,7 +1,7 @@
 # The game code
 
 This folder holds the Olive Drab game code, written in Rust. Right now it
-is three pieces:
+is four pieces:
 
 - The **rules engine** plays today's prototype rules the way a game master
   would. It keeps the true state of the world, runs every timer, opens and
@@ -11,6 +11,9 @@ is three pieces:
   a whole day: see [Move on the map](#move-on-the-map),
   [See and fight on the map](#see-and-fight-on-the-map) and
   [A day on the map](#a-day-on-the-map).
+- The **world server** tells each side's players what their side knows of
+  a running world, and nothing else, in the messages of a versioned
+  protocol: see [What a side may know](#what-a-side-may-know).
 - The **terrain format** stores a real place's map: the height of the
   ground and of whatever stands on it, the land cover every 5 m, and every
   building, road, river and bridge. It answers questions about the
@@ -33,7 +36,7 @@ in one list under [Open questions](#open-questions).
 ## What's in here
 
 A Rust project is split into **crates**, which are packages of code. This
-workspace has five:
+workspace has six:
 
 ```text
 Cargo.toml                 the workspace: lists the crates and shared settings
@@ -75,6 +78,12 @@ crates/
     tests/sejny_contact.rs   runs the Sejny contact script
     tests/sejny_day.rs     runs the Sejny day
     tests/sejny_week.rs    runs the Sejny week, never stuck, and resumes it from its journal
+  server/                  olive-drab-server: what each side may know, and the protocol (a library)
+    src/
+      lib.rs               overview
+      protocol.rs          the messages between the server and a client, and their version
+      view.rs              each side's view of a world, and the snapshots and updates of it
+    tests/fog.rs           leak tests: a seat gets nothing its side may not know
   cli/                     olive-drab: runs scenarios, asks the map, finds routes (a program)
     build.rs               builds the replay viewer for WebAssembly
     src/
@@ -664,6 +673,63 @@ warning for each thing it finds, once. So does `world show`. A world is
 never stuck unless the engine has a fault, so such a warning is worth
 reporting.
 
+## What a side may know
+
+People on both sides play a world, and each must learn only what their
+side could know. The world server works out, for each side, its **view**
+of the world. It sends each player, in their **seat**, a snapshot of
+that view, then each change to it, in the messages of the
+[world server's protocol](../docs/reference/protocol.md). A side's view
+holds:
+
+- the world's name, its map, its clock, and its start and end;
+- the light and the weather in force, which everyone sees;
+- its own units, all about them, and its own ways on and off the map;
+- its picture of the enemy: the latest report of each enemy unit it has
+  seen, under its own label for it, such as `enemy 3`, and placed only
+  as precisely as the report;
+- who holds each objective, which the rules make public;
+- the public log entries and its own, numbered in its own log, so that
+  the numbers say nothing of the entries it doesn't get.
+
+Nothing else reaches a seat: not the enemy's units, names, callsigns,
+orders or ways, not who saw whom, not the dice's seed, and not the
+master record.
+
+**How it is tested.** The leak tests in
+[crates/server/tests/fog.rs](server/tests/fog.rs) play the Sejny day for
+each side twice: once as written, and once with every one of the enemy's
+units, callsigns, orders, purposes and ways renamed. The side's seat
+must get the same messages both times, byte for byte, since anything
+that depends on those names is something the side can't know. Another
+test gives orders to an enemy unit that the side never sees, and checks
+that the side's messages don't change. Two more check that a side's log
+is numbered in order, and that a fresh snapshot agrees with the updates
+before it.
+
+**What the tests changed.** They found four leaks in the engine, now
+closed:
+
+- The scenario's start entry, which is public, gave the dice's seed.
+  With the seed and the scenario, anyone could work out every roll to
+  come. The seed is now in the master record only.
+- The end entry, also public, named every unit still moving on both
+  sides. Each side now gets its own list.
+- "Evacuation achieved" named the units that left the map. It now
+  counts them.
+- An exchange dealt with the units in it in the order of their names,
+  so what the enemy's units were called could change how a side's own
+  units fared. It now takes them in the scenario's order. That changes
+  a few reports in the Sejny week, but not one contact, objective or
+  result.
+
+**A known limit.** Units look at every moment anything happens in the
+world, and every 10 seconds while anything moves. So the second at
+which a side first sees an enemy, or a contact opens, can be the second
+of something the side can't see, such as an enemy order arriving. That
+hints that something happened then, though not what. Looking only on a
+fixed beat would close it.
+
 ## How the engine works
 
 - A **scenario file** names the map, the rule numbers, the sides, the
@@ -1235,8 +1301,10 @@ and its way out run east into Lithuania or west, deeper into Poland.
 - Units that come back onto the map after leaving it, standing orders
   richer than one response, and the laws-of-war layer that fire near
   protected sites is noted for.
-- A simple viewer for development (Bevy), the server, and the Godot
-  client.
+- The world server's network side: a program that runs a world for its
+  players, seats locked to a side, and invite codes. What each side may
+  know, and the protocol, are built.
+- A simple viewer for development (Bevy), and the Godot client.
 
 ## Before a pull request
 

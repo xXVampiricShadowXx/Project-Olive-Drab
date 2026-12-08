@@ -8,6 +8,7 @@ the documentation by purpose.
 | What the game is meant to be | [Game concept](project/game-concept.md) |
 | Where it stands and what comes next | [Roadmap](project/roadmap.md) |
 | How the code works, and how to run it | [Game code guide](../crates/README.md) |
+| How a client talks to the world server | [The world server's protocol](reference/protocol.md) |
 | The rules the engine plays | [Rules](reference/prototype/index.md), [glossary](reference/glossary.md) |
 | Recorded decisions and unfinished ideas | [Rule-owner decisions](decisions/rule-owner-decisions.md), [design notes](decisions/design-notes.md) |
 | How to contribute | [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md), [conduct](../CODE_OF_CONDUCT.md), [licenses](../LICENSING.md) |

@@ -485,13 +485,12 @@ impl World {
                 name: world.scenario.name.clone(),
                 map: world.scenario.terrain.manifest.name.clone(),
                 ends: clock::format(end),
-                seed: world
-                    .scenario
-                    .contact
-                    .is_some()
-                    .then_some(world.scenario.seed),
             },
         );
+        if world.scenario.contact.is_some() {
+            let seed = world.scenario.seed;
+            world.log(Visibility::Master, Event::DiceSeed { seed });
+        }
         if let Some(calendar) = world.scenario.calendar {
             let event = Event::Calendar {
                 date: calendar.date_text(),
@@ -1563,10 +1562,11 @@ impl World {
             self.arrive_if_due(unit);
         }
         self.update_holds();
-        let mut moving = Vec::new();
+        let mut moving: BTreeMap<Side, Vec<UnitId>> = BTreeMap::new();
         for unit in 0..self.units.len() {
             if self.stop(unit).is_some() {
-                moving.push(self.units[unit].id.clone());
+                let u = &self.units[unit];
+                moving.entry(u.side).or_default().push(u.id.clone());
             }
         }
         for span in &mut self.spans {
@@ -1580,10 +1580,10 @@ impl World {
             .filter(|c| c.ended_at.is_none())
             .map(|c| c.id)
             .collect();
-        self.log(
-            Visibility::Public,
-            Event::ScenarioEnded { moving, unresolved },
-        );
+        for (side, units) in moving {
+            self.log(Visibility::Side(side), Event::StillMoving { units });
+        }
+        self.log(Visibility::Public, Event::ScenarioEnded { unresolved });
         self.declare_result(unable);
         self.record_states();
         self.ended = true;
