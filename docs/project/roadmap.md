@@ -8,6 +8,8 @@ A stage or milestone is complete when it has produced something specific and usa
 
 Stage 1 is done. The rules engine plays a whole scripted day on a real 10 km map of Sejny, a town in the Suwałki Gap, with fog of war for each side. The [game code guide](../../crates/README.md) explains how to run it. Where the rules leave a call to the game master, the engine uses a placeholder formula that the rule owner has not decided yet. The guide lists them, with every open question.
 
+Milestone 1 of the playable prototype, the live engine, is done too. A world takes orders at any moment and runs for days, with night, recovery out of contact and reinforcements. It saves as it goes, catches up after downtime, and passed its gate on a scripted Sejny week. Milestone 2, the world server, is next.
+
 The tabletop prototype was dropped on 7 December 2026, so its human test will not run. The engine still plays the tabletop's [prototype rules](../reference/prototype/index.md).
 
 ### Next: a playable prototype
@@ -16,7 +18,7 @@ The prototype is ready when a Sejny world runs for a week on the owner's machine
 
 | Milestone | What it adds | Gate | Status |
 | --- | --- | --- | --- |
-| 1. Live engine | Orders at any moment; worlds that run for days, with night, recovery and reinforcements; saving and resuming | A seven-day world runs unattended, resumes from a save unchanged, and never gets stuck | In progress |
+| 1. Live engine | Orders at any moment; worlds that run for days, with night, recovery and reinforcements; saving and resuming | A seven-day world runs unattended, resumes from a save unchanged, and never gets stuck | Done |
 | 2. World server | A server for one world, a versioned protocol, seats locked to a side, and invite codes | Two test clients play a day over the network, and neither receives anything its side couldn't know | Planned |
 | 3. Desktop client | The Godot client: the map, your units, reported enemies, objectives, orders, reports and alerts | A player plays a whole Sejny day in real time in the client, against a scripted enemy | Planned |
 | 4. People and the chain of command | A leader character for every unit, player-written character sheets, and orders and reports that travel the chain with delays | Any computer-run choice can be explained from that character's sheet and what they knew | Planned |
@@ -57,3 +59,4 @@ This is the short version. The linked pull requests hold the detail.
 - **December 2026: onboarding.** The documentation was [regrouped by audience](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/191), with a three-page Learn to play route for commanders. The README became a short router for players, GMs, and contributors, and project status moved to this page.
 - **December 2026: the video game.** Work began on a persistent, real-time video game. The [game concept moved to a real-world setting](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/194), the [code moved to the AGPL](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/195), and the [rules engine](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/196) began stage 1. The [Sejny terrain map](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/200) and pull requests 201–205 added free movement, sight and contact, and objectives through a whole day. Pull requests 207–210 moved the last Python and HTML tools to Rust and retired the static map renderer.
 - **7 December 2026: the tabletop ends.** The tabletop prototype was dropped for the video game. Its phases 1 and 2 had produced the design foundation and core experience, which the game keeps. Phase 3 assembled the first-test packet and Phase 4 prepared AI rules-testing, but the human test never ran, and phases 5 and 6 never started.
+- **7 December 2026: the live engine.** Milestone 1 brought [orders at any moment](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/214), [saving a world and resuming it](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/215), [day and night from the real sun](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/216), and [observing, reorganizing and recovery](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/217). The [Sejny week](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/pull/218) passed the milestone's gate.

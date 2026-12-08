@@ -1,0 +1,1085 @@
+# Sejny, a week: an engine test script for a world that runs for days,
+# on the real terrain map.
+#
+# The Sejny day (sejny-day.toml) goes on for a week under the real sun,
+# from 06:00 on Tuesday 1 December 2026 to the same hour on Tuesday 8
+# December. Night falls each day. Russia's motor rifle battalion attacks
+# Sejny in waves over the first days, with a second echelon on the
+# second day and more units after it; NATO's battle group holds the town
+# and every objective on the map, and gets help from Lithuania and Poland
+# on most days. Each night, and over a quieter fourth and seventh day,
+# units observe and reorganize. Every response comes from the script's
+# standing instructions or the default responses (J5), so the week runs
+# start to finish with no call left for a person.
+#
+# The orders are written in advance, as a script, so they do not follow
+# how the fighting goes: an order may find its unit broken, in a fight
+# or already where it is sent, and the engine says so in the log.
+#
+# It is a test fixture for the code, not a designed scenario, and the
+# rule owner may replace it. The tests run it to its end, checking every
+# ten minutes of world time that nothing in it is stuck, and resume it
+# from a save. Run it, and write a replay to watch in a web browser,
+# with:
+#
+#     cargo run --release -p olive-drab -- run data/scenarios/sejny-week.toml --replay sejny-week.html
+#
+# or play it as a live world, a world second to each real second:
+#
+#     cargo run --release -p olive-drab -- world new data/scenarios/sejny-week.toml my-week
+#     cargo run --release -p olive-drab -- world run my-week
+#
+# Paths are relative to this file. Grid references are MGRS, as on the
+# map: FE 5374 9773 is the 10 m square in 100 km square FE, zone 34U.
+# Times on later days start with the day: D2 06:00 is 06:00 on Day 2.
+
+name = "Sejny, a week"
+terrain = "../map/sejny"
+stats = "../rules/stats.toml"
+judgment = "../rules/judgment.toml"
+timing = "../rules/timing.toml"
+seed = 17
+start = "06:00"
+end = "D8 06:00"
+
+# Day 1 is Tuesday 1 December 2026, and the clock is Polish winter time,
+# an hour ahead of UTC. In Sejny that week the sun rises at about 07:25
+# and sets at about 15:08, with first light and full dark some 40 minutes
+# either side (see "Day and night" in crates/README.md).
+date = "2026-12-01"
+utc_offset = "+01:00"
+
+# Each side's ways on and off the map. A unit that `arrives` later comes
+# on by one of them, and an order to `leave` by one takes a unit off the
+# map: a formal withdrawal from the scenario.
+
+[sides.nato]
+name = "NATO battle group in Sejny"
+
+[[sides.nato.ways]]
+name = "national road 16 east, toward Lithuania"
+at = "FE 5799 9841"
+
+[[sides.nato.ways]]
+name = "road 653 west, toward Suwałki"
+at = "FE 4800 9795"
+
+[[sides.nato.ways]]
+name = "road 651 west"
+at = "FF 4800 0165"
+
+[sides.russia]
+name = "Russian motor rifle battalion"
+
+[[sides.russia.ways]]
+name = "the south edge, from national road 16 to the south-east corner"
+from = "FE 5430 9300"
+to = "FE 5799 9300"
+
+# NATO: the battle group in and around Sejny at the start, and the help
+# that comes on the first day.
+
+[[units]]
+id = "N1"
+name = "1st platoon"
+side = "nato"
+type = "infantry"
+at = "FE 5371 9758"
+
+[[units]]
+id = "N2"
+name = "2nd platoon"
+side = "nato"
+type = "infantry"
+at = "FE 5359 9834"
+
+[[units]]
+id = "N3"
+name = "3rd platoon"
+side = "nato"
+type = "infantry"
+at = "FE 5455 9372"
+
+[[units]]
+id = "N4"
+name = "tank platoon"
+side = "nato"
+type = "tank"
+at = "FE 5281 9574"
+
+[[units]]
+id = "N5"
+name = "carrier platoon"
+side = "nato"
+type = "wheeled-carrier"
+at = "FE 5757 9805"
+
+[[units]]
+id = "N6"
+name = "supply column"
+side = "nato"
+type = "truck"
+at = "FE 5372 9802"
+
+[[units]]
+id = "N7"
+name = "Lithuanian tank platoon"
+side = "nato"
+type = "tank"
+at = "FE 5799 9841"
+arrives = "09:30"
+
+[[units]]
+id = "N8"
+name = "Polish infantry platoon"
+side = "nato"
+type = "infantry"
+at = "FE 4800 9795"
+arrives = "11:00"
+
+[[units]]
+id = "N9"
+name = "Polish carrier platoon"
+side = "nato"
+type = "tracked-carrier"
+at = "FF 4800 0165"
+arrives = "14:00"
+
+# Russia: the forward companies' three waves on the first day, from the
+# south edge.
+
+[[units]]
+id = "R1"
+name = "reconnaissance platoon"
+side = "russia"
+type = "wheeled-carrier"
+at = "FE 5430 9300"
+arrives = "08:00"
+
+[[units]]
+id = "R2"
+name = "1st tank platoon"
+side = "russia"
+type = "tank"
+at = "FE 5440 9300"
+arrives = "08:00"
+
+[[units]]
+id = "R3"
+name = "1st motor rifle platoon"
+side = "russia"
+type = "tracked-carrier"
+at = "FE 5450 9300"
+arrives = "08:00"
+
+[[units]]
+id = "R4"
+name = "2nd motor rifle platoon"
+side = "russia"
+type = "infantry"
+at = "FE 5500 9300"
+arrives = "08:00"
+
+[[units]]
+id = "R5"
+name = "2nd tank platoon"
+side = "russia"
+type = "tank"
+at = "FE 5430 9300"
+arrives = "10:00"
+
+[[units]]
+id = "R6"
+name = "3rd motor rifle platoon"
+side = "russia"
+type = "tracked-carrier"
+at = "FE 5440 9300"
+arrives = "10:00"
+
+[[units]]
+id = "R7"
+name = "4th motor rifle platoon"
+side = "russia"
+type = "infantry"
+at = "FE 5772 9300"
+arrives = "10:00"
+
+[[units]]
+id = "R8"
+name = "5th motor rifle platoon, with assault boats"
+side = "russia"
+type = "infantry-with-boats"
+at = "FE 5500 9300"
+arrives = "13:00"
+
+[[units]]
+id = "R9"
+name = "6th motor rifle platoon"
+side = "russia"
+type = "tracked-carrier"
+at = "FE 5440 9300"
+arrives = "13:00"
+
+[[units]]
+id = "R10"
+name = "supply trucks"
+side = "russia"
+type = "truck"
+at = "FE 5430 9300"
+arrives = "13:00"
+
+# Help that comes later in the week: NATO's from Poland and Lithuania,
+# Russia's second echelon and what follows it, all by the same ways.
+
+[[units]]
+id = "N10"
+name = "Polish tank platoon"
+side = "nato"
+type = "tank"
+at = "FE 4800 9795"
+arrives = "D2 07:00"
+
+[[units]]
+id = "N11"
+name = "Lithuanian carrier platoon"
+side = "nato"
+type = "wheeled-carrier"
+at = "FE 5799 9841"
+arrives = "D2 09:00"
+
+[[units]]
+id = "N12"
+name = "2nd Polish infantry platoon"
+side = "nato"
+type = "infantry"
+at = "FF 4800 0165"
+arrives = "D3 06:00"
+
+[[units]]
+id = "N13"
+name = "Polish supply column"
+side = "nato"
+type = "truck"
+at = "FE 4800 9795"
+arrives = "D4 08:00"
+
+[[units]]
+id = "N14"
+name = "2nd Lithuanian tank platoon"
+side = "nato"
+type = "tank"
+at = "FE 5799 9841"
+arrives = "D5 07:00"
+
+[[units]]
+id = "R11"
+name = "3rd tank platoon"
+side = "russia"
+type = "tank"
+at = "FE 5430 9300"
+arrives = "D2 06:00"
+
+[[units]]
+id = "R12"
+name = "7th motor rifle platoon"
+side = "russia"
+type = "tracked-carrier"
+at = "FE 5440 9300"
+arrives = "D2 06:00"
+
+[[units]]
+id = "R13"
+name = "8th motor rifle platoon"
+side = "russia"
+type = "infantry"
+at = "FE 5500 9300"
+arrives = "D2 06:00"
+
+[[units]]
+id = "R14"
+name = "second supply trucks"
+side = "russia"
+type = "truck"
+at = "FE 5430 9300"
+arrives = "D3 06:00"
+
+[[units]]
+id = "R15"
+name = "9th motor rifle platoon, with assault boats"
+side = "russia"
+type = "infantry-with-boats"
+at = "FE 5772 9300"
+arrives = "D4 06:00"
+
+[[units]]
+id = "R16"
+name = "4th tank platoon"
+side = "russia"
+type = "tank"
+at = "FE 5440 9300"
+arrives = "D5 06:00"
+
+# Weather: rain at midday on the first day, fog on the mornings of the
+# third and sixth days, and rain through the fifth day's afternoon. The
+# dark comes from the sun, not from a condition.
+
+[[conditions]]
+kind = "heavy_rain"
+from = "12:30"
+until = "13:30"
+
+[[conditions]]
+kind = "poor_visibility"
+from = "D3 06:00"
+until = "D3 10:00"
+
+[[conditions]]
+kind = "heavy_rain"
+from = "D5 13:00"
+until = "D5 17:00"
+
+[[conditions]]
+kind = "poor_visibility"
+from = "D6 06:00"
+until = "D6 09:30"
+
+# Day 1, Tuesday: the Sejny day's orders, as they are there.
+
+# Morning: Russia's first wave seizes the crossings south of the town.
+
+[[orders]]
+at = "08:00"
+unit = "N1"
+action = "hold"
+purpose = "Hold the county police headquarters and the commune office."
+on_contact = { response = "hold", withdraw_at = "depleted", withdraw_to = "FE 5372 9802" }
+
+[[orders]]
+at = "08:00"
+unit = "N2"
+action = "hold"
+purpose = "Hold the town hall, and the bridge on Wileńska behind it."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "08:00"
+unit = "N3"
+action = "hold"
+purpose = "Watch the bridge on national road 16 from the woods beside it, and fall back up road 663 once engaged."
+on_contact = { response = "withdraw", withdraw_to = "FE 5367 9540" }
+
+[[orders]]
+at = "08:00"
+unit = "N4"
+action = "hold"
+purpose = "Overwatch road 663 and the Marycha valley from Hill 150."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "08:00"
+unit = "N5"
+action = "hold"
+purpose = "Screen the junction of national road 16 and road 653 east of the town."
+on_contact = { response = "hold", withdraw_at = "depleted", withdraw_to = "FE 5446 9779" }
+
+[[orders]]
+at = "08:00"
+unit = "R1"
+action = "move"
+to = "FE 5592 9582"
+purpose = "Scout north-east along national road 16 to the junction at Świackie."
+on_contact = { response = "probe", withdraw_at = "pressured" }
+
+[[orders]]
+at = "08:00"
+unit = "R2"
+action = "move"
+to = "FE 5460 9367"
+purpose = "Seize the bridge on national road 16."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "08:02"
+unit = "R3"
+action = "move"
+to = "FE 5437 9326"
+purpose = "Seize the junction of national road 16 and road 663 at Poryrze, behind the tanks."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "08:05"
+unit = "R4"
+action = "move"
+to = "FE 5378 9528"
+via = ["FE 5437 9326"]
+purpose = "March up road 663 and seize the bridge at Posejanka."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "09:00"
+unit = "R2"
+action = "move"
+to = "FE 5367 9540"
+purpose = "Push up road 663 to Posejanka."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "09:30"
+unit = "N7"
+action = "move"
+to = "FE 5757 9805"
+purpose = "Come in from Lithuania and join the carriers at the junction east of the town."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+# Midday: the second wave goes for the town from the south and the east,
+# and Polish infantry comes up from the west.
+
+[[orders]]
+at = "10:00"
+unit = "R5"
+action = "move"
+to = "FE 5371 9758"
+via = ["FE 5437 9326"]
+purpose = "Drive up road 663 for the police headquarters."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "10:02"
+unit = "R6"
+action = "move"
+to = "FE 5757 9805"
+via = ["FE 5592 9582"]
+purpose = "Drive up national road 16 and seize the junction east of the town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "10:00"
+unit = "R7"
+action = "move"
+to = "FE 5771 9728"
+purpose = "March north to Hill 166, over the road east of the town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "11:00"
+unit = "N8"
+action = "move"
+to = "FE 5261 9812"
+purpose = "Come in from the west on road 653 and hold the substation."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "11:30"
+unit = "R4"
+action = "move"
+to = "FE 5363 9754"
+purpose = "From Posejanka, take the commune office on foot."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "12:00"
+unit = "R6"
+action = "move"
+to = "FE 5416 9779"
+purpose = "From the junction, push west on road 653 to the roads authority and the fuel stations."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+# Afternoon: the third wave, NATO's supply column leaves for the west,
+# and Polish carriers come in from the north-west.
+
+[[orders]]
+at = "13:00"
+unit = "N6"
+action = "leave"
+by = "road 653 west, toward Suwałki"
+purpose = "Take the supplies out of the town before the fighting reaches it."
+on_contact = { response = "withdraw" }
+
+[[orders]]
+at = "13:00"
+unit = "R8"
+action = "move"
+to = "FE 5363 9754"
+via = ["FE 5437 9326", "FE 5420 9700"]
+purpose = "Cross the Marycha by boat south of the town and join the attack on the commune office."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "13:00"
+unit = "R9"
+action = "move"
+to = "FE 5374 9773"
+via = ["FE 5592 9582", "FE 5757 9805"]
+purpose = "Follow the 3rd platoon up national road 16 and into the town for the county office."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "13:00"
+unit = "R10"
+action = "move"
+to = "FE 5437 9326"
+purpose = "Bring fuel and ammunition up to Poryrze."
+on_contact = { response = "withdraw" }
+
+[[orders]]
+at = "14:00"
+unit = "N9"
+action = "move"
+to = "FE 5359 9834"
+via = ["FF 4987 0107"]
+purpose = "Come in from the north-west on road 651 over its bridge, and reinforce the town hall."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+# Dusk and night: NATO counterattacks from the east for the roads
+# authority, and Russia's infantry on Hill 166 takes the junction the
+# NATO carriers leave behind. Under the real sun it is dark by then.
+
+[[orders]]
+at = "17:00"
+unit = "N7"
+action = "move"
+to = "FE 5422 9780"
+purpose = "Under cover of the dark, counterattack west along road 653 to the roads authority."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "17:02"
+unit = "N5"
+action = "move"
+to = "FE 5416 9779"
+purpose = "Follow the tanks and retake the roads authority."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "18:00"
+unit = "R7"
+action = "move"
+to = "FE 5757 9805"
+purpose = "Come down from Hill 166 and take the junction east of the town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+# Day 1, night: the tanks on Hill 150 and Russia's leading platoons
+# reorganize where they stand; each side watches the roads.
+
+[[orders]]
+at = "18:30"
+unit = "N4"
+action = "reorganize"
+purpose = "Reorganize on Hill 150 overnight."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "19:00"
+unit = "R6"
+action = "reorganize"
+purpose = "Reorganize where the platoon stopped, ready for the morning."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "19:00"
+unit = "R9"
+action = "reorganize"
+purpose = "Reorganize short of the junction east of the town."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "19:00"
+unit = "R1"
+action = "observe"
+purpose = "Watch national road 16 north of the bridge through the night."
+on_contact = { response = "withdraw" }
+
+[[orders]]
+at = "19:30"
+unit = "N3"
+action = "observe"
+purpose = "Watch road 663 from where the platoon fell back to."
+on_contact = { response = "withdraw", withdraw_to = "FE 5281 9574" }
+
+# Day 2, Wednesday: Russia's second echelon comes on before first light
+# and attacks at dawn, up road 663 and into the south of the town. Polish
+# tanks and Lithuanian carriers come in.
+
+[[orders]]
+at = "D2 06:00"
+unit = "R11"
+action = "move"
+to = "FE 5367 9540"
+via = ["FE 5437 9326"]
+purpose = "Join the tanks at Posejanka, up road 663."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 06:02"
+unit = "R12"
+action = "move"
+to = "FE 5378 9528"
+via = ["FE 5437 9326"]
+purpose = "Take over the bridge at Posejanka from the infantry."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 06:05"
+unit = "R13"
+action = "move"
+to = "FE 5653 9394"
+purpose = "Take Hill 160 and watch the east of the map from it."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 07:00"
+unit = "N10"
+action = "move"
+to = "FE 5266 9820"
+purpose = "Come in from the west on road 653 and hold the junction with road 651."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 07:30"
+unit = "R5"
+action = "move"
+to = "FE 5371 9758"
+purpose = "At first light, attack the police headquarters."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 07:30"
+unit = "R4"
+action = "move"
+to = "FE 5363 9754"
+purpose = "At first light, attack the commune office again."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 07:32"
+unit = "R8"
+action = "move"
+to = "FE 5384 9767"
+purpose = "Seize the bridge on road 653 in the middle of the town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 09:00"
+unit = "N11"
+action = "move"
+to = "FE 5757 9805"
+purpose = "Come in from Lithuania and retake the junction east of the town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 09:00"
+unit = "R13"
+action = "observe"
+purpose = "Watch national road 16 and the east of the map from Hill 160."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 10:00"
+unit = "R12"
+action = "move"
+to = "FE 5372 9769"
+purpose = "From Posejanka, drive into the town for the junction of road 653 and road 663."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 10:00"
+unit = "N10"
+action = "move"
+to = "FE 5363 9754"
+purpose = "Counterattack east along road 653 to the commune office."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 16:00"
+unit = "N1"
+action = "reorganize"
+purpose = "Reorganize at the police headquarters after the day's fighting."
+on_contact = { response = "hold", withdraw_at = "depleted", withdraw_to = "FE 5372 9802" }
+
+[[orders]]
+at = "D2 16:00"
+unit = "N2"
+action = "reorganize"
+purpose = "Reorganize at the town hall."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D2 17:00"
+unit = "R4"
+action = "reorganize"
+purpose = "Reorganize where the attack stopped."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "D2 17:00"
+unit = "R5"
+action = "reorganize"
+purpose = "Reorganize where the attack stopped."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "D2 17:00"
+unit = "R8"
+action = "reorganize"
+purpose = "Reorganize where the attack stopped."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+# Day 3, Thursday: fog in the morning. NATO counterattacks from the east
+# for the junction, and more Polish infantry comes in from the north-west
+# for the bridges. Russia's supply trucks come up.
+
+[[orders]]
+at = "D3 06:00"
+unit = "N12"
+action = "move"
+to = "FE 5301 9884"
+via = ["FF 4987 0107"]
+purpose = "Come in on road 651 over its bridge, and hold the bridge on Łąkowa."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D3 06:00"
+unit = "R14"
+action = "move"
+to = "FE 5437 9326"
+purpose = "Bring fuel and ammunition up to Poryrze."
+on_contact = { response = "withdraw" }
+
+[[orders]]
+at = "D3 07:00"
+unit = "N7"
+action = "move"
+to = "FE 5757 9805"
+purpose = "In the fog, attack east along road 653 for the junction with national road 16."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D3 07:02"
+unit = "N5"
+action = "move"
+to = "FE 5757 9805"
+purpose = "Follow the tanks to the junction east of the town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D3 08:00"
+unit = "R2"
+action = "observe"
+purpose = "Hold Posejanka and watch road 663 north of it."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D3 08:00"
+unit = "R11"
+action = "observe"
+purpose = "Hold Posejanka with the tanks, and watch the valley."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D3 12:00"
+unit = "N9"
+action = "move"
+to = "FE 5372 9769"
+purpose = "Clear the junction of road 653 and road 663 in the middle of the town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D3 17:00"
+unit = "N7"
+action = "reorganize"
+purpose = "Reorganize where the attack ended."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D3 17:00"
+unit = "N5"
+action = "reorganize"
+purpose = "Reorganize where the attack ended."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D3 17:00"
+unit = "R7"
+action = "reorganize"
+purpose = "Reorganize where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+# Day 4, Friday: a quieter day. Both sides reorganize and watch. NATO's
+# new supply column comes in from the west, and Russia's boat platoon
+# comes up to the ford south of the town.
+
+[[orders]]
+at = "D4 06:00"
+unit = "R15"
+action = "move"
+to = "FE 5503 9442"
+purpose = "Come up to the ford on the Marycha and watch the crossing."
+on_contact = { response = "withdraw" }
+
+[[orders]]
+at = "D4 07:00"
+unit = "R2"
+action = "reorganize"
+purpose = "Reorganize at Posejanka."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D4 07:00"
+unit = "R6"
+action = "reorganize"
+purpose = "Reorganize where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "D4 07:00"
+unit = "R9"
+action = "reorganize"
+purpose = "Reorganize where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "D4 07:00"
+unit = "R12"
+action = "reorganize"
+purpose = "Reorganize where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "D4 07:30"
+unit = "N3"
+action = "reorganize"
+purpose = "Reorganize, and stay watching road 663 once done."
+on_contact = { response = "withdraw", withdraw_to = "FE 5281 9574" }
+
+[[orders]]
+at = "D4 07:30"
+unit = "N8"
+action = "reorganize"
+purpose = "Reorganize at the substation."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D4 07:30"
+unit = "N9"
+action = "reorganize"
+purpose = "Reorganize where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D4 07:30"
+unit = "N10"
+action = "reorganize"
+purpose = "Reorganize where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D4 07:30"
+unit = "N11"
+action = "reorganize"
+purpose = "Reorganize where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D4 08:00"
+unit = "N13"
+action = "move"
+to = "FE 5372 9802"
+purpose = "Bring the supplies into the town, behind the fire service headquarters."
+on_contact = { response = "withdraw" }
+
+[[orders]]
+at = "D4 10:00"
+unit = "R15"
+action = "observe"
+purpose = "Watch the ford and the woods north of it."
+on_contact = { response = "withdraw" }
+
+[[orders]]
+at = "D4 16:00"
+unit = "N12"
+action = "observe"
+purpose = "Watch the north of the town from the bridge on Łąkowa."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+# Day 5, Saturday: Russia's last push, with its fourth tank platoon up
+# national road 16 and its boat platoon over the Marycha. Rain through
+# the afternoon. A second Lithuanian tank platoon comes in.
+
+[[orders]]
+at = "D5 06:00"
+unit = "R16"
+action = "move"
+to = "FE 5757 9805"
+via = ["FE 5592 9582"]
+purpose = "Drive up national road 16 for the junction east of the town."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D5 07:00"
+unit = "N14"
+action = "move"
+to = "FE 5771 9728"
+purpose = "Come in from Lithuania and take Hill 166, over national road 16."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D5 07:30"
+unit = "R15"
+action = "move"
+to = "FE 5373 9800"
+via = ["FE 5420 9700"]
+purpose = "Cross the Marycha by boat and attack the fire service headquarters."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D5 07:30"
+unit = "R12"
+action = "move"
+to = "FE 5359 9834"
+purpose = "Attack the town hall from the south."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D5 07:30"
+unit = "R13"
+action = "move"
+to = "FE 5592 9582"
+purpose = "Come down from Hill 160 and hold the junction on national road 16 behind the tanks."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D5 17:00"
+unit = "R15"
+action = "reorganize"
+purpose = "Reorganize where the attack stopped."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "D5 17:00"
+unit = "R16"
+action = "reorganize"
+purpose = "Reorganize where the attack stopped."
+on_contact = { response = "hold", withdraw_at = "broken" }
+
+[[orders]]
+at = "D5 17:00"
+unit = "N14"
+action = "observe"
+purpose = "Watch national road 16 from Hill 166 through the night."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+# Day 6, Sunday: fog in the morning. NATO counterattacks south down road
+# 663 for the bridges the Russians took on the first day.
+
+[[orders]]
+at = "D6 06:30"
+unit = "N10"
+action = "move"
+to = "FE 5378 9528"
+via = ["FE 5372 9769"]
+purpose = "In the fog, drive south down road 663 and retake the bridge at Posejanka."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D6 06:32"
+unit = "N12"
+action = "move"
+to = "FE 5367 9540"
+via = ["FE 5372 9769"]
+purpose = "Follow the tanks south and clear Posejanka."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D6 07:00"
+unit = "N4"
+action = "move"
+to = "FE 5367 9540"
+purpose = "Come down from Hill 150 and attack Posejanka from the west."
+on_contact = { response = "attack", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D6 08:00"
+unit = "R2"
+action = "hold"
+purpose = "Hold Posejanka against the counterattack."
+on_contact = { response = "hold", withdraw_at = "depleted", withdraw_to = "FE 5437 9326" }
+
+[[orders]]
+at = "D6 08:00"
+unit = "R11"
+action = "hold"
+purpose = "Hold Posejanka against the counterattack."
+on_contact = { response = "hold", withdraw_at = "depleted", withdraw_to = "FE 5437 9326" }
+
+[[orders]]
+at = "D6 17:00"
+unit = "N10"
+action = "reorganize"
+purpose = "Reorganize where the attack ended."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D6 17:00"
+unit = "N12"
+action = "reorganize"
+purpose = "Reorganize where the attack ended."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D6 17:00"
+unit = "N4"
+action = "reorganize"
+purpose = "Reorganize where the attack ended."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+# Day 7, Monday: both sides hold what they have, reorganize and watch,
+# to the end of the week.
+
+[[orders]]
+at = "D7 07:00"
+unit = "R2"
+action = "reorganize"
+purpose = "Reorganize, holding what the battalion has."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D7 07:00"
+unit = "R11"
+action = "reorganize"
+purpose = "Reorganize, holding what the battalion has."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D7 07:00"
+unit = "R12"
+action = "reorganize"
+purpose = "Reorganize, holding what the battalion has."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D7 07:00"
+unit = "R13"
+action = "observe"
+purpose = "Watch national road 16 from the junction."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D7 07:30"
+unit = "N7"
+action = "observe"
+purpose = "Watch the east of the town from where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D7 07:30"
+unit = "N11"
+action = "reorganize"
+purpose = "Reorganize where the platoon stands."
+on_contact = { response = "hold", withdraw_at = "depleted" }
+
+[[orders]]
+at = "D7 07:30"
+unit = "N14"
+action = "reorganize"
+purpose = "Reorganize on Hill 166."
+on_contact = { response = "hold", withdraw_at = "depleted" }

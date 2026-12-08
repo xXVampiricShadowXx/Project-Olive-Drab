@@ -86,7 +86,7 @@ pub struct Unit {
     /// stopped.
     pub legs: Vec<Leg>,
     /// The token of the move it is making now, the last leg.
-    moving: Option<u64>,
+    pub(super) moving: Option<u64>,
     pub strength: Strength,
     pub readiness: Readiness,
     pub preparation: Preparation,
@@ -102,7 +102,7 @@ pub struct Unit {
     /// Seconds the waiting order owes before it starts: time costs (J4).
     pub(super) owed_s: u32,
     /// The token of a scheduled start of the waiting order.
-    start_token: Option<u64>,
+    pub(super) start_token: Option<u64>,
     /// True while it gives ground or withdraws out of a contact: that
     /// move is the contact's own, so no contact pauses it.
     pub(super) falling_back: bool,
@@ -347,7 +347,7 @@ pub struct World {
     pub(super) scenario: Scenario,
     pub(super) now: Time,
     pub(super) units: Vec<Unit>,
-    queue: BTreeMap<(Time, u64), Wake>,
+    pub(super) queue: BTreeMap<(Time, u64), Wake>,
     queue_seq: u64,
     next_token: u64,
     log: Vec<Entry>,
@@ -370,7 +370,7 @@ pub struct World {
     due: Vec<(ContactId, u32)>,
     spans: Vec<SightSpan>,
     open_spans: BTreeMap<(usize, usize), usize>,
-    look_due: Option<Time>,
+    pub(super) look_due: Option<Time>,
     states: Vec<StateChange>,
     /// The objectives and protected sites, and who holds what.
     pub(super) control: Control,
@@ -834,7 +834,7 @@ impl World {
     /// while a side has an enemy in view, so that its reports say when
     /// the enemy was last seen, and while a contact is open, so that it
     /// ends when its lull has lasted.
-    fn needs_look(&self) -> bool {
+    pub(super) fn needs_look(&self) -> bool {
         self.units.iter().any(|u| u.is_moving())
             || self
                 .sides
@@ -1134,6 +1134,14 @@ impl World {
     /// Resumes a paused move along the rest of its route.
     fn resume(&mut self, unit: usize, order: String, rest: Route) {
         if rest.length_m() < 1.0 {
+            // Paused within a metre of its end, it is there. A unit on its
+            // way off the map leaves it now, as on arriving.
+            let leaves_by = self.units[unit].leaving.take_if(|(o, _)| *o == order);
+            if let Some((_, way)) = leaves_by
+                && rest.reached
+            {
+                self.leave_map(unit, order, way);
+            }
             return;
         }
         let description = self.mover(unit).describe(&rest, &self.scenario.terrain);
@@ -2660,6 +2668,40 @@ mod tests {
             )),
             "{nato:#?}"
         );
+    }
+
+    #[test]
+    fn a_move_off_the_map_held_up_at_its_very_end_leaves_once_it_goes_on() {
+        let rest = format!(
+            "{}{}{}",
+            nato_ways(),
+            unit("N1", "nato", "truck", m(150.0, 20.0)),
+            order("08:05", "N1", "leave", "by = \"Polna east\""),
+        );
+        let mut world = World::from_scenario(scenario(&rest).expect("the scenario loads"));
+        world.advance_to(at("08:05:05"));
+        let n1 = world.units.iter().position(|u| u.id == "N1").expect("N1");
+        assert!(world.units[n1].is_moving());
+
+        // Held up, as a contact holds it, with less than a metre of its
+        // way off the map left: it is there.
+        world.pause(n1);
+        let Some(Waiting::Paused { rest, .. }) = &mut world.units[n1].waiting else {
+            panic!("N1's move is held up");
+        };
+        *rest = rest.after(rest.seconds());
+        let there = rest.end();
+        world.units[n1].at = there;
+
+        // Once it may go on, it leaves the map.
+        world.start_waiting(n1);
+        let left = world.units[n1].left.as_ref().expect("N1 left the map");
+        assert_eq!(
+            (left.way.as_str(), left.order.as_str()),
+            ("Polna east", "N1-1")
+        );
+        assert_eq!(world.units[n1].leaving, None);
+        assert_eq!(world.stuck(), Vec::<String>::new());
     }
 
     /// An order to move to `to`, as written.

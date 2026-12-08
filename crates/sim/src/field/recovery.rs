@@ -39,8 +39,8 @@ use crate::units::{Readiness, Strength};
 /// its next step of recovery.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Rest {
-    stance: Stance,
-    token: u64,
+    pub(super) stance: Stance,
+    pub(super) token: u64,
 }
 
 impl World {
@@ -58,7 +58,7 @@ impl World {
 
     /// How a unit rests now: in its stance, if it rests and has something
     /// to recover; otherwise `None`.
-    fn rests(&self, unit: usize) -> Option<Stance> {
+    pub(super) fn rests(&self, unit: usize) -> Option<Stance> {
         let u = &self.units[unit];
         let recovers = match u.stance {
             Stance::Observe => false,
