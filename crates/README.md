@@ -835,8 +835,9 @@ closed:
   never saw, and that second set when units looked from then on. Labels
   for enemy units first seen together, and the numbers of contacts
   opened together, followed the scenario's order. Looking on the beat,
-  and an order drawn from the seed, closed both. With the timing changed, the contacts of the Sejny contact test
-  and the Sejny week come out differently (see
+  and an order drawn from the seed, closed both. With the timing
+  changed, the contacts of the Sejny contact test and the Sejny week
+  come out differently (see
   [See and fight on the map](#see-and-fight-on-the-map) and
   [A week on the map](#a-week-on-the-map)); the Sejny day still ends the
   same. Worlds saved before need `world run --accept-changes` once.
