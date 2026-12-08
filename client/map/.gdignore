@@ -1,0 +1,1 @@
+Maps that olive-drab client-map writes. The client reads them as they are, so Godot's editor need not import them.

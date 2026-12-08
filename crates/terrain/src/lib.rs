@@ -40,7 +40,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-pub use crate::cover::{Cover, WET};
+pub use crate::cover::{Cover, WET, WET_TINT, colour_of};
 pub use crate::features::*;
 pub use crate::geo::GridSquare;
 use crate::geo::Utm;

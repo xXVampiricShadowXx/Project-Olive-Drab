@@ -42,6 +42,7 @@ workspace has six:
 
 ```text
 Cargo.toml                 the workspace: lists the crates and shared settings
+client/                    the Godot desktop client, which has its own guide
 crates/
   sim/                     olive-drab-sim: the rules engine (a library)
     src/
@@ -104,6 +105,7 @@ crates/
       join.rs              joining a served world, from the console or with a bot
       replay.rs            the replay page: the map, the run's data and the viewer
       replay.html          the page's layout and look, and the loader that starts the viewer
+      client_map.rs        the desktop client's map files: client-map
   viewer/                  olive-drab-viewer: the replay viewer, built for WebAssembly (a library)
     src/
       lib.rs               overview, and how the page and the viewer talk
@@ -1021,6 +1023,33 @@ the OpenStreetMap credit. [LICENSING.md](../LICENSING.md) explains.
 Commit them all with the settings file. Leave the downloads in `target/`,
 which git ignores: they are large, and can be fetched again.
 
+## Export a map for the desktop client
+
+The [desktop client](../client/README.md) draws a terrain map from three
+files that `client-map` writes:
+
+```sh
+cargo run -p olive-drab -- client-map
+```
+
+With no folders named, it reads `data/map/sejny` and writes to
+`client/map/sejny`, where the client looks. To export another map, or to
+write somewhere else, name the folders:
+`client-map <map folder> <out folder>`.
+
+| File | What it holds |
+|---|---|
+| `cover.png` | The land cover, a pixel to each 5 m cell, in the colours of the map builder's preview, with wet ground tinted. |
+| `relief.png` | The ground's shading, as if lit from the north-west, in grey: 180 on flat ground, lighter on slopes that face the light and darker on slopes that face away. Slopes are drawn twice as steep as they are, as in the preview, so that low hills show. |
+| `map.json` | The map's name, its credit, and its frame on the grid, the same as a snapshot's `world.frame`; the 1 km grid lines with their labels; every building, already cut into triangles, with its outlines; the roads, watercourses, barriers and crossings; the names of places and lakes; and the objectives and protected sites, with their grid references. |
+
+Places in `map.json` are metres east and north of the map's south-west
+corner, as in the [protocol](../docs/reference/protocol.md). The client
+does no sums on the map beyond drawing it: the colours, the shading, the
+grid and the triangles all come from here, so any client could draw the
+same files. `map.json` has a `format` number, and the client refuses a
+format it does not know.
+
 ## Where each rule lives
 
 | Rule page | Code |
@@ -1417,7 +1446,8 @@ and its way out run east into Lithuania or west, deeper into Poland.
   protected sites is noted for.
 - Encrypted connections to the world server (`wss://`). Until then,
   serve a world only on a private network.
-- A simple viewer for development (Bevy), and the Godot client.
+- The Godot client's world: so far it only draws the map. Joining a
+  world, and giving orders from it, come next.
 
 ## Before a pull request
 

@@ -36,9 +36,12 @@ what you see, and the engine's other commands.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to propose a change, and the
   checks to run first.
-- [Game code guide](crates/README.md): the Rust rules engine, map builder
-  and replay viewer, and how to run them. All game logic lives there; the
-  planned Godot desktop client will only show the game and send orders.
+- [Game code guide](crates/README.md): the Rust rules engine, world
+  server, map builder and replay viewer, and how to run them. All game
+  logic lives there.
+- [Desktop client](client/README.md): the Godot client people will play
+  with. It only shows the game and sends orders; so far it draws the
+  Sejny map.
 - [Game concept](docs/project/game-concept.md): what the game is meant to
   be, and its design principles.
 - [Roadmap](docs/project/roadmap.md): what's done, the milestones ahead,

@@ -205,36 +205,40 @@ fn log_entry(e: &Entry, seq: u64) -> LogEntry {
     }
 }
 
-/// Where the map lies on the grid.
-fn frame(world: &World) -> Frame {
-    let frame = *world.scenario().terrain.frame();
-    let mut squares = Vec::new();
-    let mut zone_band = String::new();
-    let first = |v: i32| v.div_euclid(100_000) * 100_000;
-    let mut e0 = first(frame.west_m);
-    while e0 < frame.west_m + frame.width_m as i32 {
-        let mut n0 = first(frame.south_m);
-        while n0 < frame.south_m + frame.height_m as i32 {
-            let inside = frame.from_utm(
-                f64::from(e0.max(frame.west_m)) + 0.5,
-                f64::from(n0.max(frame.south_m)) + 0.5,
-            );
-            let reference = frame.grid_ref(inside, 1);
-            let mut words = reference.split(' ');
-            zone_band = words.next().unwrap_or_default().to_string();
-            let letters = words.next().unwrap_or_default().to_string();
-            squares.push(Square { letters, e0, n0 });
-            n0 += 100_000;
+impl Frame {
+    /// Where a terrain map lies on the grid, as a seat is told it. The
+    /// desktop client's map files carry the same, so that the client
+    /// can tell that its map is the world's.
+    pub fn of(frame: &olive_drab_terrain::Frame) -> Frame {
+        let frame = *frame;
+        let mut squares = Vec::new();
+        let mut zone_band = String::new();
+        let first = |v: i32| v.div_euclid(100_000) * 100_000;
+        let mut e0 = first(frame.west_m);
+        while e0 < frame.west_m + frame.width_m as i32 {
+            let mut n0 = first(frame.south_m);
+            while n0 < frame.south_m + frame.height_m as i32 {
+                let inside = frame.from_utm(
+                    f64::from(e0.max(frame.west_m)) + 0.5,
+                    f64::from(n0.max(frame.south_m)) + 0.5,
+                );
+                let reference = frame.grid_ref(inside, 1);
+                let mut words = reference.split(' ');
+                zone_band = words.next().unwrap_or_default().to_string();
+                let letters = words.next().unwrap_or_default().to_string();
+                squares.push(Square { letters, e0, n0 });
+                n0 += 100_000;
+            }
+            e0 += 100_000;
         }
-        e0 += 100_000;
-    }
-    Frame {
-        width_m: frame.width_m,
-        height_m: frame.height_m,
-        west_m: frame.west_m,
-        south_m: frame.south_m,
-        zone_band,
-        squares,
+        Frame {
+            width_m: frame.width_m,
+            height_m: frame.height_m,
+            west_m: frame.west_m,
+            south_m: frame.south_m,
+            zone_band,
+            squares,
+        }
     }
 }
 
@@ -285,7 +289,7 @@ impl Feed {
                 start: world.start().seconds(),
                 end: world.end().seconds(),
                 speed,
-                frame: frame(world),
+                frame: Frame::of(world.scenario().terrain.frame()),
             },
             side: SideInfo {
                 side,
