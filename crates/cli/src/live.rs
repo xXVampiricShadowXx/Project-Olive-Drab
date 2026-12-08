@@ -2,52 +2,36 @@
 //! Worlds that run live, a world second to each real second:
 //! `olive-drab world new`, `world run` and `world show`.
 //!
-//! A world is a folder with two files:
+//! A world is a folder ([`olive_drab_server::folder`]): `world.toml`
+//! names its scenario, when its clock began and its speed, and
+//! `orders.jsonl` is its journal, every order given while it ran and
+//! checks on its history. The journal is the save: to resume, the world
+//! plays its scenario again with the journal's orders, then catches up to
+//! the real time, since a world never pauses while nothing runs it.
 //!
-//! - `world.toml` names the scenario it plays, the real moment its clock
-//!   began, and how many world seconds pass in each real second (1 for a
-//!   live world).
-//! - `orders.jsonl` is its journal ([`olive_drab_sim::field::journal`]):
-//!   every order given while it ran, written down the moment it is
-//!   taken, and every ten minutes of world time a check on its history.
-//!
-//! A third, `running.lock`, is what a program running the world holds
-//! locked, so that only one runs it at a time.
-//!
-//! The journal is the save. To resume, the world plays its scenario again
-//! with the journal's orders, checking its history as it goes, then
-//! catches up to the real time: a world never pauses while nothing runs
-//! it. Nothing is lost when the program stops, however it stops, except
-//! an order still being typed.
+//! `world run` runs a world in one window, for whoever sits at it, with
+//! orders typed for either side. `world serve` ([`crate::host`]) runs it
+//! for players who join over the network, each in a seat on one side.
 
 use std::collections::BTreeSet;
-use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use olive_drab_sim::clock::{self, Time, civil_from_days, days_from_civil};
-use olive_drab_sim::field::journal::{self, Line, Replayed};
-use olive_drab_sim::field::route::duration;
+use olive_drab_server::folder::{
+    self, NewWorld, Saved, next_check_after, parse_utc, readable_utc, real_now,
+};
+use olive_drab_sim::clock;
+use olive_drab_sim::field::World;
+use olive_drab_sim::field::journal::Line;
 use olive_drab_sim::field::scenario::{ActionKind, OnContactText, OrderText};
-use olive_drab_sim::field::{Scenario, World};
 use olive_drab_sim::orders::Response;
 use olive_drab_sim::units::Side;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::{Failure, RunArgs, field};
 
-/// The world's own file, in its folder.
-const WORLD_FILE: &str = "world.toml";
-/// The journal, in the world's folder.
-const JOURNAL_FILE: &str = "orders.jsonl";
-/// The file a running world holds locked, so that only one program runs
-/// it at a time. The lock goes when the program stops, however it stops.
-const LOCK_FILE: &str = "running.lock";
-/// How often a running world writes a check on its history into the
-/// journal, in world seconds.
-const CHECK_EVERY_S: u32 = 600;
 /// How long a running world waits for a typed line before it moves on.
 const TICK: Duration = Duration::from_millis(200);
 
@@ -61,6 +45,9 @@ pub struct NewArgs {
     /// When the scenario's start time comes, as RFC 3339 text, if not
     /// now.
     pub begins: Option<String>,
+    /// The sides whose scripted orders the world plays: `None` for every
+    /// side's.
+    pub scripted: Option<Vec<Side>>,
 }
 
 /// What `world run` and `world show` ask for.
@@ -76,296 +63,19 @@ pub struct WorldArgs {
     pub replay: Option<PathBuf>,
 }
 
-/// `world.toml`.
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct WorldFile {
-    /// The scenario file the world plays.
-    scenario: PathBuf,
-    /// The real moment the scenario's start time came, as RFC 3339 text
-    /// in UTC.
-    began: String,
-    /// World seconds to each real second.
-    speed: u32,
-}
-
-/// How the journal file ends.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Tail {
-    /// With a whole line and its line break.
-    Whole,
-    /// With a whole line but no line break, as after an edit by hand.
-    NoBreak,
-    /// With a line cut off part way, as when the program stopped while
-    /// it wrote the line.
-    Cut,
-}
-
-/// A world's folder, opened.
-pub struct Saved {
-    folder: PathBuf,
-    file: WorldFile,
-    /// When the scenario's start time came, in seconds since 1970 (UTC).
-    began: i64,
-    lines: Vec<Line>,
-    tail: Tail,
-}
-
-fn other(e: impl std::fmt::Display) -> Failure {
-    Failure::Other(e.to_string())
-}
-
-impl Saved {
-    /// Opens a world's folder: its file and its journal.
-    pub fn open(folder: &Path) -> Result<Saved, Failure> {
-        let path = folder.join(WORLD_FILE);
-        let text = std::fs::read_to_string(&path).map_err(|e| {
-            Failure::Other(format!(
-                "could not read {}: {e}. Is {} a world's folder? Make one with `olive-drab world new`.",
-                path.display(),
-                folder.display()
-            ))
-        })?;
-        let file: WorldFile = toml::from_str(&text)
-            .map_err(|e| Failure::Other(format!("{}: {e}", path.display())))?;
-        let began = parse_utc(&file.began)
-            .map_err(|e| Failure::Other(format!("{}: began: {e}", path.display())))?;
-        if file.speed == 0 {
-            return Err(Failure::Other(format!(
-                "{}: speed must be at least 1",
-                path.display()
-            )));
-        }
-        let journal_path = folder.join(JOURNAL_FILE);
-        let text = match std::fs::read_to_string(&journal_path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(e) => {
-                return Err(Failure::Other(format!(
-                    "could not read {}: {e}",
-                    journal_path.display()
-                )));
-            }
-        };
-        let (lines, tail) = read_journal(&text)
-            .map_err(|e| Failure::Other(format!("{}: {e}", journal_path.display())))?;
-        Ok(Saved {
-            folder: folder.to_path_buf(),
-            file,
-            began,
-            lines,
-            tail,
-        })
-    }
-
-    /// The world's clock at a real moment, in seconds since 1970: from
-    /// the scenario's start, never past its end.
-    pub fn world_time(&self, scenario: &Scenario, real: f64) -> Time {
-        let elapsed = ((real - self.began as f64) * f64::from(self.file.speed)).floor();
-        let span = scenario.end.seconds_since(scenario.start);
-        let seconds = if elapsed <= 0.0 {
-            0
-        } else {
-            elapsed.min(f64::from(span)) as u32
-        };
-        scenario.start.plus_seconds(seconds)
-    }
-
-    /// Loads the scenario and plays the journal into it. With
-    /// `accept_changes`, a changed history is taken as it now plays out.
-    pub fn resume(&self, accept_changes: bool) -> Result<(World, Replayed), Failure> {
-        let scenario = Scenario::load(&self.file.scenario).map_err(other)?;
-        let mut world = World::from_scenario(scenario);
-        let replayed = journal::replay(&mut world, &self.lines, accept_changes).map_err(|e| {
-            Failure::Other(format!(
-                "{}: {e}. To carry on with its orders as the world now plays them, give --accept-changes.",
-                self.folder.join(JOURNAL_FILE).display()
-            ))
-        })?;
-        Ok((world, replayed))
-    }
-
-    /// Writes the journal again where it needs it: without a last line
-    /// cut off as it was written, and, after a changed history was
-    /// accepted, without the checks on the old history and the orders
-    /// the world now refuses. Returns whether it wrote it.
-    fn tidy(&mut self, replayed: &Replayed) -> Result<bool, Failure> {
-        let changed = replayed.differed > 0 || !replayed.refused.is_empty();
-        if !changed && self.tail == Tail::Whole {
-            return Ok(false);
-        }
-        if changed {
-            let refused: Vec<usize> = replayed.refused.iter().map(|(n, _)| *n).collect();
-            self.lines = self
-                .lines
-                .iter()
-                .enumerate()
-                .filter(|(i, l)| matches!(l, Line::Order { .. }) && !refused.contains(&(i + 1)))
-                .map(|(_, l)| l.clone())
-                .collect();
-        }
-        // To a new file, then in place of the old one, so that a stop
-        // part way leaves the old journal whole.
-        let path = self.folder.join(JOURNAL_FILE);
-        let new = self.folder.join("orders.jsonl.new");
-        let text: String = self.lines.iter().map(|l| l.to_json() + "\n").collect();
-        let mut file = File::create(&new)
-            .map_err(|e| Failure::Other(format!("could not write {}: {e}", new.display())))?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        std::fs::rename(&new, &path)
-            .map_err(|e| Failure::Other(format!("could not replace {}: {e}", path.display())))?;
-        self.tail = Tail::Whole;
-        Ok(true)
-    }
-
-    /// The moment of the last line in the journal, if it has one.
-    pub fn last_written(&self) -> Option<Time> {
-        self.lines.last().map(Line::at)
-    }
-
-    /// Opens the journal to add lines to it.
-    fn journal(&self) -> Result<Journal, Failure> {
-        let path = self.folder.join(JOURNAL_FILE);
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .map_err(|e| Failure::Other(format!("could not open {}: {e}", path.display())))?;
-        Ok(Journal {
-            file,
-            last: self.lines.last().cloned(),
-        })
-    }
-}
-
-/// Takes a world's lock, so that no other program runs it while this one
-/// does. The lock lasts as long as the file it returns is open.
-fn lock(folder: &Path) -> Result<File, Failure> {
-    let path = folder.join(LOCK_FILE);
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-        .map_err(|e| Failure::Other(format!("could not open {}: {e}", path.display())))?;
-    match file.try_lock() {
-        Ok(()) => Ok(file),
-        Err(TryLockError::WouldBlock) => Err(Failure::Other(format!(
-            "{} is running already, in another window or program: stop that one first",
-            folder.display()
-        ))),
-        Err(TryLockError::Error(e)) => Err(Failure::Other(format!(
-            "could not lock {}: {e}",
-            path.display()
-        ))),
-    }
-}
-
-/// Reads a journal's text. A last line cut off part way, which a stop
-/// while it was written leaves, is left out: the program wrote it down
-/// as it took the order, and stopped before the order was on the disk.
-fn read_journal(text: &str) -> Result<(Vec<Line>, Tail), String> {
-    let tail = if text.is_empty() || text.ends_with('\n') {
-        Tail::Whole
-    } else {
-        Tail::NoBreak
-    };
-    match journal::read(text) {
-        Ok(lines) => Ok((lines, tail)),
-        Err(e) if tail == Tail::NoBreak => {
-            let whole = &text[..text.rfind('\n').map_or(0, |i| i + 1)];
-            match journal::read(whole) {
-                Ok(lines) => Ok((lines, Tail::Cut)),
-                Err(_) => Err(e.to_string()),
-            }
-        }
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-/// The journal, open for adding lines.
-struct Journal {
-    file: File,
-    /// The last line in it.
-    last: Option<Line>,
-}
-
-impl Journal {
-    /// Adds a line, and makes sure it is on the disk before going on.
-    fn add(&mut self, line: Line) -> Result<(), Failure> {
-        self.file.write_all((line.to_json() + "\n").as_bytes())?;
-        self.file.sync_data()?;
-        self.last = Some(line);
-        Ok(())
-    }
-
-    /// Adds a check on the world's history now, unless the last line is
-    /// the same check: a world that has ended, or waits for its start,
-    /// needs only one.
-    fn check(&mut self, world: &World) -> Result<(), Failure> {
-        let line = Line::Check {
-            at: world.now(),
-            check: world.check(),
-        };
-        if self.last.as_ref() == Some(&line) {
-            return Ok(());
-        }
-        self.add(line)
-    }
-}
-
-/// Seconds since 1970 now, in UTC.
-fn real_now() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
-
 /// `world new`: makes a world's folder.
 pub fn new(args: &NewArgs, out: &mut impl Write) -> Result<(), Failure> {
-    let path = args.folder.join(WORLD_FILE);
-    if path.exists() || args.folder.join(JOURNAL_FILE).exists() {
-        return Err(Failure::Other(format!(
-            "{} holds a world already; give a new folder",
-            args.folder.display()
-        )));
-    }
-    if args.speed == 0 {
-        return Err(Failure::Other("--speed must be at least 1".into()));
-    }
-    let scenario_path = std::path::absolute(&args.scenario)
-        .map_err(|e| Failure::Other(format!("could not find {}: {e}", args.scenario.display())))?;
-    if !field::is_terrain_scenario(&scenario_path)? {
-        return Err(Failure::Other(format!(
-            "{} is a scenario on sectors; a world plays a scenario on a terrain map",
-            args.scenario.display()
-        )));
-    }
-    let scenario = Scenario::load(&scenario_path).map_err(other)?;
     let began = match &args.begins {
         Some(text) => parse_utc(text).map_err(|e| Failure::Other(format!("--begins: {e}")))?,
         None => real_now().floor() as i64,
     };
-    let file = WorldFile {
-        scenario: scenario_path,
-        began: format_utc(began),
+    let scenario = folder::make(&NewWorld {
+        scenario: &args.scenario,
+        folder: &args.folder,
         speed: args.speed,
-    };
-    std::fs::create_dir_all(&args.folder)
-        .map_err(|e| Failure::Other(format!("could not make {}: {e}", args.folder.display())))?;
-    let text = format!(
-        "# An Olive Drab world, made by `olive-drab world new`. It plays the\n\
-         # scenario named here from the real moment `began` on, `speed` world\n\
-         # seconds to each real second. orders.jsonl beside it is its journal:\n\
-         # every order given while it ran, and checks on its history.\n\
-         {}",
-        toml::to_string(&file).map_err(other)?
-    );
-    std::fs::write(&path, text)
-        .map_err(|e| Failure::Other(format!("could not write {}: {e}", path.display())))?;
-    File::create(args.folder.join(JOURNAL_FILE))?;
-
+        began,
+        scripted: args.scripted.clone(),
+    })?;
     let span = scenario.end.seconds_since(scenario.start);
     let ends = began + i64::from(span.div_ceil(args.speed));
     writeln!(
@@ -388,6 +98,21 @@ pub fn new(args: &NewArgs, out: &mut impl Write) -> Result<(), Failure> {
         clock::format(scenario.end),
         readable_utc(ends)
     )?;
+    match args.scripted.as_deref() {
+        None => {}
+        Some([]) => writeln!(
+            out,
+            "It plays none of the scenario's scripted orders: its players give them all."
+        )?,
+        Some(sides) => {
+            let sides: Vec<String> = sides.iter().map(|s| s.to_string()).collect();
+            writeln!(
+                out,
+                "It plays only {}'s scripted orders.",
+                sides.join(" and ")
+            )?;
+        }
+    }
     writeln!(
         out,
         "Run it with: olive-drab world run {}",
@@ -399,76 +124,17 @@ pub fn new(args: &NewArgs, out: &mut impl Write) -> Result<(), Failure> {
 /// Opens a world and catches it up to the real moment `real`: plays its
 /// journal again, then moves its clock on. Says what that took. With
 /// `write`, it also tidies the journal where it needs it.
-fn open_and_catch_up(
+pub fn open_and_catch_up(
     args: &WorldArgs,
     real: f64,
     write: bool,
     out: &mut impl Write,
 ) -> Result<(Saved, World), Failure> {
-    let started = Instant::now();
-    let mut saved = Saved::open(&args.folder)?;
-    let (mut world, replayed) = saved.resume(args.accept_changes)?;
-    for (n, reason) in &replayed.refused {
-        writeln!(
-            out,
-            "The order on journal line {n} is left out: the world now refuses it: {reason}."
-        )?;
+    let caught = folder::catch_up(&args.folder, args.accept_changes, real, write)?;
+    for note in &caught.notes {
+        writeln!(out, "{note}")?;
     }
-    if replayed.differed > 0 {
-        writeln!(
-            out,
-            "The world's history is taken as it now plays out: {} of its checks differed.",
-            replayed.differed
-        )?;
-    }
-    if saved.tail == Tail::Cut {
-        writeln!(
-            out,
-            "The journal's last line was cut off when the program stopped as it wrote it; it is left out."
-        )?;
-    }
-    if write && saved.tidy(&replayed)? {
-        writeln!(out, "The journal is written again to match.")?;
-    }
-    let last = saved.last_written();
-    let to = saved.world_time(world.scenario(), real);
-    world.advance_to(to);
-    let took = started.elapsed().as_secs_f64();
-    if last.is_some() {
-        writeln!(
-            out,
-            "{}: played again from its journal in {took:.1} s: {}, and {} on its history that matched.",
-            world.name(),
-            count(replayed.orders, "order"),
-            count(replayed.checks, "check"),
-        )?;
-    } else {
-        writeln!(
-            out,
-            "{}: loaded in {took:.1} s, with no orders yet.",
-            world.name()
-        )?;
-    }
-    match last {
-        Some(t) if world.now() > t => writeln!(
-            out,
-            "Its clock reads {}: {} of world time passed since it last ran, at {}.",
-            clock::format(world.now()),
-            duration(f64::from(world.now().seconds_since(t))),
-            clock::format(t)
-        )?,
-        _ => writeln!(out, "Its clock reads {}.", clock::format(world.now()))?,
-    }
-    Ok((saved, world))
-}
-
-/// A number of things: `1 order`, `2 orders`.
-fn count(n: usize, thing: &str) -> String {
-    if n == 1 {
-        format!("1 {thing}")
-    } else {
-        format!("{n} {thing}s")
-    }
+    Ok((caught.saved, caught.world))
 }
 
 /// `world show`: catches the world up to now, and prints its log, its
@@ -479,7 +145,7 @@ pub fn show(args: &WorldArgs, out: &mut impl Write) -> Result<(), Failure> {
     warn_if_stuck(&world, &mut BTreeSet::new(), out)?;
     writeln!(out)?;
     let run = RunArgs {
-        scenario: saved.file.scenario.clone(),
+        scenario: saved.scenario_path().to_path_buf(),
         seed: None,
         side: args.side,
         json: args.json.clone(),
@@ -493,7 +159,7 @@ pub fn show(args: &WorldArgs, out: &mut impl Write) -> Result<(), Failure> {
 pub fn run(args: &WorldArgs, out: &mut impl Write) -> Result<(), Failure> {
     // Before anything is read or written: another program may be running
     // the world now.
-    let _lock = lock(&args.folder)?;
+    let _lock = folder::lock(&args.folder)?;
     let (saved, mut world) = open_and_catch_up(args, real_now(), true, out)?;
     let (tx, input) = mpsc::channel();
     std::thread::spawn(move || {
@@ -510,7 +176,7 @@ pub fn run(args: &WorldArgs, out: &mut impl Write) -> Result<(), Failure> {
 /// A live session: moves the world on with the real clock, prints what
 /// the side may see as it happens, and takes orders from `input`. Every
 /// order taken goes into the journal at once; a check goes in every
-/// [`CHECK_EVERY_S`] world seconds, and when the session ends. When the
+/// [`folder::CHECK_EVERY_S`] world seconds, and when the session ends. When the
 /// input closes, the world runs on without orders until it ends. The
 /// caller holds the world's lock.
 fn session(
@@ -647,11 +313,6 @@ fn warn_if_stuck(
     Ok(())
 }
 
-/// The first moment after `t` on a whole [`CHECK_EVERY_S`].
-fn next_check_after(t: Time) -> Time {
-    Time::from_seconds((t.seconds() / CHECK_EVERY_S + 1) * CHECK_EVERY_S)
-}
-
 /// Prints the log's entries from `shown` on that the side may see, or
 /// all of them, and moves `shown` past them.
 fn print_new(
@@ -745,7 +406,7 @@ the world is saved. A line of JSON works too:
 
 /// A line typed into a running world.
 #[derive(Debug, PartialEq)]
-enum Command {
+pub(crate) enum Command {
     Nothing,
     Help,
     Quit,
@@ -816,7 +477,7 @@ fn named<T: serde::de::DeserializeOwned>(word: &str, what: &str) -> Result<T, St
 }
 
 /// Reads a typed line.
-fn parse_command(line: &str) -> Result<Command, String> {
+pub(crate) fn parse_command(line: &str) -> Result<Command, String> {
     let line = line.trim();
     if line.starts_with('{') {
         let order: OrderJson = serde_json::from_str(line).map_err(|e| e.to_string())?;
@@ -975,76 +636,14 @@ fn parse_command(line: &str) -> Result<Command, String> {
     Ok(Command::Order(side, order))
 }
 
-/// Seconds since 1970 of an RFC 3339 time, such as
-/// `2026-12-07T13:00:00Z` or `2026-12-08T08:00:00+01:00`. The seconds may
-/// be left out, and a space may stand for the `T`.
-pub fn parse_utc(text: &str) -> Result<i64, String> {
-    let bad = || format!("\"{text}\" is not a time like 2026-12-08T08:00:00+01:00");
-    let number = |s: &str| s.parse::<i64>().map_err(|_| bad());
-    let (date, rest) = text.trim().split_at_checked(10).ok_or_else(bad)?;
-    let date: Vec<&str> = date.split('-').collect();
-    let [y, m, d] = date[..] else {
-        return Err(bad());
-    };
-    let (y, m, d) = (number(y)?, number(m)?, number(d)?);
-    let rest = rest.strip_prefix(['T', 't', ' ']).ok_or_else(bad)?;
-    // The zone: Z, or an offset from UTC.
-    let (time, offset) = if let Some(time) = rest.strip_suffix(['Z', 'z']) {
-        (time, 0)
-    } else {
-        let at = rest.rfind(['+', '-']).ok_or_else(bad)?;
-        let (time, zone) = rest.split_at(at);
-        let (h, min) = zone[1..].split_once(':').ok_or_else(bad)?;
-        let (h, min) = (number(h)?, number(min)?);
-        if h > 23 || min > 59 {
-            return Err(bad());
-        }
-        let sign = if zone.starts_with('-') { -1 } else { 1 };
-        (time, sign * (h * 3600 + min * 60))
-    };
-    let hms: Vec<&str> = time.split(':').collect();
-    let (h, min, s) = match hms[..] {
-        [h, min] => (number(h)?, number(min)?, 0),
-        [h, min, s] => (number(h)?, number(min)?, number(s)?),
-        _ => return Err(bad()),
-    };
-    if !(1..=12).contains(&m) || h > 23 || min > 59 || s > 59 {
-        return Err(bad());
-    }
-    let (m, d) = (m as u32, u32::try_from(d).map_err(|_| bad())?);
-    let first = days_from_civil(y, m, 1);
-    let next = if m == 12 {
-        days_from_civil(y + 1, 1, 1)
-    } else {
-        days_from_civil(y, m + 1, 1)
-    };
-    if d == 0 || i64::from(d) > next - first {
-        return Err(bad());
-    }
-    Ok(days_from_civil(y, m, d) * 86_400 + h * 3600 + min * 60 + s - offset)
-}
-
-/// Seconds since 1970 as RFC 3339 text in UTC: `2026-12-07T13:00:00Z`.
-pub fn format_utc(t: i64) -> String {
-    let (y, m, d) = civil_from_days(t.div_euclid(86_400));
-    let s = t.rem_euclid(86_400);
-    format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
-        s / 3600,
-        s / 60 % 60,
-        s % 60
-    )
-}
-
-/// Seconds since 1970 as people read them: `2026-12-07 13:00:00 UTC`.
-fn readable_utc(t: i64) -> String {
-    format_utc(t).replace('T', " ").replace('Z', " UTC")
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::path::Path;
 
+    use olive_drab_server::folder::{JOURNAL_FILE, format_utc, lock};
+    use olive_drab_sim::field::Scenario;
+    use olive_drab_sim::field::journal;
     use olive_drab_sim::units::Strength;
 
     use super::*;
@@ -1091,6 +690,7 @@ mod tests {
                 folder: folder.to_path_buf(),
                 speed,
                 begins: Some(format_utc(began)),
+                scripted: None,
             },
             &mut out,
         )
@@ -1108,35 +708,6 @@ mod tests {
                 Line::Check { .. } => "check",
             })
             .collect()
-    }
-
-    #[test]
-    fn utc_times_read_and_write() {
-        assert_eq!(parse_utc("1970-01-01T00:00:00Z"), Ok(0));
-        let t = parse_utc("2026-12-07T13:00:00Z").expect("a time");
-        assert_eq!(format_utc(t), "2026-12-07T13:00:00Z");
-        assert_eq!(parse_utc("2026-12-07 14:00+01:00"), Ok(t));
-        assert_eq!(parse_utc("2026-12-07t08:00:00-05:00"), Ok(t));
-        assert_eq!(readable_utc(t), "2026-12-07 13:00:00 UTC");
-        assert_eq!(
-            parse_utc("2028-02-29T00:00:00Z").map(format_utc),
-            Ok("2028-02-29T00:00:00Z".into())
-        );
-        for bad in [
-            "2026-12-07",
-            "2026-12-07T13:00",
-            "2026-02-29T13:00:00Z",
-            "2026-13-01T13:00:00Z",
-            "2026-00-01T13:00:00Z",
-            "2026-12-00T13:00:00Z",
-            "2026-12-07T24:00:00Z",
-            "2026-12-07T13:00:00+25:00",
-            "2026-12-07T13:00:00:00Z",
-            "7 December",
-        ] {
-            assert!(parse_utc(bad).is_err(), "{bad}");
-        }
-        assert_eq!(format_utc(-1), "1969-12-31T23:59:59Z");
     }
 
     #[test]
@@ -1261,6 +832,7 @@ mod tests {
                 folder: folder.clone(),
                 speed: 1,
                 begins: None,
+                scripted: None,
             },
             &mut Vec::new(),
         )
@@ -1275,6 +847,7 @@ mod tests {
                 folder: scratch("sectors"),
                 speed: 1,
                 begins: None,
+                scripted: None,
             },
             &mut Vec::new(),
         )

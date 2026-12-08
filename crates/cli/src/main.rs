@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! `olive-drab`: runs a scenario headless and prints its event log, runs
-//! a world live and saves it as it goes, and answers questions about a
-//! map's ground and the routes over it.
+//! a world live and saves it as it goes, serves a world to players over
+//! the network and joins one, and answers questions about a map's ground
+//! and the routes over it.
 //!
 //! ```text
 //! olive-drab run <scenario.toml> [--seed N] [--side nato|russia] [--json FILE] [--replay FILE]
-//! olive-drab world new <scenario.toml> <folder> [--speed N] [--begins TIME]
+//! olive-drab world new <scenario.toml> <folder> [--speed N] [--begins TIME] [--script all|none|nato|russia]
 //! olive-drab world run <folder> [--side nato|russia] [--accept-changes]
 //! olive-drab world show <folder> [--side nato|russia] [--json FILE] [--replay FILE] [--accept-changes]
+//! olive-drab world serve <folder> [--listen ADDRESS] [--accept-changes]
+//! olive-drab world invite <folder> nato|russia [--units N1,N2] [--name NAME]
+//! olive-drab world invite <folder> --seat NAME
+//! olive-drab world seats <folder>
+//! olive-drab join <address> --invite CODE|--token TOKEN [--player NAME] [--bot] [--record FILE]
 //! olive-drab at <grid reference> [--map DIR]
 //! olive-drab between <grid reference> to <grid reference> [--eye M] [--target M] [--map DIR]
 //! olive-drab route <grid reference> to <grid reference> [--as TYPE] [--via REF] [--weather KIND] [--map DIR] [--stats FILE]
@@ -15,6 +21,8 @@
 
 mod field;
 mod ground;
+mod host;
+mod join;
 mod live;
 mod replay;
 
@@ -28,7 +36,11 @@ use olive_drab_sim::units::Side;
 use olive_drab_sim::{GameResult, Scenario, World, clock};
 use olive_drab_terrain::query::EYE_M;
 
+use olive_drab_server::client::Join;
+
 use crate::field::RouteArgs;
+use crate::host::{Invite, InviteArgs, ServeArgs};
+use crate::join::JoinArgs;
 use crate::live::{NewArgs, WorldArgs};
 
 const USAGE: &str = "\
@@ -36,7 +48,7 @@ Usage:
   olive-drab run <scenario.toml> [--seed N] [--side SIDE] [--json FILE] [--replay FILE]
       Run a scenario headless, from its start to its end, and print the
       event log. A scenario on sectors or on a terrain map both work.
-  olive-drab world new <scenario.toml> <folder> [--speed N] [--begins TIME]
+  olive-drab world new <scenario.toml> <folder> [options]
       Make a world in a folder of its own: it plays a scenario on a
       terrain map live, a second of world time to each real second, and
       saves as it goes.
@@ -48,6 +60,25 @@ Usage:
   olive-drab world show <folder> [options]
       Catch a world up to now, and print its log, its units and its
       objectives, as run does for a scenario. It changes nothing.
+  olive-drab world serve <folder> [--listen ADDRESS] [--accept-changes]
+      Serve a world to its players over the network: catch it up, then
+      run it for the players who join, each in a seat on one side. The
+      window says who comes and goes, never what happens in the world.
+      Type help there for what it takes, and quit to stop.
+  olive-drab world invite <folder> <side> [--units UNITS] [--name NAME]
+      Add a seat to a world, for a side's units, and print its invite
+      code. A player joins with the code once.
+  olive-drab world invite <folder> --seat NAME
+      Give a seat a new invite code; its old code and token stop working.
+  olive-drab world seats <folder>
+      List a world's seats: who holds each, or its invite code.
+  olive-drab join <address> --invite CODE [--player NAME] [--bot] [--record FILE]
+  olive-drab join <address> --token TOKEN [--bot] [--record FILE]
+      Join a served world, at an address such as ws://100.64.0.7:7820:
+      take a seat with an invite code the first time, and with the token
+      the server gives for it after that. Print what the seat's side
+      learns as it learns it, and send the orders typed for the seat's
+      units. Type help there for how to write them, and quit to leave.
   olive-drab at <grid reference> [--map DIR]
       Say what is at a point of a map: the ground's height and slope, what
       covers it, any building or water, and the roads, sites and places
@@ -79,15 +110,39 @@ Options for world:
                  default is 1.
   --begins TIME  For new: the real moment the scenario's start time comes,
                  such as 2026-12-08T08:00:00+01:00. The default is now.
+  --script SIDES For new: whose scripted orders the world plays: all, the
+                 default, none, nato or russia. Leave out a side that
+                 players command.
   --side SIDE    Show only what one commander sees: nato or russia. For
                  run, take orders only for that side.
   --accept-changes
                  Carry on when the world's history has changed since it
                  ran, because the engine, the map or the rules changed:
-                 its orders play out as the world now plays them. For run,
-                 the journal is written again to match.
+                 its orders play out as the world now plays them. For run
+                 and serve, the journal is written again to match.
   --json FILE    For show: as for run.
   --replay FILE  For show: as for run, up to now.
+  --listen ADDRESS
+                 For serve: where to take connections, as ADDRESS:PORT,
+                 or a port alone. The default, 127.0.0.1:7820, takes them
+                 from this computer only. 0.0.0.0:7820 takes them from
+                 every network the computer is on: use it only on a
+                 private network, such as Tailscale.
+  --units UNITS  For invite: the units the seat commands, such as
+                 N1,N2,N3. The default is every unit of the side.
+  --name NAME    For invite: the seat's name. The default is the side and
+                 a number, such as NATO 1.
+  --seat NAME    For invite: give this seat a new invite code.
+
+Options for join:
+  --invite CODE  The invite code the host gave, such as QF7M-2KXD-9TWB.
+  --token TOKEN  The token the server gave for the code, to take the seat
+                 again.
+  --player NAME  Your name, for the host's list of seats.
+  --bot          Let a bot play the seat until the world ends, then say
+                 what it did.
+  --record FILE  Also write every message from the server to FILE, one
+                 JSON object a line.
 
 Options for at and between:
   --map DIR      The map to read: a terrain package folder. The default
@@ -135,6 +190,10 @@ enum Command {
     WorldNew(NewArgs),
     WorldRun(WorldArgs),
     WorldShow(WorldArgs),
+    WorldServe(ServeArgs),
+    WorldInvite(InviteArgs),
+    WorldSeats(PathBuf),
+    Join(JoinArgs),
 }
 
 #[derive(Debug, PartialEq)]
@@ -155,6 +214,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         "at" | "between" => parse_ground(&command, args),
         "route" => parse_route(args),
         "world" => parse_world(args),
+        "join" => parse_join(args),
         other => Err(format!("unknown command \"{other}\"")),
     }
 }
@@ -169,14 +229,31 @@ fn side_arg(value: Option<String>) -> Result<Side, String> {
     }
 }
 
-/// Reads `world new`, `world run` and `world show`.
+/// Reads `--script`'s value: the sides whose scripted orders a world
+/// plays, `None` for every side's.
+fn script_arg(value: Option<String>) -> Result<Option<Vec<Side>>, String> {
+    let value = value.ok_or("--script needs all, none, nato or russia")?;
+    match value.as_str() {
+        "all" => Ok(None),
+        "none" => Ok(Some(Vec::new())),
+        "nato" => Ok(Some(vec![Side::Nato])),
+        "russia" => Ok(Some(vec![Side::Russia])),
+        _ => Err(format!(
+            "\"{value}\" is not whose script to play: use all, none, nato or russia"
+        )),
+    }
+}
+
+/// Reads `world new`, `run`, `show`, `serve`, `invite` and `seats`.
 fn parse_world(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
     let what = args
         .next()
-        .ok_or("give world new, world run or world show")?;
+        .ok_or("give world new, world run, world show, world serve, world invite or world seats")?;
     let mut paths = Vec::new();
-    let (mut speed, mut begins) = (1, None);
+    let (mut speed, mut begins, mut scripted) = (1, None, None);
     let (mut side, mut accept_changes, mut json, mut replay) = (None, false, None, None);
+    let mut listen = host::DEFAULT_LISTEN.to_string();
+    let (mut units, mut name, mut seat) = (Vec::new(), None, None);
     let file = |value: Option<String>, option: &str| {
         value
             .map(PathBuf::from)
@@ -184,10 +261,10 @@ fn parse_world(mut args: impl Iterator<Item = String>) -> Result<Command, String
     };
     match what.as_str() {
         "-h" | "--help" => return Ok(Command::Help),
-        "new" | "run" | "show" => {}
+        "new" | "run" | "show" | "serve" | "invite" | "seats" => {}
         other => {
             return Err(format!(
-                "unknown world command \"{other}\"; use new, run or show"
+                "unknown world command \"{other}\"; use new, run, show, serve, invite or seats"
             ));
         }
     }
@@ -208,42 +285,158 @@ fn parse_world(mut args: impl Iterator<Item = String>) -> Result<Command, String
                         .ok_or("--begins needs a time, such as 2026-12-08T08:00:00+01:00")?,
                 );
             }
+            ("new", "--script") => scripted = script_arg(args.next())?,
             ("run" | "show", "--side") => side = Some(side_arg(args.next())?),
-            ("run" | "show", "--accept-changes") => accept_changes = true,
+            ("run" | "show" | "serve", "--accept-changes") => accept_changes = true,
             ("show", "--json") => json = Some(file(args.next(), "--json")?),
             ("show", "--replay") => replay = Some(file(args.next(), "--replay")?),
+            ("serve", "--listen") => {
+                let value = args
+                    .next()
+                    .ok_or("--listen needs an address, such as 0.0.0.0:7820")?;
+                listen = host::listen_arg(&value)?;
+            }
+            ("invite", "--units") => {
+                let value = args.next().ok_or("--units needs units, such as N1,N2,N3")?;
+                units.extend(
+                    value
+                        .split(|c: char| c == ',' || c.is_whitespace())
+                        .filter(|u| !u.is_empty())
+                        .map(String::from),
+                );
+            }
+            ("invite", "--name") => name = Some(args.next().ok_or("--name needs the seat's name")?),
+            ("invite", "--seat") => seat = Some(args.next().ok_or("--seat needs a seat's name")?),
             (_, other) if other.starts_with('-') => {
                 return Err(format!("unknown option \"{other}\" for world {what}"));
             }
-            (_, path) => paths.push(PathBuf::from(path)),
+            (_, path) => paths.push(path.to_string()),
         }
     }
     if what == "new" {
-        let [scenario, folder]: [PathBuf; 2] = paths
+        let [scenario, folder]: [String; 2] = paths
             .try_into()
             .map_err(|_| "world new needs a scenario file and a folder for the world")?;
         return Ok(Command::WorldNew(NewArgs {
-            scenario,
-            folder,
+            scenario: PathBuf::from(scenario),
+            folder: PathBuf::from(folder),
             speed,
             begins,
+            scripted,
         }));
     }
-    let [folder]: [PathBuf; 1] = paths
+    if what == "invite" {
+        let mut paths = paths.into_iter();
+        let folder = paths
+            .next()
+            .ok_or("world invite needs a world's folder, then a side")?;
+        let side_word = paths.next();
+        if paths.next().is_some() {
+            return Err("world invite takes a world's folder and a side, and no more".into());
+        }
+        let what = match (side_word, seat) {
+            (Some(word), None) => Invite::New {
+                side: side_arg(Some(word))?,
+                units,
+                name,
+            },
+            (None, Some(seat)) if units.is_empty() && name.is_none() => Invite::Reopen { seat },
+            (None, Some(_)) => {
+                return Err(
+                    "--seat gives a seat a new invite code; --units and --name go with a side, for a new seat"
+                        .into(),
+                );
+            }
+            (None, None) => {
+                return Err(
+                    "world invite needs a side, nato or russia, for a new seat, or --seat and a seat's name"
+                        .into(),
+                );
+            }
+            (Some(_), Some(_)) => {
+                return Err(
+                    "give world invite a side for a new seat, or --seat for a new code: not both"
+                        .into(),
+                );
+            }
+        };
+        return Ok(Command::WorldInvite(InviteArgs {
+            folder: PathBuf::from(folder),
+            what,
+        }));
+    }
+    let [folder]: [String; 1] = paths
         .try_into()
         .map_err(|_| format!("world {what} needs one world's folder"))?;
-    let args = WorldArgs {
-        folder,
-        side,
-        accept_changes,
-        json,
-        replay,
-    };
-    Ok(if what == "run" {
-        Command::WorldRun(args)
-    } else {
-        Command::WorldShow(args)
+    let folder = PathBuf::from(folder);
+    Ok(match what.as_str() {
+        "serve" => Command::WorldServe(ServeArgs {
+            folder,
+            listen,
+            accept_changes,
+        }),
+        "seats" => Command::WorldSeats(folder),
+        _ => {
+            let args = WorldArgs {
+                folder,
+                side,
+                accept_changes,
+                json,
+                replay,
+            };
+            if what == "run" {
+                Command::WorldRun(args)
+            } else {
+                Command::WorldShow(args)
+            }
+        }
     })
+}
+
+/// Reads `join`.
+fn parse_join(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let (mut address, mut invite, mut token, mut player) = (None, None, None, None);
+    let (mut bot, mut record) = (false, None);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--invite" => invite = Some(args.next().ok_or("--invite needs the invite code")?),
+            "--token" => token = Some(args.next().ok_or("--token needs the token")?),
+            "--player" => player = Some(args.next().ok_or("--player needs your name")?),
+            "--bot" => bot = true,
+            "--record" => {
+                record = Some(PathBuf::from(
+                    args.next().ok_or("--record needs a file name")?,
+                ));
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option \"{other}\" for join"));
+            }
+            word => {
+                if address.replace(word.to_string()).is_some() {
+                    return Err("give join one server's address".into());
+                }
+            }
+        }
+    }
+    let address = address.ok_or("join needs the server's address, such as ws://100.64.0.7:7820")?;
+    let how = match (invite, token) {
+        (Some(code), None) => Join::Invite(code),
+        (None, Some(token)) => Join::Token(token),
+        _ => {
+            return Err(
+                "join with --invite CODE the first time, or --token TOKEN after it: one of them"
+                    .into(),
+            );
+        }
+    };
+    Ok(Command::Join(JoinArgs {
+        address,
+        how,
+        player,
+        bot,
+        record,
+    }))
 }
 
 fn parse_run(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -455,6 +648,10 @@ fn main() -> ExitCode {
         Command::WorldNew(args) => live::new(args, &mut out),
         Command::WorldRun(args) => live::run(args, &mut out),
         Command::WorldShow(args) => live::show(args, &mut out),
+        Command::WorldServe(args) => host::serve(args, &mut out),
+        Command::WorldInvite(args) => host::invite(args, &mut out),
+        Command::WorldSeats(folder) => host::seats(folder, &mut out),
+        Command::Join(args) => join::join(args, &mut out),
         Command::Help => Ok(()),
     }
     .and_then(|()| out.flush().map_err(Failure::Io));
@@ -478,6 +675,12 @@ enum Failure {
 impl From<io::Error> for Failure {
     fn from(e: io::Error) -> Failure {
         Failure::Io(e)
+    }
+}
+
+impl From<olive_drab_server::Error> for Failure {
+    fn from(e: olive_drab_server::Error) -> Failure {
+        Failure::Other(e.to_string())
     }
 }
 
@@ -650,6 +853,7 @@ mod tests {
                 folder: PathBuf::from("worlds/sejny"),
                 speed: 60,
                 begins: Some("2026-12-08T08:00:00+01:00".into()),
+                scripted: None,
             })
         );
         assert_eq!(
@@ -671,7 +875,7 @@ mod tests {
         assert_eq!(args.replay, Some(PathBuf::from("r.html")));
 
         let error = |line: &str| parse(line).unwrap_err();
-        assert!(error("world").contains("world new, world run or world show"));
+        assert!(error("world").contains("world serve, world invite or world seats"));
         assert!(error("world start x").contains("\"start\""));
         assert!(error("world new day.toml").contains("a scenario file and a folder"));
         assert!(error("world new day.toml w --speed 0").contains("\"0\" is not a speed"));
@@ -680,6 +884,101 @@ mod tests {
         assert!(error("world run w --replay r.html").contains("\"--replay\" for world run"));
         assert!(error("world new day.toml w --side nato").contains("\"--side\" for world new"));
         assert_eq!(parse("world run --help").unwrap(), Command::Help);
+    }
+
+    #[test]
+    fn world_reads_serve_invite_and_seats() {
+        let folder = || PathBuf::from("worlds/sejny");
+        assert_eq!(
+            parse("world serve worlds/sejny").unwrap(),
+            Command::WorldServe(ServeArgs {
+                folder: folder(),
+                listen: host::DEFAULT_LISTEN.into(),
+                accept_changes: false,
+            })
+        );
+        assert_eq!(
+            parse("world serve worlds/sejny --listen 0.0.0.0:7821 --accept-changes").unwrap(),
+            Command::WorldServe(ServeArgs {
+                folder: folder(),
+                listen: "0.0.0.0:7821".into(),
+                accept_changes: true,
+            })
+        );
+        assert_eq!(
+            parse("world invite worlds/sejny nato --units N1,N2 --units N3 --name A").unwrap(),
+            Command::WorldInvite(InviteArgs {
+                folder: folder(),
+                what: Invite::New {
+                    side: Side::Nato,
+                    units: vec!["N1".into(), "N2".into(), "N3".into()],
+                    name: Some("A".into()),
+                },
+            })
+        );
+        assert_eq!(
+            parse("world invite worlds/sejny --seat A").unwrap(),
+            Command::WorldInvite(InviteArgs {
+                folder: folder(),
+                what: Invite::Reopen { seat: "A".into() },
+            })
+        );
+        assert_eq!(
+            parse("world seats worlds/sejny").unwrap(),
+            Command::WorldSeats(folder())
+        );
+        let scripted = |line: &str| match parse(line).unwrap() {
+            Command::WorldNew(args) => args.scripted,
+            other => panic!("not a new world: {other:?}"),
+        };
+        assert_eq!(scripted("world new day.toml w"), None);
+        assert_eq!(scripted("world new day.toml w --script all"), None);
+        assert_eq!(scripted("world new day.toml w --script none"), Some(vec![]));
+        assert_eq!(
+            scripted("world new day.toml w --script russia"),
+            Some(vec![Side::Russia])
+        );
+
+        let error = |line: &str| parse(line).unwrap_err();
+        assert!(error("world invite w").contains("needs a side"));
+        assert!(error("world invite w nato --seat A").contains("not both"));
+        assert!(error("world invite w --seat A --name B").contains("go with a side"));
+        assert!(error("world invite w elves").contains("\"elves\" is not a side"));
+        assert!(error("world invite w nato x").contains("and no more"));
+        assert!(error("world serve w --listen everywhere").contains("\"everywhere\""));
+        assert!(error("world serve w --side nato").contains("\"--side\" for world serve"));
+        assert!(error("world new d w --script some").contains("\"some\" is not whose script"));
+        assert!(error("world seats").contains("one world's folder"));
+    }
+
+    #[test]
+    fn join_reads_its_address_and_seat() {
+        assert_eq!(
+            parse("join ws://100.64.0.7:7820 --invite QF7M-2KXD-9TWB --player Alex").unwrap(),
+            Command::Join(JoinArgs {
+                address: "ws://100.64.0.7:7820".into(),
+                how: Join::Invite("QF7M-2KXD-9TWB".into()),
+                player: Some("Alex".into()),
+                bot: false,
+                record: None,
+            })
+        );
+        let Command::Join(args) =
+            parse("join 127.0.0.1:7820 --token abc --bot --record r.jsonl").unwrap()
+        else {
+            panic!("not a join");
+        };
+        assert_eq!(args.how, Join::Token("abc".into()));
+        assert!(args.bot);
+        assert_eq!(args.record, Some(PathBuf::from("r.jsonl")));
+
+        let error = |line: &str| parse(line).unwrap_err();
+        assert!(error("join --invite X").contains("the server's address"));
+        assert!(error("join a b --invite X").contains("one server's address"));
+        assert!(error("join a").contains("one of them"));
+        assert!(error("join a --invite X --token Y").contains("one of them"));
+        assert!(error("join a --invite").contains("--invite needs"));
+        assert!(error("join a --invite X --side nato").contains("\"--side\" for join"));
     }
 
     #[test]

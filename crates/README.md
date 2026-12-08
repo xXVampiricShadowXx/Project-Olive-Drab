@@ -11,9 +11,11 @@ is four pieces:
   a whole day: see [Move on the map](#move-on-the-map),
   [See and fight on the map](#see-and-fight-on-the-map) and
   [A day on the map](#a-day-on-the-map).
-- The **world server** tells each side's players what their side knows of
-  a running world, and nothing else, in the messages of a versioned
-  protocol: see [What a side may know](#what-a-side-may-know).
+- The **world server** runs a world for its players over the network,
+  each in a seat on one side, and tells each side's players what their
+  side knows of it, and nothing else, in the messages of a versioned
+  protocol: see [Serve a world](#serve-a-world) and
+  [What a side may know](#what-a-side-may-know).
 - The **terrain format** stores a real place's map: the height of the
   ground and of whatever stands on it, the land cover every 5 m, and every
   building, road, river and bridge. It answers questions about the
@@ -78,12 +80,19 @@ crates/
     tests/sejny_contact.rs   runs the Sejny contact script
     tests/sejny_day.rs     runs the Sejny day
     tests/sejny_week.rs    runs the Sejny week, never stuck, and resumes it from its journal
-  server/                  olive-drab-server: what each side may know, and the protocol (a library)
+  server/                  olive-drab-server: the world server, and the protocol (a library)
     src/
       lib.rs               overview
       protocol.rs          the messages between the server and a client, and their version
       view.rs              each side's view of a world, and the snapshots and updates of it
+      folder.rs            a world's folder: making it, its journal, and catching it up
+      seats.rs             seats, invite codes and tokens
+      serve.rs             the server: its connections, and the world's thread
+      client.rs            a connection to a server, as a client makes it
+      bot.rs               a bot that plays a seat
     tests/fog.rs           leak tests: a seat gets nothing its side may not know
+    tests/network.rs       joining, seats and orders over the network
+    tests/gate.rs          two bots play the Sejny day over the network, and learn nothing they may not
   cli/                     olive-drab: runs scenarios, asks the map, finds routes (a program)
     build.rs               builds the replay viewer for WebAssembly
     src/
@@ -91,6 +100,8 @@ crates/
       ground.rs            at and between
       field.rs             runs on a terrain map, and route
       live.rs              worlds that run live: world new, run and show
+      host.rs              serving a world: world serve, invite and seats
+      join.rs              joining a served world, from the console or with a bot
       replay.rs            the replay page: the map, the run's data and the viewer
       replay.html          the page's layout and look, and the loader that starts the viewer
   viewer/                  olive-drab-viewer: the replay viewer, built for WebAssembly (a library)
@@ -673,6 +684,66 @@ warning for each thing it finds, once. So does `world show`. A world is
 never stuck unless the engine has a fault, so such a warning is worth
 reporting.
 
+## Serve a world
+
+`world serve` runs a world for players who join it over the network,
+each in a **seat**: a place on one side for good, with all of that side's
+units or some of them. A seat's player learns only what their side may
+know (see [What a side may know](#what-a-side-may-know)), and orders only
+the seat's units. A world for two players, one on each side, with none
+of the scenario's scripted orders, goes:
+
+```sh
+./target/release/olive-drab world new data/scenarios/sejny-day.toml worlds/sejny --script none
+./target/release/olive-drab world invite worlds/sejny nato
+./target/release/olive-drab world invite worlds/sejny russia
+./target/release/olive-drab world serve worlds/sejny --listen 0.0.0.0:7820
+```
+
+`--script` says whose scripted orders the world plays: `all`, the
+default, `none`, `nato` or `russia`. To play NATO against the scenario's
+Russian script, make the world with `--script russia`.
+
+`world invite` adds a seat and prints its **invite code**, such as
+`QF7M-2KXD-9TWB`, to send to the player. A code takes its seat once. A
+seat is named for its side and a number, such as `NATO 1`, unless
+`--name` names it, and it commands every unit of its side unless
+`--units N1,N2,N3` gives it some. Seats may share units, so a battalion
+seat with every unit of a side can stand beside company seats.
+`world invite worlds/sejny --seat "NATO 1"` gives a seat a new code, and
+its old code and its player's token stop working. `world seats` lists
+the seats; the folder keeps them in `seats.toml`.
+
+`world serve` catches the world up, then serves it. The world runs on as
+`world run` would run it, saving as it goes. The server's window says who
+takes a seat and who leaves, and nothing that happens in the world, so
+the host can play too. Type `seats`, `invite nato`,
+`invite russia R1 R2 as 1st company` or `reopen NATO 1` there, `help` for
+all of it, and `quit` to stop. Without `--listen`, the server takes
+connections from the same computer only. With `--listen 0.0.0.0:7820`,
+it takes them from other computers too: do that only on a private
+network, such as a Tailscale network, since the connections are not
+encrypted yet.
+
+A player joins with the server's address and their code:
+
+```sh
+./target/release/olive-drab join ws://100.64.0.7:7820 --invite QF7M-2KXD-9TWB --player Alex
+```
+
+The server gives a **token** for the code, which the console prints:
+from then on the player joins with `--token` instead. A newer connection
+to a seat takes it from an older one. The console prints the side's log
+as it comes, and takes orders written as for `world run`, without the
+side: `N1 move FE 5371 9758`. `units`, `enemies`, `objectives` and
+`ways` list what the side knows now, and `quit` leaves the seat while
+the world runs on. With `--bot`, a simple bot plays the seat until the
+world ends. With `--record FILE`, every message from the server goes
+into a file too.
+
+Any program can be a client: the messages are in
+[the world server's protocol](../docs/reference/protocol.md).
+
 ## What a side may know
 
 People on both sides play a world, and each must learn only what their
@@ -706,6 +777,16 @@ test gives orders to an enemy unit that the side never sees, and checks
 that the side's messages don't change. Two more check that a side's log
 is numbered in order, and that a fresh snapshot agrees with the updates
 before it.
+
+Over the network, in [crates/server/tests/gate.rs](server/tests/gate.rs),
+two bots play the Sejny day against each other, one on each side, at an
+hour of world time each second. Every name on each side carries a tag of
+its own, and neither bot may receive the other side's tag, anything the
+other bot wrote, or the seed. Each must get its side's whole log, in
+order, and fight. In
+[crates/server/tests/network.rs](server/tests/network.rs), an order for a
+unit the seat doesn't command is refused in the same words whether the
+unit is the enemy's or doesn't exist.
 
 **What the tests changed.** They found four leaks in the engine, now
 closed:
@@ -1301,9 +1382,8 @@ and its way out run east into Lithuania or west, deeper into Poland.
 - Units that come back onto the map after leaving it, standing orders
   richer than one response, and the laws-of-war layer that fire near
   protected sites is noted for.
-- The world server's network side: a program that runs a world for its
-  players, seats locked to a side, and invite codes. What each side may
-  know, and the protocol, are built.
+- Encrypted connections to the world server (`wss://`). Until then,
+  serve a world only on a private network.
 - A simple viewer for development (Bevy), and the Godot client.
 
 ## Before a pull request
