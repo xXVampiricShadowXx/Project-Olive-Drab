@@ -748,7 +748,9 @@ the world runs on. With `--bot`, a simple bot plays the seat until the
 world ends. With `--record FILE`, every message from the server goes
 into a file too.
 
-Any program can be a client: the messages are in
+The [desktop client](../client/README.md#join-a-world) joins the same
+way, with the address and the code, and shows the side's view on the
+map. Any program can be a client: the messages are in
 [the world server's protocol](../docs/reference/protocol.md).
 
 ## What a side may know
@@ -1446,8 +1448,8 @@ and its way out run east into Lithuania or west, deeper into Poland.
   protected sites is noted for.
 - Encrypted connections to the world server (`wss://`). Until then,
   serve a world only on a private network.
-- The Godot client's world: so far it only draws the map. Joining a
-  world, and giving orders from it, come next.
+- Orders from the Godot client: so far it joins a world and shows it.
+  Giving orders from it comes next.
 
 ## Before a pull request
 

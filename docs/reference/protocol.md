@@ -90,7 +90,7 @@ seat answers a contact.
 | `type` | Fields | What it says |
 |---|---|---|
 | `welcome` | `protocol`, `server`, `world` | The server speaks the client's version. `world` is the world's name. |
-| `refused` | `reason` | The server goes no further with this connection, and says why, in words. It closes the connection after this. |
+| `refused` | `reason` | The server goes no further with this connection, and says why, in words. It closes the connection after this, with the same reason in the close frame: under the close code 1001 (going away) when the server stops, so that the client may try again later, and 1008 (policy violation) otherwise. A client may get the close frame without the `refused` ahead of it, when both arrive together. |
 | `seated` | `seat`, `token` | The client has a seat: its `name`, its `side`, and the `units` it commands, empty for every unit of its side. `token` comes only when an invite code claimed the seat: keep it, since the invite code works only once. |
 | `snapshot` | `world`, `side`, `objectives`, `protected`, `view`, `log` | Everything the seat's side knows now. |
 | `update` | `clock`, and what changed | What changed for the side since the snapshot or the last update. |

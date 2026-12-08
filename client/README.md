@@ -7,11 +7,13 @@ the Rust crates and the world server, which the
 [game code guide](../crates/README.md) explains. Keeping the client thin
 means another one could replace it without touching the game.
 
-For now it draws the Sejny map, to look around. Joining a world, seeing
-your units and enemy reports, and giving orders come next, in milestone 3
-of the [roadmap](../docs/project/roadmap.md).
+It joins a world that a world server serves, and shows it as your side
+knows it: your units and your reports of the enemy on the Sejny map, who
+holds each objective, the world's clock, and your side's log. Giving
+orders from it comes next, in milestone 3 of the
+[roadmap](../docs/project/roadmap.md).
 
-![The client showing the whole 10 km Sejny map: the town in the middle, objectives as red, orange and yellow circles, protected sites as blue squares, roads, rivers, lakes, woods and the 1 km grid](../docs/images/client-map-whole.jpg)
+![The client in a Sejny day, mid-morning: NATO's units on the map as blue symbols, three of them in contact with orange frames, objectives in blue where NATO holds them and red where Russia does, the clock, light and weather across the top, and NATO's units and log down the right](../docs/images/client-world.jpg)
 
 ## Run it
 
@@ -33,6 +35,38 @@ The client is built and checked with 4.7.2.
 2. Start Godot, choose **Import**, and pick `client/project.godot`.
 3. Press **F5**, or the play button at the top right, to run it.
 
+It opens on the join screen, over the map. **Look at the map alone**
+shows the map without a world.
+
+## Join a world
+
+A world's host serves it with `olive-drab world serve` and gives each
+player an invite code, as
+[Serve a world](../crates/README.md#serve-a-world) shows. To try it on
+your own computer, serve a Sejny day from the repository's top folder:
+
+```sh
+cargo run -p olive-drab -- world new data/scenarios/sejny-day.toml worlds/sejny --script russia
+cargo run -p olive-drab -- world invite worlds/sejny nato
+cargo run -p olive-drab -- world serve worlds/sejny
+```
+
+The second command prints an invite code, such as `QF7M-2KXD-9TWB`. In
+the client, write the server's address, `127.0.0.1` for your own
+computer, and the code, and press **Join**. The address takes the usual
+port, 7820, unless it names another, such as `100.64.0.7:7900`.
+
+The server gives the client a token for the seat, which the client keeps
+on your computer, in Godot's folder for the game's own files. The join
+screen lists the seats you have taken, so you can take one again with
+**Take it again**, after the invite code has been used. If the connection
+drops, the client takes the seat again by itself. **Leave** leaves the
+world, which runs on without you.
+
+Started from a terminal with `-- --server 127.0.0.1 --invite QF7M-2KXD-9TWB`
+after Godot's own options, and `--name Alex` if you like, the client
+joins at once.
+
 ## Controls
 
 | To | Do this |
@@ -40,12 +74,42 @@ The client is built and checked with 4.7.2.
 | Pan | Drag with any mouse button, or use the arrow keys |
 | Zoom | Turn the mouse wheel, or pinch a touchpad: the point under the pointer stays put. `+` and `-` zoom on the middle of the screen. |
 | See the whole map again | Press `Home` |
-| See what a marker is | Point at it |
+| See what a marker or a unit is | Point at it |
+| Pick a unit | Click it on the map, or in the list on the right |
+| See a unit close up | Double-click it in the list |
 
 The bottom left shows a scale bar and the grid reference under the
 pointer, to 10 m, such as `FE 5374 9773`.
 
 ![The client zoomed in on the centre of Sejny, at about a metre a pixel: streets, buildings, the river Marycha, objectives, and the name, kind and grid reference of the county office under the pointer](../docs/images/client-map-town.jpg)
+
+## What a world shows
+
+- Your side's units are blue rectangles, with what kind of unit it is
+  inside: a cross for infantry, an oval for tanks, both for infantry in
+  tracked carriers, with wheels for wheeled carriers, and a line on two
+  wheels for a truck column. Each is where it is now, and moves along its route
+  between the server's messages. A faded one has not come onto the map
+  yet. A pulsing orange frame means the unit is in contact; a small
+  square in its corner shows its strength once it is no longer fresh,
+  from yellow to red.
+- A moving unit's route is a dashed line, from where it is to where it
+  goes.
+- Your reports of the enemy are red diamonds, numbered as your side
+  numbers them, such as `enemy 3`. A side never learns which unit it saw.
+  Around each, close enough in, is the square the report puts it in: 10 m
+  when confirmed, 100 m when reported, 1 km when only suspected. A report
+  fades as it gets old.
+- Objectives are blue where your side holds them, red where the enemy
+  does, and grey where nobody does. A ring half blue and half red means
+  units of both sides stand on it.
+- Across the top: the world and your seat, the world's clock, the light
+  and the weather, and how the connection stands.
+- Down the right: your side's units, what the picked one is doing, and
+  your side's log as it comes. Contact reports are orange; what both
+  sides read is grey-blue.
+
+![Close in on Sejny in a world: NATO's 1st platoon picked, with what it is doing by the pointer and in the panel, the supply column's truck symbol to the north, and the diamond of enemy 4 just south of the platoon](../docs/images/client-world-town.jpg)
 
 ## How the map looks
 
@@ -55,9 +119,10 @@ pointer, to 10 m, such as `FE 5374 9773`.
 - Roads are wider the bigger they are. Tracks, cycleways and footpaths
   are thin, and some are dashed. Bridges are dark under the road; fords
   are rings.
-- Objectives are circles: red for primary, orange for secondary and
-  yellow for tertiary. Protected sites, such as churches and schools, are
-  blue squares.
+- Objectives are circles, bigger for the more important: red for
+  primary, orange for secondary and yellow for tertiary, on the map
+  alone. Protected sites, such as churches and schools, are violet
+  squares.
 - Hedges, walls and other barriers, and the outlines of buildings, show
   only close up. Ditches show from part way in.
 
@@ -70,19 +135,37 @@ project.godot              the Godot project
 main.tscn                  the main screen
 icon.svg                   the client's icon
 scripts/
-  main.gd                  the main screen: reads the map and sets up the view
+  main.gd                  the main screen: the map, the join screen, and a world over the map
   map/
     map_data.gd            reads the files client-map writes
     map_view.gd            the map's layers: the ground, buildings and lines
     map_layer.gd           one layer of lines, drawn again only when the scale changes a lot
     map_style.gd           colours and widths
     map_camera.gd          panning and zooming
-    map_overlay.gd         names, markers, grid labels, the scale bar, the credit, and what a marker is
+    map_overlay.gd         names, markers and who holds them, grid labels, the scale bar, the credit
+    world_overlay.gd       units, routes and enemy reports, and what is under the pointer
+    unit_symbol.gd         how units and enemy reports are drawn
     grid_ref.gd            grid references, from the map's frame
+  net/
+    world_link.gd          the connection to a world server: the protocol's messages
+    seat_store.gd          the seats this computer has taken, with their tokens
+  world/
+    session.gd             taking a seat, keeping it, and taking it again when the connection drops
+    world_state.gd         what the side knows, from the snapshot and each update; the clock and routes between them
+    describe.gd            what the side knows, in words
+  ui/
+    join_screen.gd         the join screen
+    top_bar.gd             the bar across the top
+    side_panel.gd          the units, the picked unit and the log, down the right
+    tip.gd                 the panel by the pointer that says what is under it
+    look.gd                the panels' colours
 shaders/
   ground.gdshader          the land cover shaded by the relief
 tests/
-  run_tests.gd             the checks
+  run_tests.gd             runs the checks
+  map_checks.gd            the map, and the main screen
+  world_checks.gd          what the client makes of the server's messages, written in the checks
+  live_checks.gd           joining a world a server serves
   strict.gd                makes GDScript's warnings errors, for the checks
 map/                       the maps client-map writes, which Git ignores
 ```
@@ -107,8 +190,18 @@ which makes each warning Godot shows by default an error, so that a
 warning fails the checks; Git ignores that file, and you can delete it
 afterwards. The third reads the map, checks what the client works out from
 it against what the Rust side wrote, such as each objective's grid
-reference, then runs the main screen for a moment, zooms and pans it. It
-fails if a check fails or anything logs an error or a warning.
+reference, checks what it makes of messages in the protocol's form, then
+runs the main screen for a moment, zooms and pans it. It fails if a check
+fails or anything logs an error or a warning.
+
+The third also joins a served world when two environment variables name
+one: `OLIVE_DRAB_TEST_SERVER`, its address, and `OLIVE_DRAB_TEST_INVITE`,
+an invite code for a seat. It takes in every update until the world
+ends, takes the seat again from the start of the log to check that what
+it built up is what a fresh snapshot gives, then joins with the main
+screen. CI serves a Sejny day for it, at an hour of world time each
+second; to do the same, see the last step of
+[the client's workflow](../.github/workflows/client.yml).
 
 ## Rules for the client's code
 

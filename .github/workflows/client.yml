@@ -49,8 +49,32 @@ jobs:
       - name: Make GDScript's warnings errors
         run: timeout 120 "$GODOT" --headless --path client --script res://tests/strict.gd
 
-      - name: Check the client
+      - name: Check the client, with a Sejny day served to it
         # The checks read the map, compare what the client works out from
-        # it with what the Rust side wrote, and run the main screen. They
-        # fail if anything logs an error or a warning.
-        run: timeout 300 "$GODOT" --headless --path client --script res://tests/run_tests.gd
+        # it with what the Rust side wrote, check what it makes of the
+        # protocol's messages, and run the main screen. They fail if
+        # anything logs an error or a warning. A Sejny day is served for
+        # them too, with its scripted orders, starting a few seconds after
+        # it is made and running at an hour of world time each second: the
+        # client joins it with a NATO invite code, follows it to its end,
+        # and checks that what it built up is what a fresh snapshot gives.
+        run: |
+          od=target/debug/olive-drab
+          code() { grep -oE '[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | head -n 1; }
+          begins=$(date -u -d '+20 seconds' +%Y-%m-%dT%H:%M:%SZ)
+          $od world new data/scenarios/sejny-day.toml target/client-day --speed 3600 --script all --begins "$begins"
+          nato=$($od world invite target/client-day nato | code)
+          mkfifo target/client-day-input
+          $od world serve target/client-day < target/client-day-input > target/client-day-server.txt 2>&1 &
+          server=$!
+          exec 3> target/client-day-input
+          status=0
+          timeout 60 sh -c 'until grep -q "^Serving " target/client-day-server.txt; do sleep 1; done' || status=1
+          if [ $status -eq 0 ]; then
+            OLIVE_DRAB_TEST_SERVER=ws://127.0.0.1:7820 OLIVE_DRAB_TEST_INVITE="$nato" \
+              timeout 300 "$GODOT" --headless --path client --script res://tests/run_tests.gd || status=$?
+          fi
+          echo quit >&3
+          wait $server || status=1
+          cat target/client-day-server.txt
+          exit $status
