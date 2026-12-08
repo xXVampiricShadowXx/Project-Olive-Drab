@@ -17,6 +17,7 @@ use olive_drab_server::serve::{Save, Server, Setup};
 use olive_drab_sim::field::journal::{self, Line};
 use olive_drab_sim::field::scenario::{ActionKind, OrderText};
 use olive_drab_sim::units::Side;
+use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::{Message, WebSocket};
 
 /// Makes a world in `folder`, its clock begun just now, playing the
@@ -80,6 +81,20 @@ fn hear(ws: &mut WebSocket<TcpStream>) -> ToClient {
     }
 }
 
+/// Reads on to the close frame, and gives its code and reason.
+fn close_frame(ws: &mut WebSocket<TcpStream>) -> (CloseCode, String) {
+    loop {
+        match ws.read() {
+            Ok(Message::Close(Some(frame))) => {
+                return (frame.code, frame.reason.as_str().to_string());
+            }
+            Ok(Message::Close(None)) => panic!("closed without a code"),
+            Ok(_) => {}
+            Err(e) => panic!("no close frame: {e}"),
+        }
+    }
+}
+
 fn refusal(message: ToClient) -> String {
     match message {
         ToClient::Refused { reason } => reason,
@@ -130,6 +145,8 @@ fn a_client_must_greet_the_server_in_its_protocol_then_join() {
         reason,
         "this server speaks protocol 1, and the client speaks 2"
     );
+    // The close frame says why too, for a client that reads it first.
+    assert_eq!(close_frame(&mut ws), (CloseCode::Policy, reason));
 
     let mut ws = raw(&server);
     let reason = refusal(say(&mut ws, r#"{"type":"join","invite":"QF7M-2KXD-9TWB"}"#));
@@ -217,7 +234,7 @@ fn an_invite_code_takes_a_seat_once_and_its_token_takes_it_again() {
     // The token takes the seat again, and the older connection goes.
     let mut second = Client::connect(&address, "test").expect("it connects");
     let back = second
-        .join(Join::Token(token), None, 1)
+        .join(Join::Token(token.clone()), None, 1)
         .expect("seated again");
     assert_eq!(back.token, None);
     assert_eq!(back.snapshot.log.first().map(|e| e.seq), Some(2));
@@ -236,7 +253,21 @@ fn an_invite_code_takes_a_seat_once_and_its_token_takes_it_again() {
         notes.iter().any(|n| n.starts_with("Alex took the seat 1st platoon's seat (NATO), from 127.0.0.1:")),
         "{notes:?}"
     );
+
+    // When the server stops, a seated client hears so, and the close
+    // frame says it went away, so that the client may come back later.
+    let mut third = raw(&server);
+    say(&mut third, r#"{"type":"hello","protocol":1,"client":"x"}"#);
+    let join = serde_json::json!({"type": "join", "token": token, "log_after": 2}).to_string();
+    assert!(matches!(say(&mut third, &join), ToClient::Seated { .. }));
     server.stop().expect("it stops");
+    let reason = loop {
+        if let ToClient::Refused { reason } = hear(&mut third) {
+            break reason;
+        }
+    };
+    assert_eq!(reason, "the server stopped");
+    assert_eq!(close_frame(&mut third), (CloseCode::Away, reason));
 }
 
 #[test]

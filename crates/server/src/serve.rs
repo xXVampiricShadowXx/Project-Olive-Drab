@@ -16,7 +16,10 @@
 //!
 //! The newest connection to a seat wins: an older one is told so, and
 //! closed. A message the server cannot read, or one out of turn, gets
-//! `refused`, and the connection closes.
+//! `refused`, and the connection closes. The close frame repeats the
+//! reason, under the close code 1008 (policy violation), or 1001 (going
+//! away) when the server stops: a client may read the close before the
+//! message that came just ahead of it.
 //!
 //! What a seat is told comes only from its side's view
 //! ([`crate::view`]), and so do the answers to its orders: an order for a
@@ -39,7 +42,8 @@ use olive_drab_sim::field::World;
 use olive_drab_sim::field::journal::Line;
 use olive_drab_sim::field::scenario::OrderText;
 use olive_drab_sim::units::Side;
-use tungstenite::protocol::WebSocketConfig;
+use tungstenite::protocol::frame::coding::CloseCode;
+use tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
 
 use crate::client::waited;
@@ -157,7 +161,13 @@ enum Out {
     Seated,
     /// Send `refused` with this reason, and close.
     Close(String),
+    /// The server stops: send `refused` with this reason, and close as
+    /// going away, so that the client may come back later.
+    Stop(String),
 }
+
+/// The longest reason a close frame may carry, in bytes.
+const CLOSE_REASON_BYTES: usize = 123;
 
 /// What the server says in `welcome`.
 struct Hello {
@@ -369,7 +379,8 @@ fn connection(stream: TcpStream, conn: u64, hello: &Hello, requests: &Sender<Req
                     }
                 }
                 Ok(Out::Seated) => stage = Stage::Seated,
-                Ok(Out::Close(reason)) => break 'conn Some(reason),
+                Ok(Out::Close(reason)) => break 'conn Some((CloseCode::Policy, reason)),
+                Ok(Out::Stop(reason)) => break 'conn Some((CloseCode::Away, reason)),
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
         }
@@ -389,11 +400,14 @@ fn connection(stream: TcpStream, conn: u64, hello: &Hello, requests: &Sender<Req
                         }
                     }
                     Ok(None) => {}
-                    Err(reason) => break 'conn Some(reason),
+                    Err(reason) => break 'conn Some((CloseCode::Policy, reason)),
                 }
             }
             Ok(Message::Binary(_)) => {
-                break Some("send each message as text: one JSON object".to_string());
+                break Some((
+                    CloseCode::Policy,
+                    "send each message as text: one JSON object".to_string(),
+                ));
             }
             Ok(Message::Close(_)) => break None,
             Ok(_) => {}
@@ -401,19 +415,38 @@ fn connection(stream: TcpStream, conn: u64, hello: &Hello, requests: &Sender<Req
             Err(_) => break None,
         }
         if matches!(stage, Stage::Hello | Stage::Join) && Instant::now() > deadline {
-            break Some("say hello, then join, within ten seconds".to_string());
+            break Some((
+                CloseCode::Policy,
+                "say hello, then join, within ten seconds".to_string(),
+            ));
         }
     };
-    if let Some(reason) = closing {
+    let frame = closing.map(|(code, reason)| {
+        let frame = CloseFrame {
+            code,
+            reason: close_reason(&reason).into(),
+        };
         let _ = ws.send(Message::text(json(&ToClient::Refused { reason })));
-    }
-    close(&mut ws);
+        frame
+    });
+    close(&mut ws, frame);
     let _ = requests.send(Request::Gone { conn });
 }
 
-/// Closes a connection, giving the client a moment to close its end.
-fn close(ws: &mut WebSocket<TcpStream>) {
-    let _ = ws.close(None);
+/// A reason short enough for a close frame: cut, at a character's end,
+/// to [`CLOSE_REASON_BYTES`].
+fn close_reason(reason: &str) -> &str {
+    let mut end = reason.len().min(CLOSE_REASON_BYTES);
+    while !reason.is_char_boundary(end) {
+        end -= 1;
+    }
+    &reason[..end]
+}
+
+/// Closes a connection, with a code and a reason if the server refused
+/// it, giving the client a moment to close its end.
+fn close(ws: &mut WebSocket<TcpStream>, frame: Option<CloseFrame>) {
+    let _ = ws.close(frame);
     let until = Instant::now() + Duration::from_secs(1);
     while Instant::now() < until {
         match ws.read() {
@@ -547,7 +580,7 @@ impl Live {
             Err(e) => format!("the server stopped: {e}"),
         };
         for conn in self.conns.values() {
-            let _ = conn.to.send(Out::Close(reason.clone()));
+            let _ = conn.to.send(Out::Stop(reason.clone()));
         }
         done.map(|()| self.world.now())
     }
