@@ -626,9 +626,13 @@ mod tests {
             (2_000, 2_000, png::ColorType::Grayscale)
         );
 
-        // map.json reads back as JSON, with the map's name and frame.
+        // map.json holds the map file, with the map's name and frame.
         let text = std::fs::read_to_string(dir.join("map.json")).expect("map.json is there");
-        let json: serde_json::Value = serde_json::from_str(&text).expect("map.json is JSON");
+        assert_eq!(
+            text,
+            serde_json::to_string(&map).expect("the map file is JSON")
+        );
+        let json = serde_json::to_value(&map).expect("the map file is JSON");
         assert_eq!(json["format"], FORMAT);
         assert_eq!(json["name"], "Sejny");
         assert_eq!(json["frame"]["width_m"], 10_000);
