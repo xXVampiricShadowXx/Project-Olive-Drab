@@ -70,3 +70,33 @@ jobs:
           cat target/sejny-week-resumed.txt
           grep -q "and 1 check on its history that matched" target/sejny-week-resumed.txt
           if grep "is stuck" target/sejny-week-run.txt target/sejny-week-resumed.txt; then exit 1; fi
+
+      - name: Serve a Sejny day to two bots over the network
+        # The world starts a few seconds after it is made, with none of its
+        # scripted orders, at an hour of world time each second. Two bots,
+        # one on each side, join it with their invite codes and play the
+        # day out, then the host stops the server.
+        run: |
+          cargo build --locked -p olive-drab
+          od=target/debug/olive-drab
+          code() { grep -oE '[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | head -n 1; }
+          begins=$(date -u -d '+15 seconds' +%Y-%m-%dT%H:%M:%SZ)
+          $od world new data/scenarios/sejny-day.toml target/served-day --speed 3600 --script none --begins "$begins"
+          nato=$($od world invite target/served-day nato | code)
+          russia=$($od world invite target/served-day russia | code)
+          mkfifo target/served-day-input
+          $od world serve target/served-day < target/served-day-input > target/served-day-server.txt 2>&1 &
+          server=$!
+          exec 3> target/served-day-input
+          timeout 60 sh -c 'until grep -q "^Serving " target/served-day-server.txt; do sleep 1; done'
+          timeout 300 $od join ws://127.0.0.1:7820 --invite "$nato" --bot > target/served-day-nato.txt &
+          bot=$!
+          timeout 300 $od join ws://127.0.0.1:7820 --invite "$russia" --bot > target/served-day-russia.txt
+          wait $bot
+          echo quit >&3
+          wait $server
+          cat target/served-day-server.txt target/served-day-nato.txt target/served-day-russia.txt
+          grep -q "^Result: " target/served-day-nato.txt
+          grep -q "^Result: " target/served-day-russia.txt
+          grep -q "^Stopped at D1 22:00" target/served-day-server.txt
+          if grep "is stuck" target/served-day-server.txt; then exit 1; fi

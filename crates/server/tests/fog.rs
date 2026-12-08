@@ -8,30 +8,22 @@
 //! A seat's messages must come out the same, byte for byte. Anything
 //! that let the hidden part through would change them.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+mod common;
 
+use std::collections::BTreeMap;
+
+use common::{SEED, rename, scenario};
 use olive_drab_server::protocol::{Status, ToClient, Update, View};
 use olive_drab_server::view::Feed;
 use olive_drab_sim::clock::{self, Time};
-use olive_drab_sim::field::scenario::{Action, ActionKind, OnContactText, OrderText};
+use olive_drab_sim::field::scenario::{ActionKind, OnContactText, OrderText};
 use olive_drab_sim::field::world::Event;
 use olive_drab_sim::field::{Scenario, World};
 use olive_drab_sim::orders::Response;
 use olive_drab_sim::units::Side;
 
-/// A seed no other number in a run is likely to match, so that finding
-/// it in a seat's messages means the seed leaked.
-const SEED: u64 = 4_815_162_342;
-
-fn scenario(name: &str) -> Scenario {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../data/scenarios")
-        .join(name);
-    let mut scenario = Scenario::load(&path).expect("the scenario loads");
-    scenario.seed = SEED;
-    scenario
-}
+/// What renamed the enemy, in all its new names.
+const TAG: &str = "Kestrel";
 
 fn at(time: &str) -> Time {
     clock::parse(time).expect("a time")
@@ -85,65 +77,10 @@ fn messages(scenario: Scenario, side: Side, every: u32, orders: &[Given]) -> Vec
     out
 }
 
-/// Gives everything of `side` the other side cannot know new names:
-/// callsigns, unit names, order names and purposes, ways and the side's
-/// own name. The new callsigns run in the opposite order to the old,
-/// so that nothing may depend on how they sort either. Returns the
-/// callsigns, old to new.
-fn rename(scenario: &mut Scenario, side: Side) -> BTreeMap<String, String> {
-    let ours: Vec<usize> = (0..scenario.units.len())
-        .filter(|&i| scenario.units[i].side == side)
-        .collect();
-    let mut calls = BTreeMap::new();
-    for (k, &i) in ours.iter().enumerate() {
-        let u = &mut scenario.units[i];
-        let new = format!("Kestrel{}", 90 - k);
-        calls.insert(u.id.clone(), new.clone());
-        u.id = new;
-        u.name = format!("Hidden formation {}", 90 - k);
-    }
-    let mut ways = BTreeMap::new();
-    if let Some(list) = scenario.ways.get_mut(&side) {
-        for (k, w) in list.iter_mut().enumerate() {
-            let new = format!("Secret way {k}");
-            ways.insert(w.name.clone(), new.clone());
-            w.name = new;
-        }
-    }
-    for (k, o) in scenario.orders.iter_mut().enumerate() {
-        let Some(new) = calls.get(&o.order.unit) else {
-            continue;
-        };
-        o.order.unit = new.clone();
-        o.order.id = format!("Covert-{k}");
-        o.order.purpose = format!("Secret intent {k}");
-        if let Action::Leave { by, .. } = &mut o.order.action {
-            *by = ways[by.as_str()].clone();
-        }
-    }
-    scenario
-        .sides
-        .insert(side, "The hidden formation".to_string());
-    calls
-}
-
-/// The words a seat of the other side must never get, once `side` was
-/// renamed: its new callsigns, names, order names, purposes and ways,
-/// and the seed.
-fn canaries(calls: &BTreeMap<String, String>) -> Vec<String> {
-    let mut words: Vec<String> = calls.values().cloned().collect();
-    words.extend(
-        [
-            "Hidden formation",
-            "Covert-",
-            "Secret intent",
-            "Secret way",
-            "The hidden formation",
-        ]
-        .map(String::from),
-    );
-    words.push(SEED.to_string());
-    words
+/// The words a seat of the other side must never get, once its enemy was
+/// renamed: the tag in all its new names, and the seed.
+fn canaries() -> Vec<String> {
+    vec![TAG.to_string(), SEED.to_string()]
 }
 
 /// Renames the units in some orders, as the renamed world calls them.
@@ -201,13 +138,13 @@ fn a_seat_gets_the_same_messages_whatever_the_enemy_is_called() {
         let enemy = seat.other();
         let plain = messages(scenario("sejny-day.toml"), seat, 60, &orders);
         let mut hidden = scenario("sejny-day.toml");
-        let calls = rename(&mut hidden, enemy);
+        let calls = rename(&mut hidden, enemy, TAG);
         let disguised = messages(hidden, seat, 60, &renamed(&orders, &calls));
         assert_same(seat, &plain, &disguised);
 
         // The seat got none of the enemy's names, nor the seed.
         let all = disguised.join("\n");
-        for word in canaries(&calls) {
+        for word in canaries() {
             assert!(!all.contains(&word), "{seat}'s seat got \"{word}\"");
         }
         // It did get its own units, the public result and reports of

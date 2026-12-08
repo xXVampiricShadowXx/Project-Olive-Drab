@@ -15,8 +15,9 @@ what a grid reference means, and it never needs to.
 ## Messages
 
 The client connects to the server by WebSocket, at the address the host
-gives, such as `ws://100.64.0.7:7820`. Every message, both ways, is one
-JSON object in one text frame, with a `type` that says what it is.
+gives, such as `ws://100.64.0.7:7820`: 7820 is the port a server uses
+unless its host picks another. Every message, both ways, is one JSON
+object in one text frame, with a `type` that says what it is.
 
 A session goes:
 
@@ -42,7 +43,12 @@ server  {"type":"order_taken","ref":1,"order":"N1-1"}
 ```
 
 The server answers a message it cannot read, or one out of turn, with
-`refused`, and closes the connection.
+`refused`, and closes the connection. So it does for a client that has
+not sent `hello` and `join` within ten seconds of connecting, and for a
+message over 64 KiB. One connection holds a seat at a time: when another
+takes it, with the seat's token, the older one gets `refused` and is
+closed. A seat may send 20 orders at once, then 10 a second; an order
+beyond that gets `order_refused`.
 
 ### Versions
 

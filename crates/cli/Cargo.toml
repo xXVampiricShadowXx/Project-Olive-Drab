@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+olive-drab-server = { path = "../server" }
 olive-drab-sim = { path = "../sim" }
 olive-drab-terrain = { path = "../terrain" }
 serde.workspace = true

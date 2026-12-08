@@ -7,6 +7,57 @@
 //! |---|---|
 //! | [`protocol`] | The messages between the server and its clients, and the protocol's version |
 //! | [`view`] | What each side may know of the world, and the feed that tells a seat of it |
+//! | [`folder`] | A world's folder: its scenario, its journal and its lock, and resuming the world from them |
+//! | [`seats`] | The seats, and the invite codes and tokens that take them |
+//! | [`serve`] | The server itself: the world's thread and a thread for each connection |
+//! | [`client`] | A connection to a server, as a client makes it |
+//! | [`bot`] | A bot that plays a seat, for tests and for trying a world out |
 
+use std::fmt;
+use std::io;
+
+pub mod bot;
+pub mod client;
+pub mod folder;
 pub mod protocol;
+pub mod seats;
+pub mod serve;
 pub mod view;
+
+/// What went wrong, in words.
+#[derive(Debug)]
+pub struct Error(String);
+
+impl Error {
+    pub fn new(text: impl Into<String>) -> Error {
+        Error(text.into())
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Error {
+        Error(e.to_string())
+    }
+}
+
+impl From<olive_drab_sim::Error> for Error {
+    fn from(e: olive_drab_sim::Error) -> Error {
+        Error(e.to_string())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// What this program calls itself to the other end of a connection, such
+/// as `olive-drab 0.1.0`.
+pub fn program() -> String {
+    format!("olive-drab {}", env!("CARGO_PKG_VERSION"))
+}

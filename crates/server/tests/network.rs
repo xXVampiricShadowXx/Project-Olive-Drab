@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! The server over the network: how it greets clients, seats them,
+//! refuses them, takes their orders, and saves what it takes.
+
+mod common;
+
+use std::net::TcpStream;
+use std::path::Path;
+use std::time::Duration;
+
+use common::{scenario_path, scratch};
+use olive_drab_server::client::{Client, Join};
+use olive_drab_server::folder::{self, JOURNAL_FILE, NewWorld, real_now};
+use olive_drab_server::protocol::ToClient;
+use olive_drab_server::seats::Seats;
+use olive_drab_server::serve::{Save, Server, Setup};
+use olive_drab_sim::field::journal::{self, Line};
+use olive_drab_sim::field::scenario::{ActionKind, OrderText};
+use olive_drab_sim::units::Side;
+use tungstenite::{Message, WebSocket};
+
+/// Makes a world in `folder`, its clock begun just now, playing the
+/// Sejny contact test at a minute of world time each second.
+fn make(folder: &Path) {
+    folder::make(&NewWorld {
+        scenario: &scenario_path("sejny-contact.toml"),
+        folder,
+        speed: 60,
+        began: real_now().floor() as i64,
+        scripted: Some(Vec::new()),
+    })
+    .expect("the world is made");
+}
+
+/// Serves the world in `folder`, saving into it, at a free port.
+fn serve(folder: &Path) -> Server {
+    let caught = folder::catch_up(folder, false, real_now(), true).expect("it opens");
+    let journal = caught.saved.journal().expect("its journal");
+    Server::start(
+        Setup {
+            began: caught.saved.began() as f64,
+            speed: caught.saved.speed(),
+            world: caught.world,
+            seats: Seats::load(folder).expect("its seats"),
+            save: Some(Save {
+                folder: folder.to_path_buf(),
+                journal,
+            }),
+        },
+        "127.0.0.1:0",
+    )
+    .expect("it serves")
+}
+
+/// A connection that says only what a test tells it to.
+fn raw(server: &Server) -> WebSocket<TcpStream> {
+    let stream = TcpStream::connect(server.addr()).expect("it connects");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .expect("a timeout");
+    let url = format!("ws://{}/", server.addr());
+    tungstenite::client(url.as_str(), stream)
+        .expect("a WebSocket")
+        .0
+}
+
+/// Sends a message as it is, and returns the server's answer.
+fn say(ws: &mut WebSocket<TcpStream>, text: &str) -> ToClient {
+    ws.send(Message::text(text)).expect("sent");
+    hear(ws)
+}
+
+fn hear(ws: &mut WebSocket<TcpStream>) -> ToClient {
+    loop {
+        match ws.read().expect("an answer") {
+            Message::Text(t) => return serde_json::from_str(t.as_str()).expect("it reads"),
+            Message::Close(_) => panic!("closed without an answer"),
+            _ => {}
+        }
+    }
+}
+
+fn refusal(message: ToClient) -> String {
+    match message {
+        ToClient::Refused { reason } => reason,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// The next answer to an order, passing over updates.
+fn answer(client: &mut Client) -> ToClient {
+    loop {
+        match client.next(Duration::from_secs(10)).expect("a message") {
+            Some((m @ (ToClient::OrderTaken { .. } | ToClient::OrderRefused { .. }), _)) => {
+                return m;
+            }
+            Some((ToClient::Refused { reason }, _)) => panic!("refused: {reason}"),
+            Some(_) => {}
+            None => panic!("no answer"),
+        }
+    }
+}
+
+fn refused_order(client: &mut Client, reference: u64, order: OrderText) -> String {
+    client.order(reference, order).expect("sent");
+    match answer(client) {
+        ToClient::OrderRefused {
+            reference: r,
+            reason,
+        } => {
+            assert_eq!(r, reference);
+            reason
+        }
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn a_client_must_greet_the_server_in_its_protocol_then_join() {
+    let folder = scratch("greet");
+    make(&folder);
+    let server = serve(&folder);
+
+    let mut ws = raw(&server);
+    let reason = refusal(say(
+        &mut ws,
+        r#"{"type":"hello","protocol":2,"client":"x"}"#,
+    ));
+    assert_eq!(
+        reason,
+        "this server speaks protocol 1, and the client speaks 2"
+    );
+
+    let mut ws = raw(&server);
+    let reason = refusal(say(&mut ws, r#"{"type":"join","invite":"QF7M-2KXD-9TWB"}"#));
+    assert_eq!(reason, "say hello first");
+
+    let mut ws = raw(&server);
+    let reason = refusal(say(&mut ws, "not json"));
+    assert!(
+        reason.starts_with("could not read the message: "),
+        "{reason}"
+    );
+
+    let mut ws = raw(&server);
+    match say(&mut ws, r#"{"type":"hello","protocol":1,"client":"x"}"#) {
+        ToClient::Welcome {
+            protocol, world, ..
+        } => {
+            assert_eq!((protocol, world.as_str()), (1, "Sejny, contact test"));
+        }
+        other => panic!("{other:?}"),
+    }
+    let reason = refusal(say(
+        &mut ws,
+        r#"{"type":"order","ref":1,"order":{"unit":"N1","action":"hold"}}"#,
+    ));
+    assert_eq!(reason, "join a seat first");
+
+    let mut ws = raw(&server);
+    say(&mut ws, r#"{"type":"hello","protocol":1,"client":"x"}"#);
+    let reason = refusal(say(&mut ws, r#"{"type":"join","invite":"QF7M-2KXD-9TWB"}"#));
+    assert!(
+        reason.starts_with("that invite code is not one of this world's"),
+        "{reason}"
+    );
+    server.stop().expect("it stops");
+}
+
+#[test]
+fn an_invite_code_takes_a_seat_once_and_its_token_takes_it_again() {
+    let folder = scratch("seats");
+    make(&folder);
+    let mut seats = Seats::default();
+    let (_, code) = seats
+        .add(
+            Side::Nato,
+            vec!["N1".into()],
+            Some("1st platoon's seat".into()),
+        )
+        .expect("a seat");
+    seats.save(&folder).expect("saved");
+    let server = serve(&folder);
+    let address = format!("ws://{}", server.addr());
+
+    let mut first = Client::connect(&address, "test").expect("it connects");
+    assert_eq!(first.world, "Sejny, contact test");
+    let seated = first
+        .join(Join::Invite(code.to_lowercase()), Some("Alex"), 0)
+        .expect("seated");
+    assert_eq!(seated.seat.name, "1st platoon's seat");
+    assert_eq!(
+        (seated.seat.side, seated.seat.units.clone()),
+        (Side::Nato, vec!["N1".to_string()])
+    );
+    let token = seated.token.clone().expect("a token");
+    // The snapshot: NATO's own units, and its first log entries.
+    let snapshot = &seated.snapshot;
+    assert_eq!(snapshot.side.side, Side::Nato);
+    assert!(snapshot.view.units.iter().all(|u| u.id.starts_with('N')));
+    assert_eq!(snapshot.log.first().map(|e| e.seq), Some(1));
+    assert!(snapshot.log.len() >= 2, "{:?}", snapshot.log);
+    // The folder keeps the token's digest, and the code is used up.
+    let saved = Seats::load(&folder).expect("its seats");
+    assert_eq!(saved.seats[0].player.as_deref(), Some("Alex"));
+    assert_eq!(saved.seats[0].invite, None);
+    let text = std::fs::read_to_string(folder.join("seats.toml")).expect("a file");
+    assert!(!text.contains(&token), "the token itself is not kept");
+
+    let mut again = Client::connect(&address, "test").expect("it connects");
+    let e = again
+        .join(Join::Invite(code), None, 0)
+        .expect_err("refused")
+        .to_string();
+    assert!(e.contains("it was used already"), "{e}");
+
+    // The token takes the seat again, and the older connection goes.
+    let mut second = Client::connect(&address, "test").expect("it connects");
+    let back = second
+        .join(Join::Token(token), None, 1)
+        .expect("seated again");
+    assert_eq!(back.token, None);
+    assert_eq!(back.snapshot.log.first().map(|e| e.seq), Some(2));
+    loop {
+        match first.next(Duration::from_secs(10)) {
+            Ok(Some((ToClient::Refused { reason }, _))) => {
+                assert_eq!(reason, "a newer connection took this seat");
+                break;
+            }
+            Ok(Some(_)) => {}
+            other => panic!("{:?}", other.map(|m| m.map(|(_, t)| t))),
+        }
+    }
+    let notes: Vec<String> = server.notes().try_iter().collect();
+    assert!(
+        notes.iter().any(|n| n.starts_with("Alex took the seat 1st platoon's seat (NATO), from 127.0.0.1:")),
+        "{notes:?}"
+    );
+    server.stop().expect("it stops");
+}
+
+#[test]
+fn a_seat_orders_only_its_own_units_and_the_world_saves_each_order() {
+    let folder = scratch("orders");
+    make(&folder);
+    let mut seats = Seats::default();
+    let (_, one) = seats
+        .add(Side::Nato, vec!["N1".into()], None)
+        .expect("a seat");
+    let (_, all) = seats.add(Side::Nato, Vec::new(), None).expect("a seat");
+    seats.save(&folder).expect("saved");
+    let server = serve(&folder);
+    let address = format!("ws://{}", server.addr());
+    let mut platoon = Client::connect(&address, "test").expect("it connects");
+    platoon.join(Join::Invite(one), None, 0).expect("seated");
+    let mut company = Client::connect(&address, "test").expect("it connects");
+    company.join(Join::Invite(all), None, 0).expect("seated");
+
+    let mut order = OrderText::new("N1", ActionKind::Move);
+    order.to = Some("FE 5371 9758".into());
+    platoon.order(7, order).expect("sent");
+    match answer(&mut platoon) {
+        ToClient::OrderTaken { reference, order } => {
+            assert_eq!((reference, order.as_str()), (7, "N1-1"));
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // A unit the seat doesn't command is refused in the same words,
+    // whether it is its side's, the enemy's, or nobody's.
+    for unit in ["N2", "R1", "X9"] {
+        let reason = refused_order(&mut platoon, 8, OrderText::new(unit, ActionKind::Hold));
+        assert_eq!(reason, format!("{unit} is not one of this seat's units"));
+    }
+    for unit in ["R1", "X9"] {
+        let reason = refused_order(&mut company, 9, OrderText::new(unit, ActionKind::Hold));
+        assert_eq!(reason, format!("NATO has no unit called {unit}"));
+    }
+    // An order may not name itself: whether a name was taken would say
+    // something of the enemy's orders.
+    let mut named = OrderText::new("N2", ActionKind::Hold);
+    named.id = Some("R1-1".into());
+    let reason = refused_order(&mut company, 10, named);
+    assert!(
+        reason.starts_with("an order may not carry an id"),
+        "{reason}"
+    );
+    let mut leave = OrderText::new("N3", ActionKind::Leave);
+    leave.by = Some("the south edge".into());
+    let reason = refused_order(&mut company, 11, leave);
+    assert!(reason.contains("not one of its side's ways"), "{reason}");
+    assert!(!reason.to_lowercase().contains("russia"), "{reason}");
+
+    company
+        .order(12, OrderText::new("N2", ActionKind::Observe))
+        .expect("sent");
+    assert!(matches!(answer(&mut company), ToClient::OrderTaken { .. }));
+    server.stop().expect("it stops");
+
+    // The journal holds both orders taken, and the world plays them
+    // again when it resumes.
+    let text = std::fs::read_to_string(folder.join(JOURNAL_FILE)).expect("a journal");
+    let orders: Vec<String> = journal::read(&text)
+        .expect("it reads")
+        .into_iter()
+        .filter_map(|l| match l {
+            Line::Order { order, .. } => Some(order.unit),
+            Line::Check { .. } => None,
+        })
+        .collect();
+    assert_eq!(orders, ["N1", "N2"]);
+    let caught = folder::catch_up(&folder, false, real_now(), false).expect("it resumes");
+    assert!(
+        caught.notes.iter().any(|n| n.contains(": 2 orders, and ")),
+        "{:?}",
+        caught.notes
+    );
+}

@@ -13,6 +13,12 @@ olive-drab-sim = { path = "../sim" }
 olive-drab-terrain = { path = "../terrain" }
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
+# Invite codes and tokens.
+getrandom = "0.4.4"
+sha2 = "0.11.3"
+# The connections: WebSocket over plain TCP, without TLS.
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 
 [lints]
 workspace = true
