@@ -11,11 +11,16 @@
 //! moves or a side has an enemy in view, every [`LOOK_EVERY_S`] seconds,
 //! to see who sees whom.
 //!
-//! After each moment the engine settles: each unit looks at every enemy
-//! unit ([`super::sight`]), each side's picture takes in what its units
-//! see ([`super::picture`]), and contacts open, grow or end
-//! ([`super::contact`]). A scenario with `contact = false` skips all of
-//! that: its units pass each other unseen.
+//! Units look only on the beat: every [`LOOK_EVERY_S`] seconds from the
+//! scenario's start. On the first beat after anything happens, the engine
+//! settles: each unit looks at every enemy unit ([`super::sight`]), each
+//! side's picture takes in what its units see ([`super::picture`]),
+//! contacts open, grow or end ([`super::contact`]), and who holds each
+//! objective is worked out ([`super::control`]). So nothing a side learns
+//! by looking, or from its contacts, comes at a second between beats,
+//! where it could hint at the moment of an enemy event the side did not
+//! see. A scenario with `contact = false` skips all of that: its units
+//! pass each other unseen.
 //!
 //! **Interpretations**, listed for review in `crates/README.md`:
 //!
@@ -32,13 +37,19 @@
 //!   lasts until its first exchange.
 //! - An order given while the world runs ([`World::give`]) reaches the
 //!   unit the second it is given, after everything else due that second,
-//!   and units look again then. It takes no time to travel down a chain
-//!   of command yet.
+//!   and units look on the next beat. It takes no time to travel down a
+//!   chain of command yet.
 //! - The weather and the dark when an order starts hold for the whole
 //!   move, as with the movement aid in the sector rules. A move a contact
 //!   paused keeps its route and its pace when it resumes.
-//! - Units look every 10 seconds while anything moves or any side has an
-//!   enemy in view, and at every other moment something happens.
+//! - Units look on a beat of 10 seconds from the scenario's start: on
+//!   every beat while anything moves, any side has an enemy in view or a
+//!   contact is open, and otherwise on the first beat after anything
+//!   happens. An exchange is due only on a beat. Enemy units a side first
+//!   learns of at the same moment get their labels, and their reports,
+//!   in an order of the side's own, drawn from the seed, never in the
+//!   scenario's order of the units. Contacts that open at the same moment
+//!   are numbered in an order drawn from the seed too.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -57,7 +68,7 @@ use super::sight::{Glance, Motion, line_of_sight, size_up};
 use super::stats::UnitType;
 use crate::Error;
 use crate::clock::{self, Time};
-use crate::dice::Dice;
+use crate::dice::{Dice, mix};
 use crate::events::Visibility;
 use crate::judgment::Sight;
 use crate::orders::Response;
@@ -65,8 +76,9 @@ use crate::rules::ConditionKind;
 use crate::units::{Posture, Preparation, Readiness, Side, Strength, UnitId};
 use olive_drab_terrain::query::Obstacle;
 
-/// How often units look while anything moves or a side has an enemy in
-/// view, in seconds.
+/// The beat units look on, in seconds from the scenario's start: on every
+/// beat while anything moves or a side has an enemy in view, and on the
+/// first beat after anything else happens.
 pub const LOOK_EVERY_S: u32 = 10;
 
 /// A unit on a terrain map.
@@ -366,8 +378,9 @@ pub struct World {
     /// (watcher, target): where each stood, and what blocked the view.
     /// Reused while neither moves.
     lines: BTreeMap<(usize, usize), Line>,
-    /// Exchanges due at this moment, run once units have looked.
-    due: Vec<(ContactId, u32)>,
+    /// Exchanges due, each with the moment it was due: run on the beat,
+    /// once units have looked.
+    due: Vec<(ContactId, u32, Time)>,
     spans: Vec<SightSpan>,
     open_spans: BTreeMap<(usize, usize), usize>,
     pub(super) look_due: Option<Time>,
@@ -377,16 +390,36 @@ pub struct World {
     /// The name of every order so far, scripted, given while the world
     /// runs or the engine's own: no two orders share one.
     pub(super) order_ids: BTreeSet<String>,
+    /// For each side, the enemy units in the order its picture takes them
+    /// in when it learns of several at the same moment: fixed by the seed,
+    /// so that it says nothing of the scenario's order of the units.
+    secret_order: BTreeMap<Side, Vec<usize>>,
 }
 
 /// A line of sight as last worked out: where the watcher and the target
 /// stood, and what blocked the view and where, if anything did.
 type Line = (Point, Point, Option<(Obstacle, Point)>);
 
+/// The enemy units of `side`, in an order of the side's own: shuffled by
+/// a hash of the seed, the side and each unit's place in the scenario.
+/// Never by the units' names, which the side must not learn either.
+fn secret_order(seed: u64, side: Side, units: &[Unit]) -> Vec<usize> {
+    let salt: u64 = match side {
+        Side::Nato => 0x4e41_544f,
+        Side::Russia => 0x5255_5353,
+    };
+    let key = |u: usize| mix(mix(mix(seed) ^ salt) ^ u as u64);
+    let mut order: Vec<usize> = (0..units.len())
+        .filter(|&u| units[u].side != side)
+        .collect();
+    order.sort_by_key(|&u| key(u));
+    order
+}
+
 impl World {
     /// Sets up a scenario: places the units and schedules the script.
     pub fn from_scenario(scenario: Scenario) -> World {
-        let units = scenario
+        let units: Vec<Unit> = scenario
             .units
             .iter()
             .map(|u| Unit {
@@ -418,6 +451,9 @@ impl World {
             .collect();
         let control = Control::new(&scenario.terrain);
         let order_ids = scenario.orders.iter().map(|o| o.order.id.clone()).collect();
+        let secret_order = Side::BOTH
+            .map(|side| (side, secret_order(scenario.seed, side, &units)))
+            .into();
         let mut world = World {
             now: scenario.start,
             units,
@@ -440,6 +476,7 @@ impl World {
             states: Vec::new(),
             control,
             order_ids,
+            secret_order,
             scenario,
         };
 
@@ -542,8 +579,9 @@ impl World {
 
     /// Processes everything scheduled up to and including the moment `t`.
     ///
-    /// Everything due at one second happens together, then the engine
-    /// settles: units look, and contacts open, grow or end.
+    /// Everything due at one second happens together. On the beat, the
+    /// engine then settles: units look, and contacts open, grow or end.
+    /// Between beats, all that waits for the next beat.
     pub fn advance_to(&mut self, t: Time) {
         while !self.ended {
             let Some((&(at, _), _)) = self.queue.first_key_value() else {
@@ -571,8 +609,9 @@ impl World {
 
     /// Gives an order now, from one side's commander, while the world
     /// runs: checks it and carries it out at once, as if it arrived this
-    /// second, after everything else due this second. Then units look
-    /// again. Returns the order's name.
+    /// second, after everything else due this second. Units look on the
+    /// next beat, so that nothing the enemy learns of the order comes
+    /// before then. Returns the order's name.
     ///
     /// An order the engine cannot take is refused, and nothing changes:
     /// one for a unit the side does not have, for a unit not on the map,
@@ -626,7 +665,9 @@ impl World {
         let order = self.scenario.read_order(text, id.clone())?;
         self.order_ids.insert(id.clone());
         self.order(order, false);
-        self.settle();
+        self.look_on_next_beat();
+        self.check_rest();
+        self.record_states();
         Ok(id)
     }
 
@@ -790,7 +831,7 @@ impl World {
                 }
             }
             Wake::Look => self.look_due = None,
-            Wake::Exchange { contact, number } => self.due.push((contact, number)),
+            Wake::Exchange { contact, number } => self.due.push((contact, number, self.now)),
             Wake::Start { unit, token } => {
                 let u = &self.units[unit];
                 if u.start_token == Some(token) && u.contact.is_none() && !u.falling_back {
@@ -802,31 +843,66 @@ impl World {
         }
     }
 
-    /// After each moment: units look, contacts open or grow, exchanges
-    /// due now are resolved, units no longer engaged leave their
-    /// contacts, and units standing still out of contact rest.
+    /// After each moment. On the beat: units look, contacts open or grow,
+    /// exchanges due are resolved, units no longer engaged leave their
+    /// contacts, and who holds each objective is worked out. Between
+    /// beats, all that waits for the next beat. Then units standing still
+    /// out of contact rest.
     fn settle(&mut self) {
         if self.scenario.contact.is_some() {
-            self.look();
-            self.check_contacts();
-            for (contact, number) in std::mem::take(&mut self.due) {
-                self.run_exchange(contact, number);
-            }
-            self.check_disengagement();
-            self.check_control();
-            if self.ended {
-                return;
-            }
-            if self.look_due.is_none() && self.needs_look() {
-                let at = self.now.plus_seconds(LOOK_EVERY_S);
-                if at < self.scenario.end {
-                    self.look_due = Some(at);
-                    self.schedule(at, Wake::Look);
+            if !self.on_beat(self.now) {
+                self.look_on_next_beat();
+            } else {
+                self.look();
+                self.check_contacts();
+                for (contact, number, due) in std::mem::take(&mut self.due) {
+                    self.run_exchange(contact, number, due);
+                }
+                self.check_disengagement();
+                self.check_control();
+                if self.ended {
+                    return;
+                }
+                if self.needs_look() {
+                    self.look_on_next_beat();
                 }
             }
         }
         self.check_rest();
         self.record_states();
+    }
+
+    /// Whether `t` is on the beat: a whole number of [`LOOK_EVERY_S`]
+    /// from the scenario's start.
+    pub(super) fn on_beat(&self, t: Time) -> bool {
+        t.seconds_since(self.scenario.start)
+            .is_multiple_of(LOOK_EVERY_S)
+    }
+
+    /// The first beat after the moment `t`.
+    pub(super) fn beat_after(&self, t: Time) -> Time {
+        let since = t.seconds_since(self.scenario.start);
+        t.plus_seconds(LOOK_EVERY_S - since % LOOK_EVERY_S)
+    }
+
+    /// Has units look on the first beat after now, unless a look is due
+    /// already or the scenario ends first.
+    fn look_on_next_beat(&mut self) {
+        if self.scenario.contact.is_none() || self.look_due.is_some() {
+            return;
+        }
+        let at = self.beat_after(self.now);
+        if at < self.scenario.end {
+            self.look_due = Some(at);
+            self.schedule(at, Wake::Look);
+        }
+    }
+
+    /// Puts enemy units of `side` in the side's own order: the order its
+    /// picture takes them in when it learns of several at once.
+    pub(super) fn in_secret_order(&self, side: Side, units: &mut [usize]) {
+        let order = &self.secret_order[&side];
+        units.sort_by_key(|u| order.iter().position(|o| o == u));
     }
 
     /// Whether units must keep looking: while a unit is on the move,
@@ -1008,12 +1084,13 @@ impl World {
         }
 
         // Each side's best sighting of each enemy unit: the surest, and
-        // the nearest of equally sure ones.
+        // the nearest of equally sure ones. The side takes in the enemy
+        // units in its own order, so that the labels of those it first
+        // sees now, and the order of its reports, say nothing of the
+        // scenario's order.
         for side in Side::BOTH {
-            for t in 0..n {
-                if self.units[t].side == side {
-                    continue;
-                }
+            for k in 0..self.secret_order[&side].len() {
+                let t = self.secret_order[&side][k];
                 let best = (0..n)
                     .filter(|w| self.units[*w].side == side)
                     .filter_map(|w| self.glances.get(&(w, t)).map(|g| (w, g.clone())))
@@ -2262,6 +2339,143 @@ mod tests {
         let n1 = world.unit("N1").expect("N1");
         assert!(!n1.is_moving());
         assert!(distance_m(n1.at, m(250.0, 100.0)) < 15.0, "{:?}", n1.at);
+    }
+
+    #[test]
+    fn enemies_first_seen_together_are_labelled_in_an_order_of_the_sides_own() {
+        // R1 and R2 stand side by side in N1's view from the start. Which
+        // of them NATO calls enemy 1 must not follow the scenario's order,
+        // or the labels would tell NATO how Russia lists its units. The
+        // order comes from the seed: over many seeds, R1 comes first about
+        // half the time, and the same seed always gives the same order.
+        let units = format!(
+            "{}{}{}",
+            unit("N1", "nato", "infantry", m(250.0, 250.0)),
+            unit("R1", "russia", "infantry", m(240.0, 450.0)),
+            unit("R2", "russia", "infantry", m(260.0, 450.0)),
+        );
+        let labels = |seed: u64| {
+            let mut s = valley_scenario(&units, true, stats()).expect("the scenario loads");
+            s.seed = seed;
+            let mut world = World::from_scenario(s);
+            world.advance_to(world.start());
+            let label = |id: &str| {
+                world.sides[&Side::Nato]
+                    .entry(id)
+                    .map(|s| s.label.clone())
+                    .expect("NATO sees both")
+            };
+            (label("R1"), label("R2"))
+        };
+        let mut r1_first = 0;
+        for seed in 1..=40 {
+            let (r1, r2) = labels(seed);
+            let mut both = [r1.as_str(), r2.as_str()];
+            both.sort_unstable();
+            assert_eq!(both, ["enemy 1", "enemy 2"]);
+            if r1 == "enemy 1" {
+                r1_first += 1;
+            }
+            assert_eq!(labels(seed), (r1, r2), "seed {seed}");
+        }
+        assert!(
+            (8..=32).contains(&r1_first),
+            "R1 first {r1_first} times in 40"
+        );
+    }
+
+    #[test]
+    fn contacts_opened_together_are_numbered_in_an_order_drawn_from_the_seed() {
+        // Two pairs of platoons meet at the start, far apart in the fog:
+        // N1 and R1 in the west, N2 and R2 in the east. Contact numbers go
+        // to both sides, so which contact is number 1 must not follow the
+        // scenario's order of the units in them.
+        let units = format!(
+            "{}{}{}{}{FOG}",
+            unit("N1", "nato", "infantry", m(60.0, 400.0)),
+            unit("N2", "nato", "infantry", m(330.0, 400.0)),
+            unit("R1", "russia", "infantry", m(60.0, 460.0)),
+            unit("R2", "russia", "infantry", m(330.0, 460.0)),
+        );
+        let first = |seed: u64| {
+            let mut s = valley_scenario(&units, true, stats()).expect("the scenario loads");
+            s.seed = seed;
+            let mut world = World::from_scenario(s);
+            world.advance_to(world.start());
+            let opened: Vec<Vec<UnitId>> = world
+                .events()
+                .iter()
+                .filter_map(|e| match &e.event {
+                    Event::ContactOpened { units, .. } => Some(units.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(opened.len(), 2, "{opened:?}");
+            opened[0].clone()
+        };
+        let mut west_first = 0;
+        for seed in 1..=40 {
+            let units = first(seed);
+            if units == ["N1", "R1"] {
+                west_first += 1;
+            } else {
+                assert_eq!(units, ["N2", "R2"]);
+            }
+        }
+        assert!(
+            (8..=32).contains(&west_first),
+            "the western contact came first {west_first} times in 40"
+        );
+    }
+
+    #[test]
+    fn units_look_only_on_the_beat() {
+        // N1 sets off at 08:00:07, an odd second, toward R1, which holds
+        // in the fog. Every report and contact NATO and Russia get comes
+        // on a beat, a whole ten seconds from the start, however odd the
+        // seconds at which things happen.
+        let mut world = fighting(
+            &format!(
+                "{}{}{FOG}",
+                unit("N1", "nato", "infantry", m(250.0, 580.0)),
+                unit("R1", "russia", "infantry", m(250.0, 300.0)),
+            ),
+            200.0,
+        );
+        world.advance_to(world.start().plus_seconds(7));
+        let mut text = OrderText::new("N1", ActionKind::Move);
+        text.to = Some(grid(m(250.0, 100.0)));
+        world.give(Side::Nato, text).expect("taken");
+        assert_eq!(world.look_due, Some(world.start().plus_seconds(10)));
+        world.run();
+        let beat = |e: &Entry| {
+            e.at.seconds_since(world.start())
+                .is_multiple_of(LOOK_EVERY_S)
+        };
+        let looked = world.events().iter().filter(|e| {
+            matches!(
+                e.event,
+                Event::Seen { .. }
+                    | Event::Report { .. }
+                    | Event::OutOfView { .. }
+                    | Event::ContactOpened { .. }
+                    | Event::ContactReport { .. }
+                    | Event::Disengaged { .. }
+                    | Event::ExchangeJudged { .. }
+            )
+        });
+        let mut kinds = Vec::new();
+        for e in looked {
+            assert!(beat(e), "{} {}", e.time, e.text);
+            let kind = std::mem::discriminant(&e.event);
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
+            }
+        }
+        assert!(kinds.len() >= 4, "too little happened to check");
+        // N1 did move at odd seconds: it set off at 08:00:07.
+        let n1 = world.unit("N1").expect("N1");
+        assert_eq!(n1.legs[0].start, world.start().plus_seconds(7));
     }
 
     #[test]

@@ -127,7 +127,7 @@ use super::sight::hiding_at;
 use super::stats::Hiding;
 use super::world::{LOOK_EVERY_S, Leg, Waiting, Wake, World};
 use crate::clock::{self, Time};
-use crate::dice::{Category, Relationship};
+use crate::dice::{Category, Relationship, mix};
 use crate::events::Visibility;
 use crate::judgment::{BandSide, Class, ConsequenceCase, Effect, Sight};
 use crate::orders::Response;
@@ -416,6 +416,17 @@ impl World {
             }
         }
 
+        // Contacts that open at the same look are numbered in an order
+        // drawn from the seed. In the scenario's order of their units,
+        // their numbers, which both sides see, would tell each side
+        // something of how the other lists its units.
+        let seed = self.scenario.seed;
+        triggers.sort_by_key(|t| {
+            t.units
+                .iter()
+                .fold(mix(seed ^ 0x434f_4e54), |key, &u| mix(key ^ u as u64))
+        });
+
         // Each side gets one report per contact for everything this check
         // brought in, even when a contact opened and grew at once.
         let mut newcomers = Vec::new();
@@ -628,11 +639,12 @@ impl World {
                 continue;
             }
             let mut observed = Vec::new();
-            let enemies: Vec<usize> = members
+            let mut enemies: Vec<usize> = members
                 .iter()
                 .copied()
                 .filter(|&u| self.units[u].side != side)
                 .collect();
+            self.in_secret_order(side, &mut enemies);
             for enemy in enemies {
                 let enemy_id = self.units[enemy].id.clone();
                 let known = self.sides[&side]
@@ -642,13 +654,13 @@ impl World {
                     self.report(side, enemy, Sight::Suspected, &source, false, None);
                 }
                 let s = self.sides[&side].entry(&enemy_id).expect("reported above");
-                observed.push(format!(
-                    "{} at {} ({})",
-                    s.label,
-                    s.grid,
-                    self.aged(s).label()
+                observed.push((
+                    label_order(&s.label),
+                    format!("{} at {} ({})", s.label, s.grid, self.aged(s).label()),
                 ));
             }
+            observed.sort();
+            let observed = observed.into_iter().map(|(_, text)| text).collect();
             let own: Vec<usize> = members
                 .iter()
                 .copied()
@@ -723,15 +735,15 @@ impl World {
         }
     }
 
-    /// A scheduled exchange is due. Units out of each other's reach do
-    /// not fight: in a lull, the exchange waits until units in the
-    /// contact are engaged again, or the lull is over and the contact
-    /// ends.
-    pub(super) fn run_exchange(&mut self, id: ContactId, number: u32) {
+    /// A scheduled exchange, due at `due`, comes up on the beat. Units out
+    /// of each other's reach do not fight: in a lull, the exchange waits
+    /// until units in the contact are engaged again, or the lull is over
+    /// and the contact ends.
+    pub(super) fn run_exchange(&mut self, id: ContactId, number: u32, due: Time) {
         let Some(c) = self.contacts.get(&id) else {
             return;
         };
-        if !c.is_open() || c.exchanges + 1 != number || c.next_exchange != self.now {
+        if !c.is_open() || c.exchanges + 1 != number || c.next_exchange != due {
             return; // A stale wake: the contact ended, merged or moved its exchange.
         }
         if !self.note_lull(id) {
@@ -785,8 +797,14 @@ impl World {
         let members: Vec<usize> = self.contacts[&id].members.iter().copied().collect();
         let source = format!("contact {id}");
         for side in Side::BOTH {
-            for &enemy in &members {
-                if self.units[enemy].side == side || self.side_knows_unit(side, enemy) {
+            let mut enemies: Vec<usize> = members
+                .iter()
+                .copied()
+                .filter(|&e| self.units[e].side != side)
+                .collect();
+            self.in_secret_order(side, &mut enemies);
+            for enemy in enemies {
+                if self.side_knows_unit(side, enemy) {
                     continue;
                 }
                 let engaged = members.iter().any(|&own| {
@@ -1177,11 +1195,12 @@ impl World {
             }
             Effect::Reveal => {
                 let source = format!("contact {id}");
-                let enemies: Vec<usize> = members
+                let mut enemies: Vec<usize> = members
                     .iter()
                     .copied()
                     .filter(|&e| self.units[e].side != side)
                     .collect();
+                self.in_secret_order(side, &mut enemies);
                 for e in enemies {
                     self.report(side, e, Sight::Confirmed, &source, true, None);
                 }
@@ -1592,6 +1611,8 @@ impl World {
             for &e in fought {
                 enemies.push((self.label_for(side, e), self.units[e].position(self.now)));
             }
+            // The first by label, never by the scenario's order.
+            enemies.sort_by_key(|(label, _)| label_order(label));
             let near = enemies.iter().find(|(label, e)| {
                 !label.is_empty() && along(&rest).any(|p| distance_m(p, *e) <= reach)
             });

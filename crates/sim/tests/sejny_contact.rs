@@ -2,8 +2,9 @@
 //! Runs the Sejny contact test script on the committed Sejny map, and
 //! checks sight and contact on real ground: sightings from distance,
 //! contacts opened by sight and weapon range or by the ground the units
-//! cover touching, cover in the exchanges, fog, each side's own reports
-//! with grid references, and units falling back away from the enemy.
+//! cover touching, surprise in the exchanges, fog, each side's own
+//! reports with grid references, and units falling back away from the
+//! enemy.
 
 use std::path::PathBuf;
 use std::sync::OnceLock;
@@ -106,18 +107,35 @@ fn units_that_cannot_see_each_other_meet_at_close_quarters() {
 }
 
 #[test]
-fn cover_counts_in_the_exchanges() {
+fn surprise_counts_in_a_contacts_first_exchange() {
     let world = run();
-    // NATO's infantry holds the police headquarters from inside the
-    // building, and the band counts the cover.
-    assert!(
-        world
-            .events()
-            .iter()
-            .any(|e| matches!(e.event, Event::ExchangeJudged { .. })
-                && e.text.contains("NATO: cover")),
-        "no exchange counts NATO's cover"
-    );
+    // In the fog, the Russian infantry walks into NATO's infantry at the
+    // police headquarters, which is ready for it: Russia is caught by
+    // surprise, and that counts for NATO in the first exchange.
+    let id = world
+        .events()
+        .iter()
+        .find_map(|e| match &e.event {
+            Event::ContactOpened {
+                contact,
+                units,
+                surprised,
+                ..
+            } if units.iter().any(|u| u == "N1") && units.iter().any(|u| u == "R2") => {
+                assert_eq!(surprised, &[Side::Russia], "{}", e.text);
+                Some(*contact)
+            }
+            _ => None,
+        })
+        .expect("a contact between N1 and R2");
+    let first = world
+        .events()
+        .iter()
+        .find(|e| {
+            matches!(e.event, Event::ExchangeJudged { contact, number: 1, .. } if contact == id)
+        })
+        .expect("its first exchange");
+    assert!(first.text.contains("NATO: surprise"), "{}", first.text);
 }
 
 #[test]
@@ -191,26 +209,33 @@ fn units_fall_back_away_from_the_enemy() {
             _ => None,
         })
         .collect();
-    // The screen's instruction names the police headquarters as the
-    // place to withdraw to, but NATO's last report of R1 puts it there,
-    // where it attacked N1. So the screen goes to the best place around
-    // it instead: among trees, away from the enemy.
+    // The NATO tanks on the hill, beaten by the Russian tanks, give
+    // ground away from them: the second time, to cover among buildings.
     assert!(
-        falls.iter().any(|(u, _, why)| *u == "N2"
-            && why.starts_with("away from enemy")
-            && why.ends_with("to cover among trees")),
+        falls.iter().any(|(u, _, why)| *u == "N3"
+            && why.starts_with("away from enemy 1")
+            && why.ends_with("to cover among buildings")),
         "{falls:?}"
     );
-    // The Russian tanks, beaten back at the police headquarters, go back
-    // the way they came, clear of the NATO infantry there.
+    // The screen's instruction names a place by the police headquarters
+    // to withdraw to, and NATO knows of no enemy near it, so the screen
+    // goes there.
+    assert!(
+        falls.iter().any(|(u, to, why)| *u == "N2"
+            && *to == "FE 5365 9745"
+            && why.starts_with("the place its instruction names")),
+        "{falls:?}"
+    );
+    // The Russian infantry, beaten back at the police headquarters, goes
+    // back the way it came, clear of the NATO infantry there.
     let (_, to, _) = falls
         .iter()
-        .find(|(u, _, why)| *u == "R1" && why.starts_with("back the way it came"))
-        .expect("R1 falls back the way it came");
+        .find(|(u, _, why)| *u == "R2" && why.starts_with("back the way it came"))
+        .expect("R2 falls back the way it came");
     let frame = *world.scenario().terrain.frame();
     let to = frame.point_of(to).expect("a grid reference");
     let n1 = world.unit("N1").expect("N1").at;
-    assert!(distance_m(to, n1) > 400.0, "R1 falls back next to N1");
+    assert!(distance_m(to, n1) > 400.0, "R2 falls back next to N1");
 }
 
 #[test]

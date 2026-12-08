@@ -585,9 +585,20 @@ mod tests {
             .find(|l| l.starts_with("  N1 "))
             .expect("N1's line");
         assert!(
-            n1.ends_with("fresh, steady, unprepared, holding, in contact 4"),
+            n1.ends_with("fresh, steady, unprepared, holding"),
             "{table}"
         );
+        // Part way through, a unit in a contact says which.
+        let path = repo("data/scenarios/sejny-contact.toml");
+        let mut world = World::from_scenario(Scenario::load(&path).expect("it loads"));
+        world.advance_to(clock::parse("D1 08:20").expect("a time"));
+        let out = text(|out| report(&world, &args, out));
+        let table = &out[out.find("Units at D1 08:20:").expect("the table")..];
+        let n3 = table
+            .lines()
+            .find(|l| l.starts_with("  N3 "))
+            .expect("N3's line");
+        assert!(n3.ends_with(", in contact 2"), "{table}");
 
         // --seed rolls other dice.
         let args = RunArgs {
@@ -846,8 +857,8 @@ mod tests {
         let russia = data["pictures"]["russia"].as_array().expect("a picture");
         let late = russia
             .iter()
-            .find(|r| r["label"] == "enemy 1" && r["t"] != r["reported"])
-            .expect("a report that reached the picture after it was made");
+            .find(|r| r["t"] != r["reported"] && r["aged"].as_array().is_some_and(|a| a.len() == 4))
+            .expect("a report that reached the picture after it was made, and aged out");
         let made = late["reported"].as_u64().expect("a time");
         assert_eq!(
             late["aged"],
@@ -878,7 +889,7 @@ mod tests {
             "{sight:?}"
         );
         let contacts = data["contacts"].as_array().expect("contacts");
-        assert_eq!(contacts.len(), 4);
+        assert_eq!(contacts.len(), 5);
         assert_eq!(contacts[0]["units"], json!(["N3", "R1"]));
         assert!(
             data["pictures"]["nato"]

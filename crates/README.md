@@ -359,12 +359,15 @@ cargo run --release -p olive-drab -- run data/scenarios/sejny-contact.toml --rep
 ```
 
 With seed 7, the NATO tanks on the open hill west of the valley see the
-Russian tanks on road 663 1.1 km away and open fire. The Russian carriers
-run into the NATO screen in the woods at 60 m, and both sides are taken
-by surprise. The NATO infantry in the police headquarters beats back the
-Russian tanks, which fall back the way they came. In the fog, the
-Russian infantry walks into the NATO infantry at the police headquarters,
-and neither sees the other first.
+Russian tanks on road 663 1.1 km away and open fire. The Russian tanks
+beat them back twice, the second time into cover among buildings. The
+Russian carriers run into the NATO screen in the woods at 60 m, and both
+sides are taken by surprise. The screen withdraws to the place by the
+police headquarters that its instruction names. In the fog, the Russian
+infantry walks into the screen there, neither seeing the other first,
+and breaks it. Then it walks into the NATO infantry in the police
+headquarters, which sees it coming: caught by surprise, it falls back
+the way it came, and NATO holds every primary objective.
 `--seed 8` plays the same morning with other dice.
 
 The log says who saw whom, and why. Master lines give each sighting with
@@ -528,17 +531,18 @@ replay, with:
 cargo run --release -p olive-drab -- run data/scenarios/sejny-week.toml --replay sejny-week.html
 ```
 
-With seed 17, units fight on five of the seven days, in 31 contacts,
-none lasting much over two hours, and get their readiness or strength
-back on every one of the seven. Russia takes the bridge on national road
-16 on the first morning, the bridge on road 653 in the middle of the
-town on the second, and the fire service headquarters on the fifth.
-NATO takes back the junction east of the town on the third, but its
-counterattack south on the sixth does not get the bridges back. The
-week ends with the result:
+With seed 17, units fight on five of the seven days, in 27 contacts,
+none lasting over two and a half hours, and get their readiness or
+strength back on every one of the seven. Russia takes the bridge on
+national road 16 on the first morning. On the second, it takes the
+bridge on road 653 in the middle of the town, then the police
+headquarters, the commune office and the county office around it. On
+the fifth, it takes the fire service headquarters. NATO takes back the
+junction east of the town on the third, but its counterattack south on
+the sixth does not get the bridges back. The week ends with the result:
 
 ```text
-D8 06:00  public  Result: neither side wins. NATO holds 8 of the 11 primary objectives and Russia 3, and none is contested. Objectives held: NATO 8 primary, 14 secondary and 13 tertiary; Russia 3 primary, 2 secondary and 5 tertiary.
+D8 06:00  public  Result: neither side wins. NATO holds 5 of the 11 primary objectives and Russia 6, and none is contested. Objectives held: NATO 5 primary, 13 secondary and 13 tertiary; Russia 6 primary, 3 secondary and 5 tertiary.
 ```
 
 **Never stuck.** The engine only wakes when something is due, so
@@ -565,7 +569,7 @@ live world that began long ago (see
 whole week up at once and saves it, and a second plays it again from
 the save.
 
-A release build plays the whole week in about 15 seconds on a four-core
+A release build plays the whole week in about 12 seconds on a four-core
 cloud machine, so a world stopped for a week catches up in that time.
 
 ## Read a run
@@ -587,7 +591,8 @@ D1 10:15  public  Contact 1, exchange 1: NATO rolled 6, Russia rolled 3: narrow 
 
 A side's reports never name enemy units. Each side labels the enemy units
 it has seen "enemy 1", "enemy 2" and so on, in the order it first saw
-them.
+them. Those it first saw at the same moment come in an order of the
+side's own, drawn from the seed.
 
 The same scenario and seed always give the same day, roll for roll. That
 makes any run repeatable: to show someone a strange result, give them the
@@ -767,16 +772,37 @@ Nothing else reaches a seat: not the enemy's units, names, callsigns,
 orders or ways, not who saw whom, not the dice's seed, and not the
 master record.
 
+Nor may *when* something reaches a seat say more than what it says.
+Units look about only **on the beat**: every 10 seconds from the
+world's start, on every beat while anything moves, a side has an enemy
+in view or a contact is open, and otherwise on the first beat after
+anything happens. Contacts open, grow and end, exchanges come and
+objectives change hands only on the beat too. So a side's reports,
+contacts and the public changes come at the same seconds whatever the
+enemy did between beats and whenever it gave its orders. Only what
+happens to a side's own units, such as one arriving, comes at the very
+second. And the enemy units a side first learns of at the same moment
+get their labels and their reports in an order of the side's own,
+drawn from the seed, never in the order the scenario lists them.
+Contacts that open at the same moment are numbered in an order drawn
+from the seed too.
+
 **How it is tested.** The leak tests in
 [crates/server/tests/fog.rs](server/tests/fog.rs) play the Sejny day for
 each side twice: once as written, and once with every one of the enemy's
 units, callsigns, orders, purposes and ways renamed. The side's seat
 must get the same messages both times, byte for byte, since anything
 that depends on those names is something the side can't know. Another
-test gives orders to an enemy unit that the side never sees, and checks
-that the side's messages don't change. Two more check that a side's log
-is numbered in order, and that a fresh snapshot agrees with the updates
-before it.
+test gives orders to an enemy unit that the side never sees, at odd
+seconds, and checks that the side's messages don't change. A third has
+that unit set off at an odd second, unseen, while the world is quiet,
+and checks that the side's reports of the enemy it does see come at the
+same seconds. Two more check that a side's log is numbered in order,
+and that a fresh snapshot agrees with the updates before it. In the
+engine, [world.rs](sim/src/field/world.rs) checks that whatever happens
+at odd seconds, reports and contacts come on the beat, and that two
+enemy units first seen together, or two contacts opened together, come
+in the scenario's order only about half the time, over 40 seeds.
 
 Over the network, in [crates/server/tests/gate.rs](server/tests/gate.rs),
 two bots play the Sejny day against each other, one on each side, at an
@@ -788,7 +814,7 @@ order, and fight. In
 unit the seat doesn't command is refused in the same words whether the
 unit is the enemy's or doesn't exist.
 
-**What the tests changed.** They found four leaks in the engine, now
+**What the tests changed.** They found five leaks in the engine, now
 closed:
 
 - The scenario's start entry, which is public, gave the dice's seed.
@@ -803,13 +829,17 @@ closed:
   units fared. It now takes them in the scenario's order. That changes
   a few reports in the Sejny week, but not one contact, objective or
   result.
-
-**A known limit.** Units look at every moment anything happens in the
-world, and every 10 seconds while anything moves. So the second at
-which a side first sees an enemy, or a contact opens, can be the second
-of something the side can't see, such as an enemy order arriving. That
-hints that something happened then, though not what. Looking only on a
-fixed beat would close it.
+- Units looked about at every moment anything happened, and every 10
+  seconds from the last. So a report, a contact or an objective's change
+  could come at the very second of an enemy order or move the side
+  never saw, and that second set when units looked from then on. Labels
+  for enemy units first seen together, and the numbers of contacts
+  opened together, followed the scenario's order. Looking on the beat,
+  and an order drawn from the seed, closed both. With the timing changed, the contacts of the Sejny contact test
+  and the Sejny week come out differently (see
+  [See and fight on the map](#see-and-fight-on-the-map) and
+  [A week on the map](#a-week-on-the-map)); the Sejny day still ends the
+  same. Worlds saved before need `world run --accept-changes` once.
 
 ## How the engine works
 
@@ -826,14 +856,16 @@ fixed beat would close it.
   minutes.
 - Once everything due at a moment has happened, the engine checks for
   **contact**, updates what each side **sees**, and recomputes
-  **control**.
+  **control**. On a terrain map it does so only on the beat, every 10
+  seconds from the start, on the first beat after anything happens (see
+  [What a side may know](#what-a-side-may-know)).
 - On a terrain map, orders can also arrive **while the world runs**, at
   any second, not only from the script. The engine checks each one as a
   scenario's order is checked, and refuses it, with the reason, if it is
   for a unit the commander's side doesn't have, for a unit not on the
   map, or has a mistake in it. An order it takes reaches the unit that
-  second, after everything else due then; for now it takes no time to
-  travel down a chain of command. Given at the same moments, the same
+  second, after everything else due then, and units look on the next
+  beat; for now it takes no time to travel down a chain of command. Given at the same moments, the same
   orders always give the same run, however often the world is checked in
   between. That is how a world is saved: as its orders, in a journal.
   See [Run a world live](#run-a-world-live).
