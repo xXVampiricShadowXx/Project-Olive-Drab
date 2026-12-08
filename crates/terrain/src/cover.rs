@@ -10,6 +10,22 @@ use serde::{Deserialize, Serialize};
 /// Set on a cell's code where the ground is wet: marsh, bog or reeds.
 pub const WET: u8 = 0x80;
 
+/// The colour that marks wet ground on a map: a cell's colour is the
+/// mean of its cover's colour and this. See [`colour_of`].
+pub const WET_TINT: [u8; 3] = [150, 200, 190];
+
+/// The colour of a cell's code on a map: its cover's colour, tinted where
+/// the ground is wet. A code no cover has gets [`Cover::None`]'s.
+pub fn colour_of(code: u8) -> [u8; 3] {
+    let mut rgb = Cover::from_code(code).unwrap_or(Cover::None).colour();
+    if code & WET != 0 {
+        for (v, tint) in rgb.iter_mut().zip(WET_TINT) {
+            *v = ((u16::from(*v) + u16::from(tint)) / 2) as u8;
+        }
+    }
+    rgb
+}
+
 /// What covers the ground in a cell, from the land cover of the 1:10,000
 /// topographic database (BDOT10k), which divides all land into such
 /// areas, with buildings and water drawn on top.
@@ -74,6 +90,25 @@ impl Cover {
         matches!(self, Cover::River | Cover::Lake)
     }
 
+    /// The cover's colour on a map: the map builder's preview and the
+    /// desktop client draw the ground in these colours, so the two
+    /// always look alike.
+    pub fn colour(self) -> [u8; 3] {
+        match self {
+            Cover::None => [255, 255, 255],
+            Cover::Open => [240, 240, 212],
+            Cover::Orchard => [214, 230, 168],
+            Cover::Scrub => [196, 220, 158],
+            Cover::Woods => [146, 192, 126],
+            Cover::Built => [234, 222, 208],
+            Cover::Paved => [214, 210, 204],
+            Cover::Building => [104, 92, 86],
+            Cover::River => [116, 172, 222],
+            Cover::Lake => [148, 196, 236],
+            Cover::Pit => [222, 204, 168],
+        }
+    }
+
     /// A short name for reports, such as `woods`.
     pub fn label(self) -> &'static str {
         match self {
@@ -103,5 +138,12 @@ mod tests {
             assert_eq!(Cover::from_code(cover.code() | WET), Some(cover));
         }
         assert_eq!(Cover::from_code(11), None);
+    }
+
+    #[test]
+    fn wet_ground_is_tinted() {
+        assert_eq!(colour_of(Cover::Open.code()), [240, 240, 212]);
+        assert_eq!(colour_of(Cover::Open.code() | WET), [195, 220, 201]);
+        assert_eq!(colour_of(11), Cover::None.colour());
     }
 }

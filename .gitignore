@@ -12,3 +12,11 @@ __pycache__/
 
 # Worlds made with `olive-drab world new`, as the crates README suggests
 /worlds/
+
+# The desktop client: Godot's own cache, the maps `olive-drab client-map`
+# writes, the CI checks' strict settings, and exported builds
+/client/.godot/
+/client/map/*
+!/client/map/.gdignore
+/client/override.cfg
+/client/build/

@@ -1,0 +1,56 @@
+name: Desktop client
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  # The Godot release the client is built and checked with, as
+  # client/README.md says.
+  GODOT_VERSION: 4.7.2-stable
+
+jobs:
+  client:
+    name: Check the Godot client on the Sejny map
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - name: Write the Sejny map for the client
+        run: cargo run --locked -p olive-drab -- client-map
+
+      - name: Install Godot
+        # The official build, checked against the release's own list of
+        # SHA-512 sums.
+        run: |
+          file="Godot_v${GODOT_VERSION}_linux.x86_64"
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$file.zip" "$base/$file.zip"
+          curl -fsSL --retry 3 -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          grep " $file.zip\$" SHA512-SUMS.txt | sha512sum --check --strict -
+          unzip -q "$file.zip" -d godot
+          echo "GODOT=$RUNNER_TEMP/godot/$file" >> "$GITHUB_ENV"
+
+      - name: Import the client
+        run: timeout 300 "$GODOT" --headless --path client --import
+
+      - name: Make GDScript's warnings errors
+        run: timeout 120 "$GODOT" --headless --path client --script res://tests/strict.gd
+
+      - name: Check the client
+        # The checks read the map, compare what the client works out from
+        # it with what the Rust side wrote, and run the main screen. They
+        # fail if anything logs an error or a warning.
+        run: timeout 300 "$GODOT" --headless --path client --script res://tests/run_tests.gd

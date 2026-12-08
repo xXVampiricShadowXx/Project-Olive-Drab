@@ -1,0 +1,205 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+## The view of the map: drag to pan, and zoom with the mouse wheel, from
+## the whole map down to half a metre a pixel, around the point under the
+## pointer. Zooming glides rather than jumps.
+##
+## A press and release that hardly moves is a click on the map, not a
+## drag, and the camera reports it with [signal clicked].
+class_name MapCamera
+extends Camera2D
+
+## The view moved or zoomed.
+signal view_changed
+## A click on the map, at a point on the plane, with the mouse button.
+signal clicked(point: Vector2, button: MouseButton)
+
+## The closest zoom, in screen pixels to a metre.
+const MOST_PX_PER_M := 2.0
+## How much one step of the wheel zooms.
+const WHEEL_STEP := 1.2
+## How quickly a zoom glides to where it is going: the share of the way
+## left that it covers in a second, as a rate.
+const GLIDE := 14.0
+## How far the pointer may move, in screen pixels, for a press and
+## release to count as a click.
+const CLICK_SLOP_PX := 5.0
+## How fast the arrow keys pan, in screen pixels a second.
+const KEY_PAN_PX := 700.0
+
+## The map's size, in metres.
+var map_size := Vector2.ONE
+
+## The zoom the view glides to, and the point under the pointer that
+## stays put while it does: on the plane, and on the screen.
+var _target_zoom := 1.0
+var _anchor_world := Vector2.ZERO
+var _anchor_screen := Vector2.ZERO
+var _gliding := false
+## The mouse button held down, where it went down, and whether it has
+## moved far enough to be a drag.
+var _held := MOUSE_BUTTON_NONE
+var _pressed_at := Vector2.ZERO
+var _dragging := false
+
+
+func _ready() -> void:
+	get_viewport().size_changed.connect(_on_resized)
+
+
+## Shows the whole map of this size, in metres.
+func frame_map(size_m: Vector2) -> void:
+	map_size = size_m
+	show_all()
+
+
+## Zooms out to show the whole map.
+func show_all() -> void:
+	_gliding = false
+	var z := least_zoom()
+	zoom = Vector2(z, z)
+	_target_zoom = z
+	position = map_size / 2.0
+	_moved()
+
+
+## The zoom at which the whole map fits on the screen, with a margin.
+func least_zoom() -> float:
+	var screen := get_viewport_rect().size
+	if map_size.x <= 0.0 or map_size.y <= 0.0:
+		return 1.0
+	return minf(screen.x / map_size.x, screen.y / map_size.y) * 0.95
+
+
+## Screen pixels to a metre now.
+func px_per_m() -> float:
+	return zoom.x
+
+
+## The point on the plane under a point on the screen.
+func screen_to_world(screen: Vector2) -> Vector2:
+	return get_viewport().get_canvas_transform().affine_inverse() * screen
+
+
+## The point on the screen over a point on the plane.
+func world_to_screen(world: Vector2) -> Vector2:
+	return get_viewport().get_canvas_transform() * world
+
+
+## Zooms by a factor around a point on the screen, gliding there.
+func zoom_at(screen: Vector2, factor: float) -> void:
+	_target_zoom = clampf(_target_zoom * factor, least_zoom(), MOST_PX_PER_M)
+	_anchor_screen = screen
+	_anchor_world = screen_to_world(screen)
+	_gliding = true
+
+
+## Centres the view on a point on the plane, zooming in to at least
+## `px_per_m` screen pixels to a metre.
+func centre_on(world: Vector2, least_px_per_m := 0.0) -> void:
+	_gliding = false
+	var z := clampf(maxf(zoom.x, least_px_per_m), least_zoom(), MOST_PX_PER_M)
+	zoom = Vector2(z, z)
+	_target_zoom = z
+	position = world
+	_moved()
+
+
+func _process(delta: float) -> void:
+	# The arrow keys pan, unless they are moving about in a panel.
+	if get_viewport().gui_get_focus_owner() == null:
+		var pan := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+		if pan != Vector2.ZERO:
+			position += pan * KEY_PAN_PX * delta / zoom.x
+			_moved()
+	if not _gliding:
+		return
+	var now := zoom.x
+	var step := 1.0 - exp(-GLIDE * delta)
+	var next := exp(lerpf(log(now), log(_target_zoom), step))
+	if absf(next - _target_zoom) < _target_zoom * 0.002:
+		next = _target_zoom
+		_gliding = false
+	zoom = Vector2(next, next)
+	# Keep the anchor under the same point of the screen.
+	var centre := get_viewport_rect().size / 2.0
+	position = _anchor_world - (_anchor_screen - centre) / next
+	_moved()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		match button.button_index:
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+				if button.pressed:
+					# A wheel gives no factor; a touchpad gives part of a step.
+					var steps := button.factor if button.factor > 0.0 else 1.0
+					if button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+						steps = -steps
+					zoom_at(button.position, pow(WHEEL_STEP, steps))
+					get_viewport().set_input_as_handled()
+			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+				_press(button)
+	elif event is InputEventMouseMotion and _held != MOUSE_BUTTON_NONE:
+		var motion := event as InputEventMouseMotion
+		if not _dragging and motion.position.distance_to(_pressed_at) > CLICK_SLOP_PX:
+			_dragging = true
+		if _dragging:
+			_gliding = false
+			position -= motion.relative / zoom.x
+			_moved()
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMagnifyGesture:
+		var magnify := event as InputEventMagnifyGesture
+		zoom_at(magnify.position, magnify.factor)
+		get_viewport().set_input_as_handled()
+	elif event is InputEventPanGesture:
+		var gesture := event as InputEventPanGesture
+		_gliding = false
+		position += gesture.delta * 20.0 / zoom.x
+		_moved()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("ui_home"):
+		show_all()
+		get_viewport().set_input_as_handled()
+	elif event is InputEventKey and event.is_pressed():
+		var key := event as InputEventKey
+		var centre := get_viewport_rect().size / 2.0
+		match key.keycode:
+			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
+				zoom_at(centre, WHEEL_STEP * WHEEL_STEP)
+				get_viewport().set_input_as_handled()
+			KEY_MINUS, KEY_KP_SUBTRACT:
+				zoom_at(centre, 1.0 / (WHEEL_STEP * WHEEL_STEP))
+				get_viewport().set_input_as_handled()
+
+
+func _press(button: InputEventMouseButton) -> void:
+	if button.pressed:
+		if _held == MOUSE_BUTTON_NONE:
+			_held = button.button_index
+			_pressed_at = button.position
+			_dragging = false
+		return
+	if button.button_index != _held:
+		return
+	if not _dragging:
+		clicked.emit(screen_to_world(button.position), button.button_index)
+	_held = MOUSE_BUTTON_NONE
+	_dragging = false
+	get_viewport().set_input_as_handled()
+
+
+## After the view moved or zoomed: keeps some of the map on the screen,
+## however far it is dragged, moves the view at once, and says so.
+func _moved() -> void:
+	position = position.clamp(Vector2.ZERO, map_size)
+	force_update_scroll()
+	view_changed.emit()
+
+
+func _on_resized() -> void:
+	if zoom.x < least_zoom():
+		show_all()
+	else:
+		view_changed.emit()

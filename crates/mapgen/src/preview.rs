@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use olive_drab_terrain::{
-    Cover, CrossingKind, PlaceKind, Point, RoadKind, Terrain, Tier, WET, WaterKind, WatercourseKind,
+    Cover, CrossingKind, PlaceKind, Point, RoadKind, Terrain, Tier, WET_TINT, WaterKind,
+    WatercourseKind, colour_of,
 };
 
 use crate::elevation::Heights;
@@ -63,25 +64,6 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// A cover's colour on the preview.
-pub fn colour(cover: Cover) -> [u8; 3] {
-    match cover {
-        Cover::None => [255, 255, 255],
-        Cover::Open => [240, 240, 212],
-        Cover::Orchard => [214, 230, 168],
-        Cover::Scrub => [196, 220, 158],
-        Cover::Woods => [146, 192, 126],
-        Cover::Built => [234, 222, 208],
-        Cover::Paved => [214, 210, 204],
-        Cover::Building => [104, 92, 86],
-        Cover::River => [116, 172, 222],
-        Cover::Lake => [148, 196, 236],
-        Cover::Pit => [222, 204, 168],
-    }
-}
-
-const WET_TINT: [u8; 3] = [150, 200, 190];
-
 /// Light from the north-west on the terrain model, from 0 (in shadow) to
 /// 1 (facing the light), by Horn's method. Slopes are doubled so the low
 /// hills show.
@@ -117,12 +99,7 @@ fn raster(t: &Terrain, h: &Heights) -> Result<Vec<u8>> {
     const LEVELS: f32 = 16.0;
     for (i, code) in t.cover.cells.iter().enumerate() {
         let cover = Cover::from_code(*code).unwrap_or(Cover::None);
-        let mut rgb = colour(cover);
-        if code & WET != 0 {
-            for k in 0..3 {
-                rgb[k] = ((u16::from(rgb[k]) + u16::from(WET_TINT[k])) / 2) as u8;
-            }
-        }
+        let mut rgb = colour_of(*code);
         if !cover.is_water() && cover != Cover::Building && cover != Cover::None {
             // Flat ground (shade 0.71) keeps its colour.
             let s = ((shade[i] / std::f32::consts::FRAC_1_SQRT_2).clamp(0.4, 1.4) * LEVELS).round()
@@ -776,7 +753,7 @@ fn legend(w: &mut String, x: f64, mut y: f64) -> f64 {
     ];
     for (i, c) in covers.iter().enumerate() {
         let (cx, cy) = (x + (i % 2) as f64 * col, y + (i / 2) as f64 * 30.0);
-        let [r, g, b] = colour(*c);
+        let [r, g, b] = c.colour();
         let _ = writeln!(
             w,
             r##"<rect x="{cx}" y="{:.1}" width="26" height="20" fill="rgb({r},{g},{b})" stroke="#888"/><text x="{:.1}" y="{:.1}" font-size="16">{}</text>"##,

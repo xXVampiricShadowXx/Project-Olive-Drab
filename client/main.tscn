@@ -1,0 +1,45 @@
+[gd_scene format=3 uid="uid://dte22iur5phdg"]
+
+[ext_resource type="Script" uid="uid://bgoxu3de7t77b" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://cnmp7fbh2r8q0" path="res://scripts/map/map_view.gd" id="2_view"]
+[ext_resource type="Script" uid="uid://cakhr8x3aygsn" path="res://scripts/map/map_camera.gd" id="3_camera"]
+[ext_resource type="Script" uid="uid://u75noe55uiwx" path="res://scripts/map/map_overlay.gd" id="4_overlay"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="MapView" type="Node2D" parent="."]
+script = ExtResource("2_view")
+
+[node name="MapCamera" type="Camera2D" parent="."]
+script = ExtResource("3_camera")
+
+[node name="Screen" type="CanvasLayer" parent="."]
+
+[node name="MapOverlay" type="Control" parent="Screen"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("4_overlay")
+
+[node name="Message" type="Label" parent="Screen"]
+visible = false
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -360.0
+offset_top = -60.0
+offset_right = 360.0
+offset_bottom = 60.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3

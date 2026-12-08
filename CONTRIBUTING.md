@@ -2,8 +2,9 @@
 
 Thank you for helping develop Project Olive Drab, a free, open-source,
 real-time roleplaying wargame being built as a video game. The game's code
-is Rust, in `crates/`; its maps, rule numbers and scenarios are in `data/`;
-and its documentation is Markdown, in `docs/`.
+is Rust, in `crates/`; its desktop client is a Godot project, in
+`client/`; its maps, rule numbers and scenarios are in `data/`; and its
+documentation is Markdown, in `docs/`.
 
 ## Use of AI tools
 
@@ -30,8 +31,9 @@ change to the code, data, documentation or configuration.
 ## Where things go
 
 - Game code goes in `crates/`. The [game code guide](crates/README.md)
-  explains each crate and how to run it. All game logic stays in Rust: the
-  planned Godot client only shows the game and sends orders.
+  explains each crate and how to run it. All game logic stays in Rust.
+- The Godot desktop client goes in `client/`. It only shows the game and
+  sends orders; its [guide](client/README.md) has the rules for its code.
 - Maps go in `data/map/`, rule numbers in `data/rules/`, and scenarios in
   `data/scenarios/`.
 - The rules the engine plays are in `docs/reference/prototype/`; summaries

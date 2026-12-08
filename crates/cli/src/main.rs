@@ -17,8 +17,10 @@
 //! olive-drab at <grid reference> [--map DIR]
 //! olive-drab between <grid reference> to <grid reference> [--eye M] [--target M] [--map DIR]
 //! olive-drab route <grid reference> to <grid reference> [--as TYPE] [--via REF] [--weather KIND] [--map DIR] [--stats FILE]
+//! olive-drab client-map [<map folder> [<out folder>]]
 //! ```
 
+mod client_map;
 mod field;
 mod ground;
 mod host;
@@ -38,6 +40,7 @@ use olive_drab_terrain::query::EYE_M;
 
 use olive_drab_server::client::Join;
 
+use crate::client_map::ClientMapArgs;
 use crate::field::RouteArgs;
 use crate::host::{Invite, InviteArgs, ServeArgs};
 use crate::join::JoinArgs;
@@ -91,6 +94,11 @@ Usage:
       Find the way a type of unit would take from one point to the other,
       and how long it takes: where it crosses rivers and lakes, and the
       ground it covers on the way.
+  olive-drab client-map [<map folder> [<out folder>]]
+      Write a terrain map's files for the desktop client to draw: its
+      cover, its relief and its features. The default map is
+      data/map/sejny, and the default out folder is client/map/ and the
+      map's folder name, such as client/map/sejny.
 
 A grid reference is an MGRS reference such as 34U FE 5361 9783, with 1 to
 5 digits each way. Inside one map the zone and band can be left out, as
@@ -187,6 +195,7 @@ enum Command {
         target_m: f64,
     },
     Route(RouteArgs),
+    ClientMap(ClientMapArgs),
     WorldNew(NewArgs),
     WorldRun(WorldArgs),
     WorldShow(WorldArgs),
@@ -213,6 +222,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         "run" => parse_run(args),
         "at" | "between" => parse_ground(&command, args),
         "route" => parse_route(args),
+        "client-map" => parse_client_map(args),
         "world" => parse_world(args),
         "join" => parse_join(args),
         other => Err(format!("unknown command \"{other}\"")),
@@ -391,6 +401,28 @@ fn parse_world(mut args: impl Iterator<Item = String>) -> Result<Command, String
             }
         }
     })
+}
+
+/// Reads `client-map`: the map's folder, then where to write, both left
+/// out for the defaults.
+fn parse_client_map(args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let mut paths = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option \"{other}\" for client-map"));
+            }
+            path => paths.push(PathBuf::from(path)),
+        }
+    }
+    let mut paths = paths.into_iter();
+    let map = paths.next().unwrap_or_else(|| PathBuf::from(DEFAULT_MAP));
+    let out = paths.next();
+    if paths.next().is_some() {
+        return Err("client-map takes a map's folder and a folder to write to, and no more".into());
+    }
+    Ok(Command::ClientMap(ClientMapArgs { map, out }))
 }
 
 /// Reads `join`.
@@ -645,6 +677,7 @@ fn main() -> ExitCode {
             target_m,
         } => ground::between(map, from, to, *eye_m, *target_m, &mut out),
         Command::Route(args) => field::route(args, &mut out),
+        Command::ClientMap(args) => client_map::client_map(args, &mut out),
         Command::WorldNew(args) => live::new(args, &mut out),
         Command::WorldRun(args) => live::run(args, &mut out),
         Command::WorldShow(args) => live::show(args, &mut out),
