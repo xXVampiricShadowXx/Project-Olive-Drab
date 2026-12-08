@@ -24,6 +24,8 @@ var camera: MapCamera
 var hovered := {}
 ## Where the pointer is on the screen, or off it.
 var _pointer := Vector2(-1, -1)
+## Whether the view moved since the overlay last looked under the pointer.
+var _view_moved := false
 var _tip_box := StyleBoxFlat.new()
 
 
@@ -38,15 +40,24 @@ func _ready() -> void:
 func setup(map_data: MapData, map_camera: MapCamera) -> void:
 	map = map_data
 	camera = map_camera
-	camera.view_changed.connect(queue_redraw)
+	camera.view_changed.connect(_on_view_changed)
+	queue_redraw()
+
+
+func _on_view_changed() -> void:
+	_view_moved = true
 	queue_redraw()
 
 
 func _process(_delta: float) -> void:
+	if map == null:
+		return
+	# Look again under the pointer when it moved, or the map moved under it.
 	var pointer := get_local_mouse_position()
-	if pointer == _pointer or map == null:
+	if pointer == _pointer and not _view_moved:
 		return
 	_pointer = pointer
+	_view_moved = false
 	hovered = _site_at(pointer)
 	queue_redraw()
 
