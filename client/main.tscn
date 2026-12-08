@@ -4,6 +4,11 @@
 [ext_resource type="Script" uid="uid://cnmp7fbh2r8q0" path="res://scripts/map/map_view.gd" id="2_view"]
 [ext_resource type="Script" uid="uid://cakhr8x3aygsn" path="res://scripts/map/map_camera.gd" id="3_camera"]
 [ext_resource type="Script" uid="uid://u75noe55uiwx" path="res://scripts/map/map_overlay.gd" id="4_overlay"]
+[ext_resource type="Script" uid="uid://div567tnt1m8u" path="res://scripts/world/session.gd" id="5_session"]
+[ext_resource type="Script" uid="uid://sr0iunvyb7er" path="res://scripts/map/world_overlay.gd" id="6_world"]
+[ext_resource type="Script" uid="uid://heyi70ffpqog" path="res://scripts/ui/top_bar.gd" id="7_top"]
+[ext_resource type="Script" uid="uid://ct4wfbceejoau" path="res://scripts/ui/side_panel.gd" id="8_side"]
+[ext_resource type="Script" uid="uid://qrpl6l0r3hbn" path="res://scripts/ui/join_screen.gd" id="9_join"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -13,6 +18,9 @@ script = ExtResource("2_view")
 
 [node name="MapCamera" type="Camera2D" parent="."]
 script = ExtResource("3_camera")
+
+[node name="Session" type="Node" parent="."]
+script = ExtResource("5_session")
 
 [node name="Screen" type="CanvasLayer" parent="."]
 
@@ -25,6 +33,25 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("4_overlay")
+
+[node name="WorldOverlay" type="Control" parent="Screen"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("6_world")
+
+[node name="TopBar" type="PanelContainer" parent="Screen"]
+script = ExtResource("7_top")
+
+[node name="SidePanel" type="PanelContainer" parent="Screen"]
+script = ExtResource("8_side")
+
+[node name="JoinScreen" type="PanelContainer" parent="Screen"]
+script = ExtResource("9_join")
 
 [node name="Message" type="Label" parent="Screen"]
 visible = false

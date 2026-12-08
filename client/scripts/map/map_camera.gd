@@ -28,6 +28,13 @@ const KEY_PAN_PX := 700.0
 
 ## The map's size, in metres.
 var map_size := Vector2.ONE
+## The part of the screen the map shows in, clear of panels over it, in
+## screen pixels; empty for the whole screen. Showing the whole map, and
+## centring on a point, fit to it.
+var view_rect := Rect2():
+	set(value):
+		view_rect = value
+		_on_resized()
 
 ## The zoom the view glides to, and the point under the pointer that
 ## stays put while it does: on the plane, and on the screen.
@@ -58,16 +65,30 @@ func show_all() -> void:
 	var z := least_zoom()
 	zoom = Vector2(z, z)
 	_target_zoom = z
-	position = map_size / 2.0
+	position = map_size / 2.0 + _offset()
 	_moved()
 
 
-## The zoom at which the whole map fits on the screen, with a margin.
+## The zoom at which the whole map fits in the view, with a margin.
 func least_zoom() -> float:
-	var screen := get_viewport_rect().size
-	if map_size.x <= 0.0 or map_size.y <= 0.0:
+	var view := visible_rect().size
+	if map_size.x <= 0.0 or map_size.y <= 0.0 or view.x <= 0.0 or view.y <= 0.0:
 		return 1.0
-	return minf(screen.x / map_size.x, screen.y / map_size.y) * 0.95
+	return minf(view.x / map_size.x, view.y / map_size.y) * 0.95
+
+
+## The part of the screen the map shows in: [member view_rect], or the
+## whole screen.
+func visible_rect() -> Rect2:
+	var screen := get_viewport_rect()
+	return view_rect.intersection(screen) if view_rect.has_area() else screen
+
+
+## How far the camera's point, at the middle of the screen, lies from the
+## point at the middle of the view, on the plane.
+func _offset() -> Vector2:
+	var screen_centre := get_viewport_rect().size / 2.0
+	return (screen_centre - visible_rect().get_center()) / zoom.x
 
 
 ## Screen pixels to a metre now.
@@ -100,7 +121,7 @@ func centre_on(world: Vector2, least_px_per_m := 0.0) -> void:
 	var z := clampf(maxf(zoom.x, least_px_per_m), least_zoom(), MOST_PX_PER_M)
 	zoom = Vector2(z, z)
 	_target_zoom = z
-	position = world
+	position = world + _offset()
 	_moved()
 
 
@@ -190,16 +211,19 @@ func _press(button: InputEventMouseButton) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## After the view moved or zoomed: keeps some of the map on the screen,
-## however far it is dragged, moves the view at once, and says so.
+## After the view moved or zoomed: keeps the middle of the view on the
+## map, however far it is dragged, moves the view at once, and says so.
 func _moved() -> void:
-	position = position.clamp(Vector2.ZERO, map_size)
+	var shift := _offset()
+	position = (position - shift).clamp(Vector2.ZERO, map_size) + shift
 	force_update_scroll()
 	view_changed.emit()
 
 
 func _on_resized() -> void:
+	if not is_inside_tree():
+		return
 	if zoom.x < least_zoom():
 		show_all()
 	else:
-		view_changed.emit()
+		_moved()

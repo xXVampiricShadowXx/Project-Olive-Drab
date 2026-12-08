@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## What is written over the map at the same size whatever the zoom: the
-## grid's labels along the edges of the screen, the names of places and
+## grid's labels along the edges of the view, the names of places and
 ## lakes, the objectives' and protected sites' markers, the grid reference
 ## under the pointer, a scale bar and the map's credit. Pointing at a
 ## marker shows what it is.
+##
+## On the map alone, objectives are coloured by tier. In a world they are
+## coloured by who holds them, from the seat's side, and their tier shows
+## in their size.
 ##
 ## It draws in screen pixels, afresh each time the view moves.
 class_name MapOverlay
 extends Control
 
-## Room kept clear along the screen's edges for the grid's labels.
+## Room kept clear along the view's edges for the grid's labels.
 const EDGE_PX := 18.0
 ## How near the pointer must be to a marker to point at it.
 const HOVER_PX := 10.0
@@ -19,28 +23,64 @@ const CORNER_PX := 56.0
 
 var map: MapData
 var camera: MapCamera
-## The site under the pointer: its entry in [member MapData.sites], or
-## empty.
+## The world, when the client is in one: its objectives and protected
+## sites take the place of the map's own, with who holds each.
+var world: WorldState
+## The objectives and protected sites drawn: each with `name`, `kind`,
+## `tier`, `grid`, `point` on the plane, and in a world `objective`, its
+## place in the world's list of objectives, or -1 for a protected site.
+var sites: Array = []
+## The site under the pointer, or empty.
 var hovered := {}
+## Whether the overlay draws the tip for the site under the pointer. In a
+## world, the units' overlay draws every tip, this one's too.
+var draws_tips := true
 ## Where the pointer is on the screen, or off it.
-var _pointer := Vector2(-1, -1)
+var pointer := Vector2(-1, -1)
 ## Whether the view moved since the overlay last looked under the pointer.
 var _view_moved := false
-var _tip_box := StyleBoxFlat.new()
+## The part of the screen the map shows in.
+var _area := Rect2()
 
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_preset(PRESET_FULL_RECT)
-	_tip_box.bg_color = Color(0.1, 0.11, 0.1, 0.92)
-	_tip_box.set_corner_radius_all(4)
-	_tip_box.set_content_margin_all(8)
 
 
 func setup(map_data: MapData, map_camera: MapCamera) -> void:
 	map = map_data
 	camera = map_camera
+	sites = map.sites
 	camera.view_changed.connect(_on_view_changed)
+	queue_redraw()
+
+
+## Shows a world's objectives and protected sites, with who holds them;
+## or, with null, the map's own again.
+func show_world(state: WorldState) -> void:
+	world = state
+	hovered = {}
+	if state == null:
+		sites = map.sites
+		draws_tips = true
+	else:
+		sites = []
+		var lists := [state.objectives, state.protected]
+		for list_index in lists.size():
+			var list: Array = lists[list_index]
+			for i in list.size():
+				var site: Dictionary = list[i]
+				var at: Dictionary = site.get("at", {})
+				sites.append({
+					"name": str(site.get("name", "")),
+					"kind": str(site.get("kind", "")),
+					"tier": str(site.get("tier", "protected")),
+					"grid": str(at.get("grid", "")),
+					"point": map.to_world(float(at.get("x", 0)), float(at.get("y", 0))),
+					"objective": i if list_index == 0 else -1,
+				})
+		draws_tips = false
 	queue_redraw()
 
 
@@ -53,10 +93,10 @@ func _process(_delta: float) -> void:
 	if map == null:
 		return
 	# Look again under the pointer when it moved, or the map moved under it.
-	var pointer := get_local_mouse_position()
-	if pointer == _pointer and not _view_moved:
+	var now_at := get_local_mouse_position()
+	if now_at == pointer and not _view_moved:
 		return
-	_pointer = pointer
+	pointer = now_at
 	_view_moved = false
 	hovered = _site_at(pointer)
 	queue_redraw()
@@ -64,9 +104,11 @@ func _process(_delta: float) -> void:
 
 ## The site whose marker is under a point of the screen, or empty.
 func _site_at(screen: Vector2) -> Dictionary:
+	if not camera.visible_rect().has_point(screen):
+		return {}
 	var best := {}
 	var nearest := HOVER_PX
-	for site: Dictionary in map.sites:
+	for site: Dictionary in sites:
 		var d := camera.world_to_screen(site.point).distance_to(screen)
 		if d <= nearest:
 			nearest = d
@@ -77,6 +119,7 @@ func _site_at(screen: Vector2) -> Dictionary:
 func _draw() -> void:
 	if map == null or camera == null:
 		return
+	_area = camera.visible_rect()
 	var font := get_theme_default_font()
 	var px_per_km := camera.px_per_m() * 1000.0
 	# Names over the markers, so that the town's name reads among its
@@ -85,8 +128,8 @@ func _draw() -> void:
 	_draw_names(font, px_per_km)
 	_draw_grid_labels(font)
 	_draw_corner(font)
-	if not hovered.is_empty():
-		_draw_tip(font, _describe(hovered))
+	if draws_tips and not hovered.is_empty():
+		Tip.draw(self, font, pointer, _area, describe(hovered))
 
 
 func _screen(point: Vector2) -> Vector2:
@@ -94,7 +137,7 @@ func _screen(point: Vector2) -> Vector2:
 
 
 func _on_screen(screen: Vector2, margin := 0.0) -> bool:
-	return Rect2(Vector2.ZERO, size).grow(margin).has_point(screen)
+	return _area.grow(margin).has_point(screen)
 
 
 ## Writes text centred on a point, over a white halo.
@@ -129,9 +172,8 @@ func _draw_sites() -> void:
 	# Protected sites first, under the objectives, and higher tiers last,
 	# on top.
 	for tier in ["protected", "tertiary", "secondary", "primary"]:
-		var look := MapStyle.site(tier)
 		var r: float = MapStyle.SITE_RADIUS[tier]
-		for site: Dictionary in map.sites:
+		for site: Dictionary in sites:
 			if site.tier != tier:
 				continue
 			var at := _screen(site.point)
@@ -141,45 +183,56 @@ func _draw_sites() -> void:
 			if tier == "protected":
 				var box := Rect2(at - Vector2(r, r), Vector2(2 * r, 2 * r)).grow(grow)
 				draw_rect(box.grow(1.5), Color.WHITE)
-				draw_rect(box, look[0])
-			else:
-				draw_circle(at, r + grow + 1.5, Color.WHITE, true, -1.0, true)
-				draw_circle(at, r + grow, look[0], true, -1.0, true)
+				draw_rect(box, MapStyle.site(tier)[0])
+				continue
+			var fill: Color = MapStyle.site(tier)[0]
+			var contested := false
+			if world != null:
+				var hold := world.hold_of(int(site.get("objective", -1)))
+				fill = MapStyle.HOLDERS.get(hold.holder, MapStyle.HOLDERS[""])
+				contested = hold.contested
+			draw_circle(at, r + grow + 1.5, Color.WHITE, true, -1.0, true)
+			draw_circle(at, r + grow, fill, true, -1.0, true)
+			if contested:
+				# A ring of both sides' colours.
+				var ring := r + grow + 3.5
+				draw_arc(at, ring, 0.0, PI, 16, MapStyle.HOLDERS["own"], 2.5, true)
+				draw_arc(at, ring, PI, TAU, 16, MapStyle.HOLDERS["enemy"], 2.5, true)
 
 
 ## The grid's kilometre labels, along each edge of the map, or of the
-## screen where the map runs off it.
+## view where the map runs off it.
 func _draw_grid_labels(font: Font) -> void:
 	var font_size := 12
 	var north_west := _screen(Vector2.ZERO)
 	var south_east := _screen(Vector2(map.width_m, map.height_m))
-	var top := maxf(EDGE_PX / 2.0 + 1.0, north_west.y - 10.0)
-	var bottom := minf(size.y - EDGE_PX / 2.0 - 1.0, south_east.y + 10.0)
+	var top := maxf(_area.position.y + EDGE_PX / 2.0 + 1.0, north_west.y - 10.0)
+	var bottom := minf(_area.end.y - EDGE_PX / 2.0 - 1.0, south_east.y + 10.0)
 	# Far enough out that the corners' labels miss each other.
-	var left := maxf(EDGE_PX / 2.0 + 4.0, north_west.x - 22.0)
-	var right := minf(size.x - EDGE_PX / 2.0 - 4.0, south_east.x + 22.0)
+	var left := maxf(_area.position.x + EDGE_PX / 2.0 + 4.0, north_west.x - 22.0)
+	var right := minf(_area.end.x - EDGE_PX / 2.0 - 4.0, south_east.x + 22.0)
 	for line: Dictionary in map.eastings:
 		var x := _screen(Vector2(line.at, 0.0)).x
-		if x < EDGE_PX or x > size.x - EDGE_PX:
+		if x < _area.position.x + EDGE_PX or x > _area.end.x - EDGE_PX:
 			continue
 		for y in [top, bottom]:
 			_label(font, Vector2(x, y), line.label, font_size, MapStyle.GRID_LABEL)
 	for line: Dictionary in map.northings:
 		var y := _screen(Vector2(0.0, map.height_m - float(line.at))).y
-		if y < EDGE_PX or y > size.y - EDGE_PX:
+		if y < _area.position.y + EDGE_PX or y > _area.end.y - EDGE_PX:
 			continue
-		# Not under the scale bar or the credit, along the screen's edge.
-		var in_corner := y > size.y - CORNER_PX
-		if not (in_corner and left < EDGE_PX):
+		# Not under the scale bar or the credit, along the view's edge.
+		var in_corner := y > _area.end.y - CORNER_PX
+		if not (in_corner and left < _area.position.x + EDGE_PX):
 			_label(font, Vector2(left, y), line.label, font_size, MapStyle.GRID_LABEL)
-		if not (in_corner and right > size.x - EDGE_PX):
+		if not (in_corner and right > _area.end.x - EDGE_PX):
 			_label(font, Vector2(right, y), line.label, font_size, MapStyle.GRID_LABEL)
 
 
 ## The bottom corners: the grid reference under the pointer and a scale
 ## bar on the left, the map's credit on the right.
 func _draw_corner(font: Font) -> void:
-	var left := Vector2(EDGE_PX + 10.0, size.y - EDGE_PX - 10.0)
+	var left := Vector2(_area.position.x + EDGE_PX + 10.0, _area.end.y - EDGE_PX - 10.0)
 	# The scale bar: the longest round distance under 160 pixels.
 	var m_per_px := 1.0 / camera.px_per_m()
 	var length_m := 1.0
@@ -191,9 +244,9 @@ func _draw_corner(font: Font) -> void:
 	draw_rect(Rect2(left + Vector2(-4, -26), Vector2(bar + 60.0, 30)), Color(1, 1, 1, 0.75))
 	draw_rect(Rect2(left + Vector2(0, -6), Vector2(bar, 4)), Color("#222222"))
 	draw_string(font, left + Vector2(bar + 6.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#222222"))
-	var pointer := camera.screen_to_world(_pointer)
-	if _on_screen(_pointer) and map.contains(pointer):
-		var on_map := map.to_map(pointer)
+	var under := camera.screen_to_world(pointer)
+	if _on_screen(pointer) and map.contains(under):
+		var on_map := map.to_map(under)
 		var ref := GridRef.of(map.frame, on_map.x, on_map.y)
 		draw_string(font, left + Vector2(0, -12), ref, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#111111"))
 	# The credit, a line for each source, against the right edge.
@@ -203,8 +256,8 @@ func _draw_corner(font: Font) -> void:
 	var width := 0.0
 	for line in credit:
 		width = maxf(width, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, credit_size).x)
-	var right := size.x - EDGE_PX - 6.0
-	var base := size.y - EDGE_PX - 6.0 - line_height * (credit.size() - 1)
+	var right := _area.end.x - EDGE_PX - 6.0
+	var base := _area.end.y - EDGE_PX - 6.0 - line_height * (credit.size() - 1)
 	var box := Rect2(right - width - 4.0, base - 12.0, width + 8.0, line_height * credit.size() + 2.0)
 	draw_rect(box, Color(1, 1, 1, 0.7))
 	for i in credit.size():
@@ -219,27 +272,17 @@ func _draw_corner(font: Font) -> void:
 		)
 
 
-## What a site is, in a few lines.
-func _describe(site: Dictionary) -> PackedStringArray:
+## What a site is, in a few lines: in a world, with who holds it.
+func describe(site: Dictionary) -> PackedStringArray:
 	var tier: String = site.tier
 	var what := "protected site" if tier == "protected" else "%s objective" % tier
-	return PackedStringArray([site.name, "%s, %s" % [site.kind, what], site.grid])
-
-
-## A small panel of text by the pointer.
-func _draw_tip(font: Font, lines: PackedStringArray) -> void:
-	var font_size := 13
-	var line_height := font_size + 5.0
-	var width := 0.0
-	for line in lines:
-		width = maxf(width, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
-	var box := Rect2(_pointer + Vector2(16, 12), Vector2(width + 16.0, line_height * lines.size() + 12.0))
-	if box.end.x > size.x:
-		box.position.x = _pointer.x - box.size.x - 12.0
-	if box.end.y > size.y:
-		box.position.y = _pointer.y - box.size.y - 8.0
-	draw_style_box(_tip_box, box)
-	for i in lines.size():
-		var colour := Color.WHITE if i == 0 else Color(0.85, 0.85, 0.8)
-		var at := box.position + Vector2(8.0, 6.0 + font_size + i * line_height)
-		draw_string(font, at, lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
+	var lines := PackedStringArray([site.name, "%s, %s" % [site.kind, what], site.grid])
+	if world != null and int(site.get("objective", -1)) >= 0:
+		var hold: Dictionary = world.holds[int(site.objective)] if int(site.objective) < world.holds.size() else {}
+		var holder := str(hold.get("holder", ""))
+		if holder != "":
+			var held := "Held by %s" % MapStyle.side_name(holder)
+			if hold.get("contested", false):
+				held += ", contested"
+			lines.append(held)
+	return lines

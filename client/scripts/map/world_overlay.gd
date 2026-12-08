@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+## What the seat's side knows of the world, over the map: its own units
+## where they are now, the rest of each moving unit's route, and its
+## reports of the enemy, each in the square the report puts it in.
+## Pointing at anything says what it is; in a world, this overlay draws
+## every tip, the map's sites' too.
+##
+## Units move between the server's updates, so it draws afresh each frame.
+class_name WorldOverlay
+extends Control
+
+## How near the pointer must be to an enemy report to point at it.
+const HOVER_PX := 14.0
+## How strongly a report is drawn, by how sure it is now.
+const SURENESS := {"confirmed": 1.0, "reported": 0.85, "suspected": 0.6, "none": 0.3}
+## The least size of a report's square on the screen for it to be drawn.
+const SQUARE_FROM_PX := 8.0
+
+var map: MapData
+var camera: MapCamera
+var map_overlay: MapOverlay
+var state: WorldState
+## The id of the unit the player picked, or empty.
+var selected := ""
+## What is under the pointer: a `unit` by its id or an `enemy` report by
+## its label, or empty.
+var hovered := {}
+
+
+func _ready() -> void:
+	mouse_filter = MOUSE_FILTER_IGNORE
+	set_anchors_preset(PRESET_FULL_RECT)
+
+
+func setup(map_data: MapData, map_camera: MapCamera, overlay: MapOverlay) -> void:
+	map = map_data
+	camera = map_camera
+	map_overlay = overlay
+
+
+## Shows a world, or nothing with null.
+func show_world(world_state: WorldState) -> void:
+	state = world_state
+	selected = ""
+	hovered = {}
+	queue_redraw()
+
+
+## The id of the unit drawn under a point of the screen, or empty.
+func unit_at(screen: Vector2) -> String:
+	var found := _thing_at(screen, _now())
+	return str(found.get("unit", ""))
+
+
+## A unit's place on the plane at the time `t`.
+func point_of(own: Dictionary, t: float) -> Vector2:
+	var at := state.place_of(own, t)
+	return map.to_world(at.x, at.y)
+
+
+func _now() -> float:
+	return state.now(Time.get_ticks_msec())
+
+
+func _showing() -> bool:
+	return state != null and state.has_world() and map != null
+
+
+func _process(_delta: float) -> void:
+	if not _showing():
+		return
+	hovered = _thing_at(map_overlay.pointer, _now())
+	queue_redraw()
+
+
+func _draw() -> void:
+	if not _showing():
+		return
+	var t := _now()
+	var font := get_theme_default_font()
+	var area := camera.visible_rect()
+	_draw_report_squares()
+	_draw_routes(t)
+	_draw_enemies(font, area)
+	_draw_units(t, font, area)
+	var lines := PackedStringArray()
+	if hovered.has("unit"):
+		lines = Describe.unit(state, map.frame, state.unit(hovered.unit), t)
+	elif hovered.has("enemy"):
+		lines = Describe.enemy(state.enemy(hovered.enemy))
+	elif not map_overlay.hovered.is_empty():
+		lines = map_overlay.describe(map_overlay.hovered)
+	Tip.draw(self, font, map_overlay.pointer, area, lines)
+
+
+func _screen_of(x: float, y: float) -> Vector2:
+	return camera.world_to_screen(map.to_world(x, y))
+
+
+func _sureness(report: Dictionary) -> float:
+	return SURENESS.get(str(report.get("now", "none")), SURENESS.none)
+
+
+## Each report's square, where it is big enough on the screen to see:
+## 10 m confirmed, 100 m reported, 1 km suspected.
+func _draw_report_squares() -> void:
+	for report: Dictionary in state.enemies:
+		var half := float(report.get("square_m", 0)) / 2.0
+		var x := float(report.get("x", 0))
+		var y := float(report.get("y", 0))
+		var corner := _screen_of(x - half, y + half)
+		var square := Rect2(corner, _screen_of(x + half, y - half) - corner)
+		if square.size.x < SQUARE_FROM_PX:
+			continue
+		var sure := _sureness(report)
+		draw_rect(square, Color(MapStyle.HOSTILE_FILL, 0.16 * sure))
+		draw_rect(square, Color(MapStyle.HOSTILE_FILL.darkened(0.3), 0.7 * sure), false, 1.0)
+
+
+## Where each moving unit is going: the rest of its route, from where it
+## is now.
+func _draw_routes(t: float) -> void:
+	for own: Dictionary in state.units:
+		var route: Dictionary = own.get("route", {})
+		var points: Array = route.get("points", [])
+		if points.is_empty() or str(own.get("status", "")) != "on_map":
+			continue
+		var line := PackedVector2Array([camera.world_to_screen(point_of(own, t))])
+		for point: Array in points:
+			if float(point[0]) > t:
+				line.append(_screen_of(point[1], point[2]))
+		if line.size() < 2:
+			continue
+		var width := 2.5 if str(own.get("id", "")) == selected else 1.5
+		for i in line.size() - 1:
+			draw_dashed_line(line[i], line[i + 1], MapStyle.ROUTE, width, 6.0, true, true)
+		var end := line[line.size() - 1]
+		draw_circle(end, 4.0, Color.WHITE, true, -1.0, true)
+		draw_circle(end, 4.0, MapStyle.ROUTE, false, 1.5, true)
+
+
+func _draw_enemies(font: Font, area: Rect2) -> void:
+	for report: Dictionary in state.enemies:
+		var at := _screen_of(float(report.get("x", 0)), float(report.get("y", 0)))
+		if not area.grow(UnitSymbol.DIAMOND).has_point(at):
+			continue
+		var label := str(report.get("label", ""))
+		UnitSymbol.draw_hostile(self, at, label.get_slice(" ", 1), font, _sureness(report))
+		if hovered.get("enemy", "") == label:
+			draw_circle(at, UnitSymbol.DIAMOND + 4.0, MapStyle.SELECTED, false, 2.0, true)
+
+
+func _draw_units(t: float, font: Font, area: Rect2) -> void:
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0)
+	for own: Dictionary in state.units:
+		var status := str(own.get("status", ""))
+		if status == "left":
+			continue
+		var at := camera.world_to_screen(point_of(own, t))
+		if not area.grow(UnitSymbol.WIDTH).has_point(at):
+			continue
+		var id := str(own.get("id", ""))
+		var box := UnitSymbol.friend_box(at)
+		# Not on the map yet: faded, where it will come on.
+		var alpha := 0.45 if status == "coming" else 1.0
+		if own.has("contact"):
+			draw_rect(box.grow(4.0), Color(MapStyle.IN_CONTACT, 0.4 + 0.6 * pulse), false, 3.0)
+		if id == selected or hovered.get("unit", "") == id:
+			draw_rect(box.grow(2.5), MapStyle.SELECTED, false, 2.5)
+		UnitSymbol.draw_friend(self, at, str(own.get("kind", "")), alpha)
+		var strength := str(own.get("strength", "fresh"))
+		if status == "on_map" and strength != "fresh":
+			var mark := Rect2(box.end - Vector2(7, 7), Vector2(6, 6))
+			draw_rect(mark, MapStyle.STRENGTH.get(strength, Color.WHITE))
+			draw_rect(mark, MapStyle.SYMBOL_FRAME, false, 1.0)
+		var label := id
+		if status == "coming" and own.has("arrives"):
+			label += " " + WorldState.time_text(float(own.arrives)).get_slice(" ", 1)
+		var origin := Vector2(box.end.x + 4.0, at.y + 5.0)
+		draw_string_outline(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(1, 1, 1, 0.85 * alpha))
+		draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.05, 0.1, 0.25, alpha))
+
+
+## What is drawn under a point of the screen: a unit first, the last
+## drawn on top, then the nearest enemy report.
+func _thing_at(screen: Vector2, t: float) -> Dictionary:
+	if not _showing() or not camera.visible_rect().has_point(screen):
+		return {}
+	for i in range(state.units.size() - 1, -1, -1):
+		var own: Dictionary = state.units[i]
+		if str(own.get("status", "")) == "left":
+			continue
+		var box := UnitSymbol.friend_box(camera.world_to_screen(point_of(own, t)))
+		if box.grow(2.0).has_point(screen):
+			return {"unit": str(own.get("id", ""))}
+	var best := {}
+	var nearest := HOVER_PX
+	for report: Dictionary in state.enemies:
+		var d := _screen_of(float(report.get("x", 0)), float(report.get("y", 0))).distance_to(screen)
+		if d <= nearest:
+			nearest = d
+			best = {"enemy": str(report.get("label", ""))}
+	return best

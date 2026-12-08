@@ -19,7 +19,8 @@ func _initialize() -> void:
 		if not setting.begins_with(WARNINGS):
 			continue
 		var level: Variant = ProjectSettings.get_setting(setting)
-		if typeof(level) == TYPE_INT and level == WARN:
+		# One already an error is from an earlier run's override.cfg.
+		if typeof(level) == TYPE_INT and (level == WARN or level == ERROR):
 			config.set_value("debug", setting.trim_prefix("debug/"), ERROR)
 			count += 1
 	var saved := config.save("res://override.cfg")

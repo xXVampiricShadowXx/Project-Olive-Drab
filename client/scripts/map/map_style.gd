@@ -69,15 +69,42 @@ const GRID := Color(0.12, 0.16, 0.27, 0.55)
 const GRID_SQUARE_EDGE := Color(0.12, 0.16, 0.27, 0.8)
 const GRID_LABEL := Color("#1f2a44")
 
-## Objectives by tier, and protected sites: fill and ink.
+## Objectives by tier, and protected sites: fill and ink. Protected
+## sites are violet, since blue and red mark the two sides in a world.
 const SITES := {
 	"primary": [Color("#c62828"), Color("#ffffff")],
 	"secondary": [Color("#ef6c00"), Color("#ffffff")],
 	"tertiary": [Color("#f9c74f"), Color("#3a2a00")],
-	"protected": [Color("#1565c0"), Color("#ffffff")],
+	"protected": [Color("#7b3fa0"), Color("#ffffff")],
 }
 ## A marker's radius in screen pixels, by tier.
 const SITE_RADIUS := {"primary": 8.0, "secondary": 6.5, "tertiary": 5.0, "protected": 5.0}
+
+## In a world, an objective's colour by who holds it, from the seat's
+## side: its own side, the enemy, or nobody.
+const HOLDERS := {
+	"own": Color("#2a64c8"),
+	"enemy": Color("#cf3326"),
+	"": Color("#8a8a8a"),
+}
+
+## Units, as military map symbols are drawn: the seat's own in blue
+## rectangles, the enemy in red diamonds, each framed in black.
+const FRIEND_FILL := Color8(128, 224, 255)
+const HOSTILE_FILL := Color8(255, 128, 128)
+const SYMBOL_FRAME := Color("#111111")
+## A unit's strength, as the small square on its symbol shows it.
+const STRENGTH := {
+	"fresh": Color("#2e9e44"),
+	"pressured": Color("#e0c020"),
+	"depleted": Color("#e07020"),
+	"broken": Color("#c62828"),
+}
+## A selected unit's ring, and a unit in contact's.
+const SELECTED := Color("#ffd400")
+const IN_CONTACT := Color("#ff5a1f")
+## Routes of moving units.
+const ROUTE := Color(0.08, 0.2, 0.45, 0.85)
 
 ## Names on the map: font size in pixels, colour, and how close in the
 ## map must be, in screen pixels to a kilometre, before the name shows.
@@ -118,3 +145,13 @@ static func barrier(kind: String) -> Array:
 ## A site's fill and ink.
 static func site(tier: String) -> Array:
 	return SITES.get(tier, SITES["tertiary"])
+
+
+## A side as people name it: `NATO` or `Russia`.
+static func side_name(side: String) -> String:
+	match side:
+		"nato":
+			return "NATO"
+		"russia":
+			return "Russia"
+	return side.capitalize()

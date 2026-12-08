@@ -1,31 +1,230 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-## The client's main screen. For now it shows the map, to look around:
-## drag to pan; zoom with the mouse wheel, a touchpad's pinch, or + and -;
-## the arrow keys pan too, and Home shows the whole map again. Pointing at
-## an objective or a protected site says what it is.
+## The client's main screen: the map, and over it a world the player
+## joins, as their side knows it.
 ##
-## Later pieces connect it to a world and draw what a side knows over the
-## map.
+## It opens on the join screen, over the map. Joined, it shows the side's
+## units and its reports of the enemy on the map, who holds each
+## objective, the world's clock, light and weather across the top, and
+## the side's units and log down the right. Drag to pan; zoom with the
+## mouse wheel, a touchpad's pinch, or + and -; Home shows the whole map
+## again. Pointing at anything says what it is, and clicking a unit picks
+## it.
+##
+## Started with `-- --server ADDRESS --invite CODE`, and `--name NAME`
+## if wanted, it joins that world at once.
 extends Node2D
+
+## Where the seats this player took are kept. Checks keep theirs apart.
+var seat_store_path := SeatStore.PATH
+
+var _map: MapData
+var _store: SeatStore
+var _playing := false
 
 @onready var _view: MapView = $MapView
 @onready var _camera: MapCamera = $MapCamera
+@onready var _session: Session = $Session
 @onready var _overlay: MapOverlay = $Screen/MapOverlay
+@onready var _world_overlay: WorldOverlay = $Screen/WorldOverlay
+@onready var _top_bar: TopBar = $Screen/TopBar
+@onready var _side_panel: SidePanel = $Screen/SidePanel
+@onready var _join_screen: JoinScreen = $Screen/JoinScreen
 @onready var _message: Label = $Screen/Message
 
 
 func _ready() -> void:
-	var map := MapData.find("")
-	if map.error != "":
-		_show_message(map.error)
+	_map = MapData.find("")
+	if _map.error != "":
+		_top_bar.hide()
+		_side_panel.hide()
+		_join_screen.hide()
+		_show_message(_map.error)
 		return
-	get_window().title = "Olive Drab: %s" % map.map_name
-	_view.setup(map)
-	_camera.frame_map(Vector2(map.width_m, map.height_m))
+	_view.setup(_map)
+	_camera.frame_map(Vector2(_map.width_m, _map.height_m))
 	_camera.make_current()
-	_overlay.setup(map, _camera)
+	_overlay.setup(_map, _camera)
+	_world_overlay.setup(_map, _camera, _overlay)
 	_camera.view_changed.connect(_on_view_changed)
+	_camera.clicked.connect(_on_map_clicked)
+	get_viewport().size_changed.connect(_fit_view)
+	_store = SeatStore.new(seat_store_path)
+	_session.store = _store
+	_session.status_changed.connect(_on_status)
+	_session.joined.connect(_on_joined)
+	_session.changed.connect(_on_changed)
+	_session.left.connect(_on_left)
+	_join_screen.join_requested.connect(join_with_invite)
+	_join_screen.rejoin_requested.connect(_on_rejoin_requested)
+	_join_screen.forget_requested.connect(_on_forget_requested)
+	_join_screen.look_requested.connect(_look_at_map)
+	_top_bar.button_pressed.connect(_on_top_bar_button)
+	_side_panel.unit_picked.connect(_on_unit_picked)
+	_side_panel.unit_shown.connect(_on_unit_shown)
+	_show_join_screen("")
 	_on_view_changed()
+	_join_from_command_line()
+
+
+## Joins a world with an invite code from its host.
+func join_with_invite(address: String, invite: String, player: String) -> void:
+	_join_screen.set_busy(true)
+	_session.join_with_invite(address, invite, player)
+
+
+## Takes a seat again with the token the server gave for it.
+func join_with_token(address: String, token: String, player := "") -> void:
+	_join_screen.set_busy(true)
+	_session.join_with_token(address, token, player)
+
+
+## Leaves the world, which runs on without the player, and goes back to
+## the join screen, saying why if there is a reason, as an error unless
+## the player chose to.
+func leave(why := "", is_error := true) -> void:
+	_session.leave()
+	_show_join_screen(why, is_error)
+
+
+## Whether a world is on show.
+func playing() -> bool:
+	return _playing
+
+
+func _join_from_command_line() -> void:
+	var options := {}
+	var args := OS.get_cmdline_user_args()
+	for i in args.size() - 1:
+		if args[i].begins_with("--"):
+			options[args[i].trim_prefix("--")] = args[i + 1]
+	if options.has("server") and options.has("invite"):
+		join_with_invite(options.server, options.invite, options.get("name", ""))
+
+
+func _show_join_screen(status: String, is_error := true) -> void:
+	_playing = false
+	_overlay.show_world(null)
+	_world_overlay.show_world(null)
+	_side_panel.hide()
+	_top_bar.hide()
+	_join_screen.show()
+	_join_screen.set_busy(false)
+	_join_screen.show_seats(_store.seats())
+	_join_screen.show_status(status, is_error and status != "")
+	get_window().title = "Olive Drab: %s" % _map.map_name
+	_fit_view()
+
+
+func _look_at_map() -> void:
+	_join_screen.hide()
+	_top_bar.show_map_only("The %s map" % _map.map_name)
+	_top_bar.show()
+	_fit_view()
+
+
+func _on_joined() -> void:
+	var state := _session.state
+	var wrong := _map_mismatch(state)
+	if wrong != "":
+		leave(wrong)
+		return
+	_playing = true
+	_join_screen.hide()
+	_overlay.show_world(state)
+	_world_overlay.show_world(state)
+	_top_bar.show_world(state, _session.world_name)
+	_top_bar.show()
+	_side_panel.show_world(state, _map)
+	_side_panel.show()
+	get_window().title = "Olive Drab: %s, %s" % [_session.world_name, state.seat.get("name", "")]
+	_fit_view()
+	_camera.show_all()
+
+
+func _on_changed(what: Dictionary) -> void:
+	if not _playing:
+		return
+	_side_panel.take_changes(what)
+	if what.get("all", false) or not (what.get("holds", []) as Array).is_empty():
+		_overlay.queue_redraw()
+	if what.get("all", false) or what.get("light", false) or what.get("conditions", false):
+		_top_bar.refresh()
+
+
+func _on_left(reason: String) -> void:
+	_show_join_screen(reason)
+
+
+func _on_status(text: String) -> void:
+	_top_bar.show_status(text)
+	if not _playing:
+		_join_screen.show_status(text)
+
+
+func _on_rejoin_requested(seat: Dictionary) -> void:
+	join_with_token(str(seat.get("address", "")), str(seat.get("token", "")), str(seat.get("player", "")))
+
+
+func _on_forget_requested(key: String) -> void:
+	_store.forget(key)
+	_join_screen.show_seats(_store.seats())
+
+
+func _on_top_bar_button() -> void:
+	if _playing:
+		leave("You left the world. It runs on without you: take your seat again below.", false)
+	else:
+		_show_join_screen("")
+
+
+func _on_map_clicked(point: Vector2, button: MouseButton) -> void:
+	if _playing and button == MOUSE_BUTTON_LEFT:
+		_select(_world_overlay.unit_at(_camera.world_to_screen(point)))
+
+
+func _select(id: String) -> void:
+	_world_overlay.selected = id
+	_side_panel.select(id)
+
+
+func _on_unit_picked(id: String) -> void:
+	_select(id)
+	var at := _unit_point(id)
+	if not _camera.visible_rect().has_point(_camera.world_to_screen(at)):
+		_camera.centre_on(at)
+
+
+func _on_unit_shown(id: String) -> void:
+	_select(id)
+	_camera.centre_on(_unit_point(id), 0.5)
+
+
+func _unit_point(id: String) -> Vector2:
+	var state := _session.state
+	return _world_overlay.point_of(state.unit(id), state.now(Time.get_ticks_msec()))
+
+
+## Why this client cannot show a world on its map, or empty when it can.
+func _map_mismatch(state: WorldState) -> String:
+	var world_map := str(state.world.get("map", ""))
+	if world_map != _map.map_name:
+		return "This world is on the %s map, and this client has only the %s map." % [world_map, _map.map_name]
+	var frame: Dictionary = state.world.get("frame", {})
+	for key: String in ["west_m", "south_m", "width_m", "height_m"]:
+		if int(frame.get(key, -1)) != int(_map.frame.get(key, -2)):
+			return (
+				"This world's %s map lies elsewhere on the grid than the client's: write the client's map again with `olive-drab client-map`."
+				% world_map
+			)
+	return ""
+
+
+## Keeps the map's middle in the part of the screen the panels leave.
+func _fit_view() -> void:
+	var screen := get_viewport().get_visible_rect().size
+	var top := TopBar.HEIGHT if _top_bar.visible else 0.0
+	var right := SidePanel.WIDTH if _side_panel.visible else 0.0
+	_camera.view_rect = Rect2(0.0, top, screen.x - right, screen.y - top)
 
 
 func _on_view_changed() -> void:

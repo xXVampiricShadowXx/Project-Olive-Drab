@@ -1,0 +1,241 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+## What the seat's side knows of its world: the snapshot the server sent
+## when the seat was taken, with each update since taken in, as the
+## protocol (docs/reference/protocol.md) describes. It holds the
+## messages' own dictionaries, as the server wrote them.
+##
+## Between updates the world's clock runs on at the world's speed, and a
+## moving unit goes along its route, so [method now] and [method place_of]
+## answer for any moment.
+class_name WorldState
+extends RefCounted
+
+## The world: `name`, `map`, `start`, `end`, `speed` and `frame`.
+var world := {}
+## The seat's own side: `side`, `name` and `ways`.
+var side := {}
+## The seat: `name`, `side`, and the `units` it commands, empty for all
+## of its side's.
+var seat := {}
+## The map's objectives and protected sites, each with `name`, `kind`,
+## `tier` and `at`.
+var objectives: Array = []
+var protected: Array = []
+## The latest clock: `now`, `time` and `ended`.
+var clock := {}
+var light := ""
+var conditions: Array = []
+## The side's own units, in the scenario's order, and its enemy reports.
+var units: Array = []
+var enemies: Array = []
+## Who holds each objective, in the order of [member objectives].
+var holds: Array = []
+## The side's log, in order, and the number of its last entry.
+var entries: Array = []
+var last_seq := 0
+## How many log entries never came: gaps in the numbers.
+var lost_entries := 0
+
+## When the clock last came, by [method Time.get_ticks_msec].
+var _clock_at_ms := 0
+## Whether the world's clock runs: not before the world begins, while it
+## stays at the start, nor once it ends.
+var _running := false
+var _unit_at := {}
+var _enemy_at := {}
+
+
+## Whether a snapshot has come.
+func has_world() -> bool:
+	return not world.is_empty()
+
+
+## The side, `nato` or `russia`.
+func side_id() -> String:
+	return str(side.get("side", seat.get("side", "")))
+
+
+## Takes in the snapshot that follows `seated`. The log it brings is
+## added to the one already held, for a seat taken again with
+## `log_after`.
+func take_snapshot(snapshot: Dictionary, received_ms: int) -> void:
+	world = snapshot.get("world", {})
+	side = snapshot.get("side", {})
+	objectives = snapshot.get("objectives", [])
+	protected = snapshot.get("protected", [])
+	var view: Dictionary = snapshot.get("view", {})
+	clock = view.get("clock", {})
+	_clock_at_ms = received_ms
+	# A world whose clock is still at its start may not have begun: its
+	# clock runs once an update shows it moving.
+	_running = float(clock.get("now", 0)) > float(world.get("start", 0))
+	light = str(view.get("light", ""))
+	conditions = view.get("conditions", [])
+	units = view.get("units", [])
+	enemies = view.get("enemies", [])
+	holds = view.get("holds", [])
+	_index()
+	_add_entries(snapshot.get("log", []))
+
+
+## Takes in an update. Gives back what changed: the ids of `units`, the
+## labels of `enemies`, the places in the list of `holds`, the new log
+## `entries`, and whether the `light` or the `conditions` changed.
+func take_update(update: Dictionary, received_ms: int) -> Dictionary:
+	var changed := {"units": [], "enemies": [], "holds": [], "entries": [], "light": false, "conditions": false}
+	_take_clock(update.get("clock", clock), received_ms)
+	if update.has("light"):
+		light = str(update.light)
+		changed.light = true
+	if update.has("conditions"):
+		conditions = update.conditions
+		changed.conditions = true
+	for own: Dictionary in update.get("units", []):
+		var id := str(own.get("id", ""))
+		if _unit_at.has(id):
+			units[_unit_at[id]] = own
+		else:
+			_unit_at[id] = units.size()
+			units.append(own)
+		changed.units.append(id)
+	for report: Dictionary in update.get("enemies", []):
+		var label := str(report.get("label", ""))
+		if _enemy_at.has(label):
+			enemies[_enemy_at[label]] = report
+		else:
+			_enemy_at[label] = enemies.size()
+			enemies.append(report)
+		changed.enemies.append(label)
+	for change: Dictionary in update.get("holds", []):
+		var at := int(change.get("objective", -1))
+		if at >= 0 and at < holds.size():
+			holds[at] = {"holder": change.get("holder", ""), "contested": change.get("contested", false)}
+			changed.holds.append(at)
+	changed.entries = _add_entries(update.get("log", []))
+	return changed
+
+
+## The unit with this id, or an empty dictionary.
+func unit(id: String) -> Dictionary:
+	return units[_unit_at[id]] if _unit_at.has(id) else {}
+
+
+## The report of the enemy unit with this label, or an empty dictionary.
+func enemy(label: String) -> Dictionary:
+	return enemies[_enemy_at[label]] if _enemy_at.has(label) else {}
+
+
+## Whether the seat commands a unit: a seat with no units of its own
+## commands all of its side's.
+func commands(id: String) -> bool:
+	var own: Array = seat.get("units", [])
+	return own.is_empty() or own.has(id)
+
+
+## The world's time now, in seconds since 00:00 on Day 1: the last
+## clock, run on at the world's speed for the time since it came, up to
+## the world's end. A world that has not begun, or has ended, stays at
+## the last clock.
+func now(at_ms: int) -> float:
+	var then := float(clock.get("now", 0))
+	if clock.get("ended", false) or not _running:
+		return then
+	var speed := float(world.get("speed", 1))
+	var later := then + maxf(0.0, (at_ms - _clock_at_ms) / 1000.0) * speed
+	return minf(later, float(world.get("end", later)))
+
+
+## Where a unit is at a moment, in metres east and north of the map's
+## south-west corner: along its route while it moves, where it stands
+## otherwise.
+func place_of(own: Dictionary, t: float) -> Vector2:
+	var route: Dictionary = own.get("route", {})
+	var points: Array = route.get("points", [])
+	if not points.is_empty():
+		return along(points, t)
+	var at: Dictionary = own.get("at", {})
+	return Vector2(float(at.get("x", 0)), float(at.get("y", 0)))
+
+
+## The place at a moment on a route given as `[time, x, y]` points:
+## between the two points either side of it, in a straight line at an
+## even pace; the first point before the route starts, the last after it
+## ends.
+static func along(points: Array, t: float) -> Vector2:
+	var first: Array = points[0]
+	if t <= float(first[0]):
+		return Vector2(first[1], first[2])
+	for i in range(1, points.size()):
+		var b: Array = points[i]
+		if t <= float(b[0]):
+			var a: Array = points[i - 1]
+			var span := float(b[0]) - float(a[0])
+			var share := 1.0 if span <= 0.0 else (t - float(a[0])) / span
+			return Vector2(a[1], a[2]).lerp(Vector2(b[1], b[2]), share)
+	var last: Array = points[points.size() - 1]
+	return Vector2(last[1], last[2])
+
+
+## A world time as people read it: `D1 08:30`, or `D1 08:30:15` with
+## seconds.
+static func time_text(t: float, seconds := false) -> String:
+	var whole := floori(t)
+	@warning_ignore("integer_division")
+	var day := whole / 86400 + 1
+	var in_day := whole % 86400
+	@warning_ignore("integer_division")
+	var text := "D%d %02d:%02d" % [day, in_day / 3600, (in_day % 3600) / 60]
+	if seconds:
+		text += ":%02d" % (in_day % 60)
+	return text
+
+
+## The holder of an objective, from the seat's side: `own`, `enemy`, or
+## empty when nobody holds it; and whether it is contested.
+func hold_of(index: int) -> Dictionary:
+	if index < 0 or index >= holds.size():
+		return {"holder": "", "contested": false}
+	var hold: Dictionary = holds[index]
+	var holder := str(hold.get("holder", ""))
+	var whose := ""
+	if holder != "":
+		whose = "own" if holder == side_id() else "enemy"
+	return {"holder": whose, "contested": bool(hold.get("contested", false))}
+
+
+## Takes in a clock. The world runs while its clock moves; one that
+## stays put for more than a second and a half of real time, as before
+## the world begins, is not running.
+func _take_clock(next: Dictionary, received_ms: int) -> void:
+	var before := float(clock.get("now", 0))
+	var after := float(next.get("now", 0))
+	if after > before:
+		_running = true
+	elif received_ms - _clock_at_ms >= 1500:
+		_running = false
+	clock = next
+	_clock_at_ms = received_ms
+
+
+func _index() -> void:
+	_unit_at.clear()
+	for i in units.size():
+		_unit_at[str(units[i].get("id", ""))] = i
+	_enemy_at.clear()
+	for i in enemies.size():
+		_enemy_at[str(enemies[i].get("label", ""))] = i
+
+
+## Adds log entries after the last one held, and gives back the new ones.
+## Numbers missing between them count as lost.
+func _add_entries(new_entries: Array) -> Array:
+	var added := []
+	for entry: Dictionary in new_entries:
+		var seq := int(entry.get("seq", 0))
+		if seq <= last_seq:
+			continue
+		lost_entries += seq - last_seq - 1
+		last_seq = seq
+		entries.append(entry)
+		added.append(entry)
+	return added
