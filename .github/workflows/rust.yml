@@ -56,3 +56,17 @@ jobs:
         run: |
           cargo run --locked -p olive-drab -- run data/scenarios/sejny-day.toml --replay target/sejny-day.html
           cargo run --locked -p olive-drab -- run data/scenarios/sejny-day.toml --side russia --replay target/sejny-day-russia.html
+
+      - name: Run a week on the Sejny map unattended, then resume it from its save
+        # The world's week began long ago, so `world run` catches all of it
+        # up at once, with nothing typed in, and saves it. The second run
+        # plays it again from the save, and checks it comes out the same.
+        # Neither may find anything stuck.
+        run: |
+          cargo run --locked -p olive-drab -- world new data/scenarios/sejny-week.toml target/sejny-week --begins 2026-11-01T06:00:00+01:00
+          cargo run --locked -p olive-drab -- world run target/sejny-week < /dev/null > target/sejny-week-run.txt
+          tail -n 4 target/sejny-week-run.txt
+          cargo run --locked -p olive-drab -- world run target/sejny-week < /dev/null > target/sejny-week-resumed.txt
+          cat target/sejny-week-resumed.txt
+          grep -q "and 1 check on its history that matched" target/sejny-week-resumed.txt
+          if grep "is stuck" target/sejny-week-run.txt target/sejny-week-resumed.txt; then exit 1; fi

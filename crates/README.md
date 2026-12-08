@@ -69,10 +69,12 @@ crates/
         world.rs           orders, moving units, coming and going, and looking about
         log.rs             the event log, and who may see each entry
         journal.rs         a world's journal: its orders and checks, and playing it again
+        stuck.rs           whether anything in a world is stuck: a check on the engine
     tests/day1.rs          runs the whole Day 1 script
     tests/sejny_movement.rs  runs the Sejny movement script
     tests/sejny_contact.rs   runs the Sejny contact script
     tests/sejny_day.rs     runs the Sejny day
+    tests/sejny_week.rs    runs the Sejny week, never stuck, and resumes it from its journal
   cli/                     olive-drab: runs scenarios, asks the map, finds routes (a program)
     build.rs               builds the replay viewer for WebAssembly
     src/
@@ -126,6 +128,7 @@ data/
   scenarios/sejny-movement.toml     the Sejny movement test script
   scenarios/sejny-contact.toml      the Sejny sight and contact test script
   scenarios/sejny-day.toml          the Sejny day: a whole scripted day on the Sejny map
+  scenarios/sejny-week.toml         the Sejny week: seven scripted days and nights on the Sejny map
 ```
 
 `data/rules/timing.toml` holds only numbers written in the rules.
@@ -155,7 +158,7 @@ Options go after the scenario file:
 | `--side nato` or `--side russia` | Show only what that commander sees. |
 | `--seed 7` | Use another seed for the dice. |
 | `--json day1.jsonl` | Also write the log as JSON Lines, one event per line, for other tools. |
-| `--replay replay.html` | For a scenario on a terrain map: also write a web page that plays the run back on the map. See [Move on the map](#move-on-the-map), [See and fight on the map](#see-and-fight-on-the-map) and [A day on the map](#a-day-on-the-map). |
+| `--replay replay.html` | For a scenario on a terrain map: also write a web page that plays the run back on the map. See [Move on the map](#move-on-the-map), [See and fight on the map](#see-and-fight-on-the-map), [A day on the map](#a-day-on-the-map) and [A week on the map](#a-week-on-the-map). |
 
 To run the tests: `cargo test`.
 
@@ -481,6 +484,70 @@ result at the end. Diamonds on the timeline mark each objective taken. A
 unit shows on the map only while it is on it, and the units list says
 when it comes or went.
 
+## A week on the map
+
+A world that runs for days needs night, units that recover, help that
+keeps coming, and an engine that never stops moving on. **The Sejny
+week** tests all of them. The Sejny day goes on for seven days and
+nights, from 06:00 on Tuesday 1 December 2026 to the same hour a week
+later, under the real sun (see
+[Day and night placeholders](#day-and-night-placeholders)). Russia's
+battalion attacks in waves over the first days, with a second echelon on
+Day 2 and more units on Days 3 to 5. NATO gets Polish and Lithuanian
+platoons on Days 2 to 5. Fog lies on the mornings of Days 3 and 6, and
+rain falls on the afternoon of Day 5. At dusk, and over a quieter Day 4
+and Day 7, units observe and reorganize (see
+[Watching and recovery placeholders](#watching-and-recovery-placeholders)).
+Every response comes from a standing instruction, so the week runs with
+nobody at the controls. Its orders are written in advance, so they do
+not follow how the fighting goes: an order may find its unit broken, in
+a fight or already there, and the log says so. Run it, and write its
+replay, with:
+
+```sh
+cargo run --release -p olive-drab -- run data/scenarios/sejny-week.toml --replay sejny-week.html
+```
+
+With seed 17, units fight on five of the seven days, in 31 contacts,
+none lasting much over two hours, and get their readiness or strength
+back on every one of the seven. Russia takes the bridge on national road
+16 on the first morning, the bridge on road 653 in the middle of the
+town on the second, and the fire service headquarters on the fifth.
+NATO takes back the junction east of the town on the third, but its
+counterattack south on the sixth does not get the bridges back. The
+week ends with the result:
+
+```text
+D8 06:00  public  Result: neither side wins. NATO holds 8 of the 11 primary objectives and Russia 3, and none is contested. Objectives held: NATO 8 primary, 14 secondary and 13 tertiary; Russia 3 primary, 2 secondary and 5 tertiary.
+```
+
+**Never stuck.** The engine only wakes when something is due, so
+whatever a unit or a contact is in the middle of needs something due
+that takes it on: a unit on its way, the end of its move; an open
+contact, its next exchange; a resting unit, its next step of recovery;
+an order waiting for a contact to end, a contact to wait for. A world is
+stuck when one of them has nothing due, or something was due and never
+happened: it would stay as it is for ever, such as a unit that never
+gets where it is going or a contact that never ends.
+[stuck.rs](sim/src/field/stuck.rs) lists each such thing, and
+[tests/sejny_week.rs](sim/tests/sejny_week.rs) runs the week as a live
+world runs, with a few orders typed in on the way and a check on its
+history every ten minutes, and finds nothing stuck at any of them. It
+also checks that every contact ends. Then it plays the week again from
+its journal, whole, and cut off at noon on Day 4 and caught up to the
+end in one go, as when the program stops and starts again days later,
+and both come out the same, entry for entry. That is the gate of the
+live engine, milestone 1 in the [roadmap](../docs/project/roadmap.md): a
+seven-day world runs unattended, resumes from a save unchanged, and
+never gets stuck. The checks on every pull request also make the week a
+live world that began long ago (see
+[Run a world live](#run-a-world-live)): one `world run` catches the
+whole week up at once and saves it, and a second plays it again from
+the save.
+
+A release build plays the whole week in about 15 seconds on a four-core
+cloud machine, so a world stopped for a week catches up in that time.
+
 ## Read a run
 
 Each log line has a time, who may see it, and what happened:
@@ -577,7 +644,8 @@ how many entries the log had and a digest of them:
 scenario always plays out the same, entry for entry. So the scenario and
 the journal are the whole save: to resume, the world plays the scenario
 again with the journal's orders, each at its moment, and compares each
-check as it goes. A whole Sejny day plays again in seconds. If the
+check as it goes. With a release build, a whole Sejny day plays again
+in about 5 seconds, and the Sejny week in about 15. If the
 engine, the map or the rules changed since the world ran, in a way that
 changes what happened, a check differs: the world stops there and says
 so, instead of carrying on with a different past. `--accept-changes`
@@ -589,6 +657,12 @@ Nothing is lost when the program stops, however it stops, except an
 order still being typed: a journal line cut off as it was written is
 left out. Only one program can run a world at a time: it holds the
 folder's `running.lock` locked while it runs.
+
+Each time a running world writes a check, it also looks for anything
+stuck in it (see [A week on the map](#a-week-on-the-map)), and prints a
+warning for each thing it finds, once. So does `world show`. A world is
+never stuck unless the engine has a fault, so such a warning is worth
+reporting.
 
 ## How the engine works
 

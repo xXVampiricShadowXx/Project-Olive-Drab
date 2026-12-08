@@ -20,6 +20,7 @@
 //! it. Nothing is lost when the program stops, however it stops, except
 //! an order still being typed.
 
+use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -475,6 +476,7 @@ fn count(n: usize, thing: &str) -> String {
 /// nothing into the world's folder.
 pub fn show(args: &WorldArgs, out: &mut impl Write) -> Result<(), Failure> {
     let (saved, world) = open_and_catch_up(args, real_now(), false, out)?;
+    warn_if_stuck(&world, &mut BTreeSet::new(), out)?;
     writeln!(out)?;
     let run = RunArgs {
         scenario: saved.file.scenario.clone(),
@@ -539,6 +541,8 @@ fn session(
         print_new(world, side, &mut shown, out)?;
     }
     journal.check(world)?;
+    let mut stuck = BTreeSet::new();
+    warn_if_stuck(world, &mut stuck, out)?;
     writeln!(out)?;
     if world.has_ended() {
         writeln!(out, "The world has ended.")?;
@@ -561,6 +565,7 @@ fn session(
         }
         if world.now() >= next_check {
             journal.check(world)?;
+            warn_if_stuck(world, &mut stuck, out)?;
             next_check = next_check_after(world.now());
         }
         out.flush()?;
@@ -621,6 +626,25 @@ fn session(
             Err(e) => writeln!(out, "{e}. Type help for how to write orders.")?,
         }
     }
+}
+
+/// Says what is stuck in the world ([`World::stuck`]), each thing once,
+/// the first time it is found. A world is never stuck unless the engine
+/// has a fault; this says where.
+fn warn_if_stuck(
+    world: &World,
+    warned: &mut BTreeSet<String>,
+    out: &mut impl Write,
+) -> Result<(), Failure> {
+    for what in world.stuck() {
+        if warned.insert(what.clone()) {
+            writeln!(
+                out,
+                "Warning: the world is stuck: {what}. That is a fault in the engine."
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// The first moment after `t` on a whole [`CHECK_EVERY_S`].
@@ -1412,6 +1436,7 @@ mod tests {
         );
         assert!(log.ends_with("The world has ended.\n"), "{log}");
         assert!(!log.contains("  nato    "), "only what Russia sees: {log}");
+        assert!(!log.contains("is stuck"), "nothing is stuck: {log}");
         assert!(world.has_ended());
         // A check when the session starts, one each time the clock has
         // passed a whole ten minutes (here, at each look but the one the

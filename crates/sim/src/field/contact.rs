@@ -1230,6 +1230,9 @@ impl World {
             return;
         };
         unit.owed_s = 0;
+        // A move closed on its way off the map no longer takes it off.
+        unit.leaving
+            .take_if(|(order, _)| *order == waiting.order_id());
         let event = Event::OrderClosed {
             order: waiting.order_id().to_string(),
             unit: unit.id.clone(),
@@ -1461,6 +1464,12 @@ impl World {
             }
         };
         let replaces = stopped.or(paused);
+        // The move it replaces no longer takes it off the map.
+        if let Some(replaced) = &replaces {
+            self.units[u]
+                .leaving
+                .take_if(|(order, _)| order == replaced);
+        }
         let kind = if withdrawal { "withdraw" } else { "fall-back" };
         let order = loop {
             self.engine_orders += 1;

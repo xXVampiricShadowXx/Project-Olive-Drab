@@ -34,15 +34,20 @@
 //! 3. [`World::run`] jumps from one scheduled moment to the next, to the
 //!    second: an order arrives, a unit reaches a river crossing, a unit
 //!    arrives, a unit comes onto the map, a response window closes, an
-//!    exchange is due, a resting unit recovers a step. While a unit moves, an enemy is in view or a
-//!    contact is open, units look about them every
-//!    [`world::LOOK_EVERY_S`] seconds. In between, each unit's position
-//!    is worked out from its route, so it can be asked for at any moment.
-//!    After each moment, the engine works out who holds each objective.
-//!    Orders can also come while the world runs, at any second:
-//!    [`World::give`] checks one and carries it out that second.
+//!    exchange is due, a resting unit recovers a step. While a unit
+//!    moves, an enemy is in view or a contact is open, units look about
+//!    them every [`world::LOOK_EVERY_S`] seconds. In between, each unit's
+//!    position is worked out from its route, so it can be asked for at
+//!    any moment. After each moment, the engine works out who holds each
+//!    objective. Orders can also come while the world runs, at any
+//!    second: [`World::give`] checks one and carries it out that second.
 //! 4. At the end, or earlier when a side can no longer field a force, it
 //!    gives the day's result on the objectives.
+//!
+//! A world can run for days. Between moments, [`World::stuck`] lists
+//! anything in it that nothing due would ever move on, such as a move
+//! with no end or a contact with no next exchange: a check on the
+//! engine, which the tests run through a whole week.
 //!
 //! ## Where each rule lives
 //!
@@ -61,6 +66,7 @@
 //! | Orders, moving units, coming onto the map and leaving it, looking about, how closely units watch (S12) | [`world`] |
 //! | The event log, and who may see each entry | [`log`] |
 //! | Saving a world as its orders, and playing it again | [`journal`] |
+//! | Whether anything in a world is stuck: a check on the engine, not a rule | [`stuck`] |
 
 pub mod contact;
 pub mod control;
@@ -74,6 +80,7 @@ pub mod route;
 pub mod scenario;
 pub mod sight;
 pub mod stats;
+pub mod stuck;
 pub mod world;
 
 #[cfg(test)]
