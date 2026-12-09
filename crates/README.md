@@ -1448,7 +1448,8 @@ and its way out run east into Lithuania or west, deeper into Poland.
   protected sites is noted for.
 - Encrypted connections to the world server (`wss://`). Until then,
   serve a world only on a private network.
-- Desktop builds of the Godot client: so far it runs from Godot itself.
+- Signed desktop builds, and releases of them: so far each build is a CI
+  run's artifact, which macOS and Windows warn about.
 
 ## Before a pull request
 

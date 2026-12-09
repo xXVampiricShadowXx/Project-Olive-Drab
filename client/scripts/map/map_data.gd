@@ -58,8 +58,8 @@ var sites: Array = []
 
 
 ## Every folder that holds a map the client can read: the client's own
-## map folder first, then a `map` folder beside the program, where a
-## packaged client keeps its maps.
+## map folder first, which an export carries in its pack, then a `map`
+## folder beside the program, for maps added to an exported client.
 static func folders() -> Array[String]:
 	var found: Array[String] = []
 	var roots: Array[String] = [BUILT_IN_MAPS]
