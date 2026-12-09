@@ -277,16 +277,24 @@ jobs:
         working-directory: olive-drab
         run: |
           code() { grep -oE '[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | head -n 1; }
+          # Waits up to a minute for a line in a file: macOS has no timeout.
+          wait_for() {
+            for _ in {1..60}; do
+              grep -q "$1" "$2" 2> /dev/null && return 0
+              sleep 1
+            done
+            return 1
+          }
           ./olive-drab world new data/scenarios/sejny-day.toml check/day --speed 60 --script all
           nato=$(./olive-drab world invite check/day nato | code)
           ./olive-drab world serve check/day < /dev/null > check/server.txt 2>&1 &
           server=$!
           status=0
-          timeout 60 sh -c 'until grep -q "^Serving " check/server.txt; do sleep 1; done' || status=1
+          wait_for "^Serving " check/server.txt || status=1
           if [ $status -eq 0 ]; then
             "./${{ matrix.client }}" --headless -- --server 127.0.0.1 --invite "$nato" --name "Build check" > check/client.txt 2>&1 &
             client=$!
-            timeout 60 sh -c 'until grep -q "took the seat NATO 1" check/server.txt; do sleep 1; done' || status=1
+            wait_for "took the seat NATO 1" check/server.txt || status=1
           fi
           if [ "$RUNNER_OS" = Windows ]; then
             taskkill //F //IM "Olive Drab.exe" > /dev/null 2>&1 || true
