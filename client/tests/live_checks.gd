@@ -5,10 +5,12 @@
 ## Sejny day at an hour of world time each second, as client/README.md
 ## shows, and runs these against it.
 ##
-## The client joins with the invite and takes in every update until the
-## world ends. Then it takes the seat again with its token, from the start
-## of the log: the view it built up bit by bit must be the fresh
-## snapshot's. Last, the main screen takes the seat and shows the world.
+## The client joins with the invite, gives an order the server takes and
+## one it refuses, and takes in every update until the world ends. Then it
+## takes the seat again with its token, from the start of the log: the
+## view it built up bit by bit must be the fresh snapshot's. Last, the
+## main screen takes the seat, shows the world, and gives an order from
+## its orders panel, which the ended world refuses.
 extends RefCounted
 
 const SERVER := "OLIVE_DRAB_TEST_SERVER"
@@ -49,6 +51,7 @@ func run(tree: SceneTree) -> void:
 	check.call(first.token != "", "the server gives a token for the seat")
 	check.call(not state.units.is_empty() and not state.objectives.is_empty(), "the snapshot holds units and objectives")
 	check.call(state.holds.size() == state.objectives.size(), "every objective has a holder")
+	await _check_orders(tree, first)
 
 	# The world runs to its end while the client takes in its updates.
 	await _until(tree, func() -> bool: return bool(state.clock.get("ended", false)) or heard.left != "", 120.0)
@@ -77,6 +80,61 @@ func run(tree: SceneTree) -> void:
 	first.queue_free()
 	second.queue_free()
 	await tree.process_frame
+
+
+## Orders go to the server in the protocol's form: a move the client
+## writes is taken, and goes where the client said, and an order for a
+## unit the side lacks is refused, with the reason.
+func _check_orders(tree: SceneTree, session: Session) -> void:
+	var state := session.state
+	if state.clock.get("ended", false):
+		check.call(false, "the world is still running, to take orders")
+		return
+	var answers := {}
+	session.order_answered.connect(func(number: int, was_taken: bool, text: String) -> void: answers[number] = [was_taken, text])
+	var own := {}
+	for unit: Dictionary in state.units:
+		if unit.get("status") == "on_map" and not unit.has("contact"):
+			own = unit
+			break
+	check.call(not own.is_empty() and state.objectives.size() >= 2, "a unit is on the map to order, and objectives to send it to")
+	if own.is_empty() or state.objectives.size() < 2:
+		return
+	var draft := OrderDraft.for_unit(own)
+	var via: Dictionary = state.objectives[0].at
+	var to: Dictionary = state.objectives[1].at
+	draft.move_to(Vector2(via.x, via.y))
+	draft.move_to(Vector2(to.x, to.y), true)
+	draft.response = "hold"
+	draft.withdraw_at = "depleted"
+	var order := draft.to_order(state.world.frame)
+	check.call(order.via == [via.grid] and order.to == to.grid, "the client writes grid references as the server does: %s" % [order])
+	var move := session.send_order(order)
+	var wrong := session.send_order({"unit": "Z9", "action": "hold"})
+	check.call(move > 0 and wrong > 0, "orders go while the seat is held")
+	await _until(tree, func() -> bool: return answers.has(move) and answers.has(wrong), 30.0)
+	var taken: Array = answers.get(move, [false, "no answer"])
+	check.call(taken[0] and str(taken[1]).begins_with("%s-" % own.id), "the server takes the order, and names it: %s" % [taken])
+	var refused: Array = answers.get(wrong, [true, "no answer"])
+	check.call(not refused[0] and str(refused[1]).contains("Z9"), "an order for a unit the side lacks is refused: %s" % [refused])
+	if not taken[0]:
+		return
+	# The log says what came of the order, by its name.
+	var name := str(taken[1])
+	var said := {}
+	var about_it := func() -> bool:
+		for entry: Dictionary in state.entries:
+			var event: Dictionary = entry.get("event", {})
+			if str(event.get("order", "")) == name:
+				said.merge(event)
+				return true
+		return false
+	await _until(tree, about_it, 30.0)
+	check.call(str(said.get("type", "")) == "move_ordered", "the order moves the unit: %s" % [said])
+	if said.get("type", "") == "move_ordered":
+		check.call(said.to == to.grid and said.via == [via.grid], "the unit goes where the client said: %s" % [said])
+	var moved := state.unit(str(own.id))
+	check.call(Describe.on_contact(moved.get("on_contact", {})).begins_with("On contact: hold; withdraw when depleted"), "the order gives the unit its instruction for contact")
 
 
 ## The view built from the snapshot and every update is the fresh
@@ -123,10 +181,12 @@ func _check_main_screen(tree: SceneTree, address: String, token: String, state: 
 	if not on_map.is_empty():
 		var own: Dictionary = on_map[0]
 		var at := camera.world_to_screen(overlay.point_of(own, overlay.state.now(Time.get_ticks_msec())))
-		check.call(overlay.unit_at(at) != "", "a unit on the map is found under the pointer")
-		panel.select(str(own.id))
+		# Units may stand together: the one drawn on top is picked.
+		var under := overlay.unit_at(at)
+		camera.clicked.emit(camera.screen_to_world(at), MOUSE_BUTTON_LEFT, false)
 		await tree.process_frame
-		check.call(panel.selected == own.id, "a unit can be picked")
+		check.call(under != "" and panel.selected == under, "a unit can be picked on the map")
+		await _check_ended_order(tree, main, overlay.state)
 	var kept := SeatStore.new(SEATS).seats()
 	check.call(kept.size() == 1 and kept[0].token == token, "the seat is kept to take again")
 	main.call("leave", "")
@@ -135,6 +195,38 @@ func _check_main_screen(tree: SceneTree, address: String, token: String, state: 
 	main.queue_free()
 	await tree.process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SEATS))
+
+
+## The picked unit is given an order from the orders panel: a right-click
+## on the map moves it there, and the ended world refuses the order, which
+## the panel and the log say.
+func _check_ended_order(tree: SceneTree, main: Node, state: WorldState) -> void:
+	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
+	var panel: SidePanel = main.get_node("Screen/SidePanel")
+	var camera: MapCamera = main.get_node("MapCamera")
+	var map: MapData = (main.get_node("Screen/WorldOverlay") as WorldOverlay).map
+	check.call(orders.visible and orders.draft != null and orders.draft.unit == panel.selected, "picking a unit opens its orders")
+	if not orders.visible:
+		return
+	var objective: Dictionary = state.objectives[0].at
+	camera.clicked.emit(map.to_world(objective.x, objective.y), MOUSE_BUTTON_RIGHT, false)
+	check.call(orders.draft.action == "move" and orders.draft.has_to, "a right-click on the map moves the picked unit there")
+	orders.send()
+	await _until(tree, func() -> bool: return orders.status_text().begins_with("Refused"), 30.0)
+	check.call(orders.status_text().contains("ended"), "the panel says the ended world refused the order: %s" % orders.status_text())
+	check.call(panel.log_text().contains("was refused"), "the log says the order was refused")
+	# Every alert left at the end is for a contact the seat's units still
+	# wait in.
+	var alerts: Alerts = main.call("alerts")
+	for alert: Dictionary in alerts.items:
+		if alert.kind != "contact":
+			continue
+		for id: String in alert.units:
+			var own := state.unit(id)
+			check.call(
+				state.commands(id) and int(own.get("contact", -1)) == int(alert.contact) and not own.has("on_contact"),
+				"a contact's alert is for a unit still waiting: %s" % id
+			)
 
 
 ## Waits for a condition, up to a time limit in seconds.

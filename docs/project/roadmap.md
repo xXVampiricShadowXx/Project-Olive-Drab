@@ -10,7 +10,7 @@ Stage 1 is done. The rules engine plays a whole scripted day on a real 10 km map
 
 Milestone 1 of the playable prototype, the live engine, is done too. A world takes orders at any moment and runs for days, with night, recovery out of contact and reinforcements. It saves as it goes, catches up after downtime, and passed its gate on a scripted Sejny week.
 
-Milestone 2, the world server, is done as well. A world runs on the owner's machine, and players join it over the network with an invite code, each in a seat locked to one side. Each seat gets only what its side knows: two bots played a Sejny day against each other over the network, and neither learned anything its side couldn't know. Milestone 3, the desktop client, is under way: it draws the Sejny map, joins a world and shows it as a side knows it. Giving orders from it comes next.
+Milestone 2, the world server, is done as well. A world runs on the owner's machine, and players join it over the network with an invite code, each in a seat locked to one side. Each seat gets only what its side knows: two bots played a Sejny day against each other over the network, and neither learned anything its side couldn't know. Milestone 3, the desktop client, is under way: it draws the Sejny map, joins a world, shows it as a side knows it, and gives orders, with alerts for contacts that wait on the player. Desktop builds come next, and then its gate: a whole Sejny day played in the client.
 
 The tabletop prototype was dropped on 7 December 2026, so its human test will not run. The engine still plays the tabletop's [prototype rules](../reference/prototype/index.md).
 

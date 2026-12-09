@@ -3,7 +3,8 @@
 ## where they are now, the rest of each moving unit's route, and its
 ## reports of the enemy, each in the square the report puts it in.
 ## Pointing at anything says what it is; in a world, this overlay draws
-## every tip, the map's sites' too.
+## every tip, the map's sites' too. The order being written for the
+## picked unit shows as a yellow line through the places it names.
 ##
 ## Units move between the server's updates, so it draws afresh each frame.
 class_name WorldOverlay
@@ -25,6 +26,8 @@ var selected := ""
 ## What is under the pointer: a `unit` by its id or an `enemy` report by
 ## its label, or empty.
 var hovered := {}
+## The panel where the player writes orders, whose order this draws.
+var orders: OrdersPanel
 
 
 func _ready() -> void:
@@ -81,6 +84,7 @@ func _draw() -> void:
 	var area := camera.visible_rect()
 	_draw_report_squares()
 	_draw_routes(t)
+	_draw_draft(t, font)
 	_draw_enemies(font, area)
 	_draw_units(t, font, area)
 	var lines := PackedStringArray()
@@ -137,6 +141,38 @@ func _draw_routes(t: float) -> void:
 		var end := line[line.size() - 1]
 		draw_circle(end, 4.0, Color.WHITE, true, -1.0, true)
 		draw_circle(end, 4.0, MapStyle.ROUTE, false, 1.5, true)
+
+
+## The order being written: a line from the unit through each place to
+## pass to where it goes, and where it withdraws to, if it withdraws.
+func _draw_draft(t: float, font: Font) -> void:
+	if orders == null or not orders.visible or orders.draft == null:
+		return
+	var draft := orders.draft
+	var own := state.unit(draft.unit)
+	if str(own.get("status", "")) != "on_map":
+		return
+	var line := PackedVector2Array([camera.world_to_screen(point_of(own, t))])
+	if draft.moves():
+		for stop: Vector2 in draft.via:
+			line.append(_screen_of(stop.x, stop.y))
+		if draft.action == "move" and draft.has_to:
+			line.append(_screen_of(draft.to.x, draft.to.y))
+	for i in line.size() - 1:
+		draw_dashed_line(line[i], line[i + 1], MapStyle.SELECTED, 2.5, 8.0, true, true)
+	for i in range(1, line.size()):
+		var last := i == line.size() - 1 and draft.action == "move"
+		draw_circle(line[i], 6.0 if last else 4.0, MapStyle.SELECTED, true, -1.0, true)
+		draw_circle(line[i], 6.0 if last else 4.0, MapStyle.SYMBOL_FRAME, false, 1.5, true)
+	if draft.response != "" and draft.has_withdraw_to:
+		var at := _screen_of(draft.withdraw_to.x, draft.withdraw_to.y)
+		draw_circle(at, 7.0, MapStyle.IN_CONTACT, false, 2.5, true)
+		draw_line(at - Vector2(4, 4), at + Vector2(4, 4), MapStyle.IN_CONTACT, 2.0, true)
+		draw_line(at - Vector2(4, -4), at + Vector2(4, -4), MapStyle.IN_CONTACT, 2.0, true)
+		var origin := at + Vector2(10.0, 5.0)
+		var said := "%s withdraws here" % draft.unit
+		draw_string_outline(font, origin, said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(1, 1, 1, 0.85))
+		draw_string(font, origin, said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MapStyle.IN_CONTACT.darkened(0.3))
 
 
 func _draw_enemies(font: Font, area: Rect2) -> void:

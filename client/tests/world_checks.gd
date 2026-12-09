@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## Checks of what the client makes of the server's messages, with
 ## messages written here in the protocol's form
-## (docs/reference/protocol.md), so they need no server; and of the seats
-## the client keeps, and the words it shows.
+## (docs/reference/protocol.md), so they need no server; of the orders it
+## writes and the alerts it raises; and of the seats the client keeps,
+## and the words it shows.
 extends RefCounted
 
 ## The seats file these checks write, and remove.
 const SEATS := "user://check-world-seats.cfg"
+## A frame for grid references: the map's south-west corner at the
+## south-west corner of the 100 km square FE.
+const FRAME := {"west_m": 600000, "south_m": 5900000, "squares": [{"letters": "FE", "e0": 600000, "n0": 5900000}]}
 
 var check: Callable
 
@@ -25,6 +29,8 @@ func run() -> void:
 	_check_addresses()
 	_check_seat_store()
 	_check_words()
+	_check_drafts()
+	_check_alerts()
 
 
 ## A server that cannot be reached: the session gives up, and says why.
@@ -43,6 +49,64 @@ func check_unreachable(tree: SceneTree) -> void:
 	check.call(heard.left.begins_with("Could not reach the server"), "a server out of reach says so: %s" % heard.left)
 	check.call(not session.connected, "a session that never joined is not connected")
 	session.queue_free()
+	await tree.process_frame
+
+
+## The orders panel: what it sends, and what it says of the answer.
+func check_orders_panel(tree: SceneTree) -> void:
+	var panel := OrdersPanel.new()
+	tree.root.add_child(panel)
+	await tree.process_frame
+	var state := WorldState.new()
+	var snapshot := _snapshot()
+	snapshot.side.ways = [{"name": "Polna east", "from": {"x": 0.0, "y": 0.0, "grid": ""}, "to": {"x": 0.0, "y": 0.0, "grid": ""}}]
+	state.take_snapshot(snapshot, 1000)
+	state.seat = {"name": "1st platoon", "side": "nato", "units": ["N1"]}
+	var sent: Array[Dictionary] = []
+	panel.send_requested.connect(func(order: Dictionary) -> void: sent.append(order))
+	panel.show_unit(state, FRAME, "N9")
+	check.call(not panel.visible, "the orders panel hides for a unit the side lacks")
+	state.seat.units = ["N2"]
+	panel.show_unit(state, FRAME, "N1")
+	check.call(not panel.visible, "the orders panel hides for a unit another seat commands")
+	panel.show_unit(state, FRAME, "N2")
+	check.call(panel.visible and not panel.place(Vector2(1234.5, 6789.1)), "a unit not on the map yet takes no orders")
+	state.seat.units = []
+	panel.show_unit(state, FRAME, "N1")
+	check.call(panel.visible and panel.draft.unit == "N1" and panel.draft.action == "", "the panel starts a new order for the picked unit")
+	panel.send()
+	check.call(sent.is_empty(), "an order with nothing to do is not sent")
+	check.call(panel.place(Vector2(1234.5, 6789.1)), "a right-click on the map moves the unit there")
+	panel.show_unit(state, FRAME, "N1")
+	check.call(panel.draft.action == "move", "the unit picked again keeps the order being written")
+	panel.send()
+	check.call(sent.size() == 1 and sent[0] == {"unit": "N1", "action": "move", "to": "FE 0123 0678"}, "the panel sends the order: %s" % [sent])
+	panel.sent(7)
+	check.call(panel.status_text().begins_with("Sent."), "the panel says the order went")
+	check.call(panel.take_answer(9, true, "N1-9") == "", "an answer to no order sent from here is let be")
+	check.call(panel.take_answer(7, true, "N1-1") == "N1", "the answer is for the unit's order")
+	check.call(panel.status_text() == "Order N1-1 taken.", "the panel says the order was taken: %s" % panel.status_text())
+	check.call(panel.draft.action == "", "a taken order makes room for the next")
+	panel.place(Vector2(1234.5, 6789.1))
+	panel.send()
+	panel.sent(8)
+	panel.take_answer(8, false, "the scenario ended at D1 22:00")
+	check.call(panel.status_text() == "Refused: The scenario ended at D1 22:00.", "the panel says why an order was refused: %s" % panel.status_text())
+	check.call(panel.draft.action == "move", "a refused order is kept, to put right")
+	panel.send()
+	panel.sent(0)
+	check.call(panel.status_text().begins_with("Not sent"), "an order with no seat held is not sent, and the panel says so")
+	panel.draft.response = "withdraw"
+	panel.picking_withdraw = true
+	check.call(panel.pick(Vector2(10.0, 20.0)) and not panel.picking_withdraw, "a click on the map sets where it withdraws to")
+	panel.send()
+	check.call(
+		sent[sent.size() - 1].on_contact == {"response": "withdraw", "withdraw_to": "FE 0001 0002"},
+		"the order carries its instruction for contact: %s" % [sent[sent.size() - 1]]
+	)
+	panel.cancel()
+	check.call(panel.draft.action == "" and panel.draft.response == "", "Esc starts the order again")
+	panel.queue_free()
 	await tree.process_frame
 
 
@@ -257,3 +321,150 @@ func _check_words() -> void:
 	check.call(coming[2] == "Comes onto the map at D1 09:30", "a coming unit says when it comes")
 	var report := Describe.enemy(state.enemy("enemy 1"))
 	check.call(report[0] == "Enemy 1" and report[1] == "Reported at D1 08:00:50, not moving", "a report reads as words: %s" % [report])
+
+
+func _check_drafts() -> void:
+	var standing := _unit("N1", {"status": "on_map", "at": {"x": 100.0, "y": 200.0}})
+	var draft := OrderDraft.for_unit(standing)
+	check.call(draft.action == "" and draft.response == "", "a new order has nothing in it yet")
+	check.call(draft.missing(FRAME).begins_with("Choose what it should do"), "an empty order says what it needs")
+	var a := Vector2(1234.5, 6789.1)
+	var b := Vector2(2000.0, 3000.0)
+	var c := Vector2(2500.0, 3500.0)
+	draft.move_to(a)
+	check.call(draft.to_order(FRAME) == {"unit": "N1", "action": "move", "to": "FE 0123 0678"}, "a move goes to a grid reference: %s" % [draft.to_order(FRAME)])
+	draft.move_to(b, true)
+	draft.move_to(c, true)
+	var order := draft.to_order(FRAME)
+	check.call(order.via == ["FE 0123 0678", "FE 0200 0300"] and order.to == "FE 0250 0350", "places added on the way come before where it goes: %s" % [order])
+	draft.move_to(a)
+	check.call(not draft.to_order(FRAME).has("via"), "a new place to go starts the move again")
+	draft.at_least_minutes = 20
+	draft.purpose = " Screen the bridge "
+	order = draft.to_order(FRAME)
+	check.call(order.at_least_minutes == 20 and order.purpose == "Screen the bridge", "a move can be deliberate, and say what it is for")
+	check.call(draft.describe(FRAME)[0] == "Move to FE 0123 0678, taking at least 20 minutes.", "a move reads as words: %s" % draft.describe(FRAME)[0])
+	draft.stand("hold")
+	check.call(draft.to_order(FRAME) == {"unit": "N1", "action": "hold", "purpose": "Screen the bridge"}, "an order to hold names no places and takes no time")
+	draft.leave_by("Polna east")
+	draft.move_to(b, true)
+	order = draft.to_order(FRAME)
+	check.call(
+		order.action == "leave" and order.by == "Polna east" and order.via == ["FE 0200 0300"] and not order.has("to"),
+		"an order to leave names its way, and places to pass: %s" % [order]
+	)
+	draft.withdraw_at = "depleted"
+	check.call(draft.missing(FRAME).begins_with("Choose its response"), "a limit with no response says what it needs")
+	draft.response = "hold"
+	draft.set_withdraw_to(c)
+	order = draft.to_order(FRAME)
+	check.call(
+		order.on_contact == {"response": "hold", "withdraw_at": "depleted", "withdraw_to": "FE 0250 0350"},
+		"an order carries its instruction for contact: %s" % [order.on_contact]
+	)
+	check.call(draft.describe(FRAME)[1] == "On contact: hold; withdraw when depleted, to FE 0250 0350.", "an instruction reads as words: %s" % draft.describe(FRAME)[1])
+	draft.move_to(Vector2(-200000.0, 0.0))
+	check.call(draft.missing(FRAME) == "A place in the order is off the map.", "a place off the grid's squares is not sent")
+	# A unit keeps its instruction, as the server gave it, until changed.
+	var instructed := _unit(
+		"N1",
+		{
+			"status": "on_map",
+			"contact": 4.0,
+			"on_contact": {"response": "reserve", "withdraw_to": {"x": 7.0, "y": 8.0, "grid": "FE 5372 9802"}},
+		}
+	)
+	draft = OrderDraft.for_unit(instructed)
+	check.call(draft.action == "hold", "a unit in contact is ordered to hold, the usual answer")
+	check.call(
+		draft.to_order(FRAME).on_contact == {"response": "reserve", "withdraw_to": "FE 5372 9802"},
+		"a new order keeps the unit's instruction: %s" % [draft.to_order(FRAME)]
+	)
+	check.call(draft.describe(FRAME)[1] == "On contact: stay in reserve; withdraw to FE 5372 9802.", "reserve reads as words: %s" % draft.describe(FRAME)[1])
+
+
+func _check_alerts() -> void:
+	var state := WorldState.new()
+	state.take_snapshot(_snapshot(), 1000)
+	state.seat = {"name": "1st platoon", "side": "nato", "units": ["N1"]}
+	var in_contact := _unit("N1", {"status": "on_map", "at": {"x": 100.0, "y": 200.0}, "contact": 3.0})
+	state.take_update({"type": "update", "clock": {"now": 30060}, "units": [in_contact]}, 2000)
+	var alerts := Alerts.new()
+	var report := {
+		"type": "contact_report",
+		"contact": 3,
+		"own_units": ["N1 at FE 0010 0020"],
+		"observed": ["enemy 1 at FE 005 006 (reported)"],
+		"next_exchange": "D1 08:25:00",
+		"immediate": false,
+		"awaiting": ["N1", "N3"],
+	}
+	check.call(alerts.take_entries(state, [_event_entry(3, report)], true), "a contact that waits on the player calls for attention")
+	check.call(alerts.items.size() == 1, "a contact that waits on the player is an alert")
+	var alert := alerts.items[0]
+	check.call(Alerts.title(alert) == "Contact 3", "a contact's alert names it")
+	check.call(
+		Alerts.text(alert) == "N1 needs an instruction by D1 08:25:00.", "a contact's alert names only the seat's units: %s" % Alerts.text(alert)
+	)
+	var chosen := {"type": "response_chosen", "contact": 3, "unit": "N1", "response": "hold", "source": "no instruction by the deadline"}
+	alerts.take_entries(state, [_event_entry(4, chosen)], true)
+	check.call(
+		Alerts.text(alerts.items[0]) == "N1 has no instruction, and fights on the default response.",
+		"after the deadline, the alert says the unit fights on the default: %s" % Alerts.text(alerts.items[0])
+	)
+	var answered := in_contact.duplicate(true)
+	answered["on_contact"] = {"response": "withdraw"}
+	state.take_update({"type": "update", "clock": {"now": 30070}, "units": [answered]}, 2500)
+	alerts.refresh(state)
+	check.call(alerts.items.is_empty(), "a contact's alert goes once its units have an instruction")
+	check.call(not alerts.take_entries(state, [_event_entry(5, report)], false), "the backlog a seat brings calls for no attention")
+	check.call(alerts.items.is_empty(), "a contact whose units have an instruction raises no alert")
+	var returned := {"type": "order_returned", "order": "N1-2", "unit": "N1", "reason": "it cannot get there"}
+	alerts.take_entries(state, [_event_entry(6, returned)], false)
+	check.call(alerts.items.is_empty(), "an order that came back long ago is no alert")
+	alerts.take_entries(state, [_event_entry(7, returned)], true)
+	check.call(
+		alerts.items.size() == 1 and Alerts.title(alerts.items[0]) == "Order N1-2 came back" and Alerts.text(alerts.items[0]) == "N1: It cannot get there.",
+		"an order that came back is an alert: %s" % Alerts.text(alerts.items[0])
+	)
+	var theirs := {"type": "order_returned", "order": "N2-1", "unit": "N2", "reason": "it cannot get there"}
+	alerts.take_entries(state, [_event_entry(8, theirs)], true)
+	check.call(alerts.items.size() == 1, "another seat's orders raise no alert")
+	alerts.order_taken("N1")
+	check.call(alerts.items.is_empty(), "a new order for the unit puts away what came back")
+	var lost := {
+		"type": "objective_changed",
+		"objective": "Bridge",
+		"kind": "bridge",
+		"tier": "secondary",
+		"at": "FE 0003 0004",
+		"holder": "russia",
+		"contested": false,
+		"taken_from": "nato",
+	}
+	alerts.take_entries(state, [_event_entry(9, lost)], true)
+	alert = alerts.find("objective:Bridge")
+	check.call(Alerts.title(alert) == "Objective lost" and Alerts.text(alert) == "The enemy took Bridge (bridge, secondary).", "a lost objective is an alert")
+	check.call(alert.place.get("x") == 30.0, "an objective's alert knows where it is")
+	var contested := lost.duplicate()
+	contested.contested = true
+	contested.taken_from = null
+	alerts.take_entries(state, [_event_entry(10, contested)], true)
+	alert = alerts.find("objective:Bridge")
+	check.call(
+		alerts.items.size() == 1 and Alerts.text(alert) == "Your units stand on Bridge (bridge, secondary), which the enemy still holds.",
+		"an objective's alert says what happened last: %s" % Alerts.text(alert)
+	)
+	var quiet := contested.duplicate()
+	quiet.contested = false
+	alerts.take_entries(state, [_event_entry(11, quiet)], true)
+	check.call(alerts.items.is_empty(), "an objective's alert goes when the contest ends and nothing changed hands")
+	alerts.take_entries(state, [_event_entry(12, lost)], true)
+	alerts.dismiss("objective:Bridge")
+	check.call(alerts.items.is_empty(), "an alert can be put away")
+	var three: Array[String] = ["N1", "N2", "N3"]
+	check.call(Alerts.listed(three) == "N1, N2 and N3", "ids are listed as people write them")
+
+
+func _event_entry(seq: int, event: Dictionary) -> Dictionary:
+	return {"seq": seq, "at": 30000 + seq, "time": "D1 08:20", "to": "nato", "text": "", "event": event}

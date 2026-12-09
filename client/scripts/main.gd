@@ -4,11 +4,12 @@
 ##
 ## It opens on the join screen, over the map. Joined, it shows the side's
 ## units and its reports of the enemy on the map, who holds each
-## objective, the world's clock, light and weather across the top, and
-## the side's units and log down the right. Drag to pan; zoom with the
-## mouse wheel, a touchpad's pinch, or + and -; Home shows the whole map
-## again. Pointing at anything says what it is, and clicking a unit picks
-## it.
+## objective, the world's clock, light and weather across the top, the
+## side's units and log down the right, and alerts down the top left.
+## Drag to pan; zoom with the mouse wheel, a touchpad's pinch, or + and
+## -; Home shows the whole map again. Pointing at anything says what it
+## is, and clicking a unit picks it. The orders panel gives the picked
+## unit an order, and right-clicking the map moves it there.
 ##
 ## Started with `-- --server ADDRESS --invite CODE`, and `--name NAME`
 ## if wanted, it joins that world at once.
@@ -20,6 +21,9 @@ var seat_store_path := SeatStore.PATH
 var _map: MapData
 var _store: SeatStore
 var _playing := false
+var _alerts := Alerts.new()
+## What the alerts on show say, to redraw them only when it changes.
+var _alerts_shown: Array = []
 
 @onready var _view: MapView = $MapView
 @onready var _camera: MapCamera = $MapCamera
@@ -28,6 +32,8 @@ var _playing := false
 @onready var _world_overlay: WorldOverlay = $Screen/WorldOverlay
 @onready var _top_bar: TopBar = $Screen/TopBar
 @onready var _side_panel: SidePanel = $Screen/SidePanel
+@onready var _alert_list: AlertList = $Screen/AlertList
+@onready var _orders: OrdersPanel = $Screen/OrdersPanel
 @onready var _join_screen: JoinScreen = $Screen/JoinScreen
 @onready var _message: Label = $Screen/Message
 
@@ -37,6 +43,8 @@ func _ready() -> void:
 	if _map.error != "":
 		_top_bar.hide()
 		_side_panel.hide()
+		_alert_list.hide()
+		_orders.hide()
 		_join_screen.hide()
 		_show_message(_map.error)
 		return
@@ -45,6 +53,8 @@ func _ready() -> void:
 	_camera.make_current()
 	_overlay.setup(_map, _camera)
 	_world_overlay.setup(_map, _camera, _overlay)
+	_world_overlay.orders = _orders
+	_orders.keep_clear_of(_overlay.corner_height() + 6.0)
 	_camera.view_changed.connect(_on_view_changed)
 	_camera.clicked.connect(_on_map_clicked)
 	get_viewport().size_changed.connect(_fit_view)
@@ -54,6 +64,7 @@ func _ready() -> void:
 	_session.joined.connect(_on_joined)
 	_session.changed.connect(_on_changed)
 	_session.left.connect(_on_left)
+	_session.order_answered.connect(_on_order_answered)
 	_join_screen.join_requested.connect(join_with_invite)
 	_join_screen.rejoin_requested.connect(_on_rejoin_requested)
 	_join_screen.forget_requested.connect(_on_forget_requested)
@@ -61,6 +72,9 @@ func _ready() -> void:
 	_top_bar.button_pressed.connect(_on_top_bar_button)
 	_side_panel.unit_picked.connect(_on_unit_picked)
 	_side_panel.unit_shown.connect(_on_unit_shown)
+	_orders.send_requested.connect(_on_send_requested)
+	_alert_list.shown.connect(_on_alert_shown)
+	_alert_list.dismissed.connect(_on_alert_dismissed)
 	_show_join_screen("")
 	_on_view_changed()
 	_join_from_command_line()
@@ -91,6 +105,11 @@ func playing() -> bool:
 	return _playing
 
 
+## The alerts, for checks.
+func alerts() -> Alerts:
+	return _alerts
+
+
 func _join_from_command_line() -> void:
 	var options := {}
 	var args := OS.get_cmdline_user_args()
@@ -106,6 +125,10 @@ func _show_join_screen(status: String, is_error := true) -> void:
 	_overlay.show_world(null)
 	_world_overlay.show_world(null)
 	_side_panel.hide()
+	_orders.show_unit(null, {}, "")
+	_alerts = Alerts.new()
+	_show_alerts()
+	_alert_list.hide()
 	_top_bar.hide()
 	_join_screen.show()
 	_join_screen.set_busy(false)
@@ -136,6 +159,11 @@ func _on_joined() -> void:
 	_top_bar.show()
 	_side_panel.show_world(state, _map)
 	_side_panel.show()
+	_orders.show_unit(state, _map.frame, "")
+	_alerts = Alerts.new()
+	_alerts.take_entries(state, state.entries, false)
+	_show_alerts()
+	_alert_list.show()
 	get_window().title = "Olive Drab: %s, %s" % [_session.world_name, state.seat.get("name", "")]
 	_fit_view()
 	_camera.show_all()
@@ -144,7 +172,13 @@ func _on_joined() -> void:
 func _on_changed(what: Dictionary) -> void:
 	if not _playing:
 		return
+	var state := _session.state
 	_side_panel.take_changes(what)
+	if _orders.draft != null and (what.get("all", false) or (what.get("units", []) as Array).has(_orders.draft.unit)):
+		_orders.refresh()
+	if _alerts.take_entries(state, what.get("entries", []), true):
+		_ask_attention()
+	_show_alerts()
 	if what.get("all", false) or not (what.get("holds", []) as Array).is_empty():
 		_overlay.queue_redraw()
 	if what.get("all", false) or what.get("light", false) or what.get("conditions", false):
@@ -177,14 +211,77 @@ func _on_top_bar_button() -> void:
 		_show_join_screen("")
 
 
-func _on_map_clicked(point: Vector2, button: MouseButton) -> void:
-	if _playing and button == MOUSE_BUTTON_LEFT:
-		_select(_world_overlay.unit_at(_camera.world_to_screen(point)))
+func _on_map_clicked(point: Vector2, button: MouseButton, shift: bool) -> void:
+	if not _playing:
+		return
+	# Typing in the orders panel ends with a click on the map.
+	get_viewport().gui_release_focus()
+	var on_map := _map.contains(point)
+	var place := _map.to_map(point)
+	if _orders.picking_withdraw and button in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		if on_map:
+			_orders.pick(place)
+		return
+	match button:
+		MOUSE_BUTTON_LEFT:
+			_select(_world_overlay.unit_at(_camera.world_to_screen(point)))
+		MOUSE_BUTTON_RIGHT:
+			if on_map:
+				_orders.place(place, shift)
 
 
 func _select(id: String) -> void:
 	_world_overlay.selected = id
 	_side_panel.select(id)
+	_orders.show_unit(_session.state, _map.frame, _side_panel.selected)
+
+
+func _on_send_requested(order: Dictionary) -> void:
+	_orders.sent(_session.send_order(order))
+
+
+func _on_order_answered(reference: int, taken: bool, text: String) -> void:
+	var unit := _orders.take_answer(reference, taken, text)
+	if unit == "":
+		return
+	if taken:
+		_alerts.order_taken(unit)
+		_show_alerts()
+	else:
+		_side_panel.note("Your order for %s was refused: %s." % [unit, text], Look.ERROR)
+
+
+## Shows the alerts again, if what they say changed.
+func _show_alerts() -> void:
+	var said := []
+	for alert: Dictionary in _alerts.items:
+		said.append([alert.key, Alerts.title(alert), Alerts.text(alert)])
+	if said == _alerts_shown:
+		return
+	_alerts_shown = said
+	_alert_list.show_alerts(_alerts.items)
+
+
+func _on_alert_shown(alert: Dictionary) -> void:
+	var unit := str(alert.get("unit", ""))
+	if unit != "":
+		_on_unit_shown(unit)
+		return
+	var place: Dictionary = alert.get("place", {})
+	if not place.is_empty():
+		_camera.centre_on(_map.to_world(float(place.get("x", 0)), float(place.get("y", 0))), 0.5)
+
+
+func _on_alert_dismissed(key: String) -> void:
+	_alerts.dismiss(key)
+	_show_alerts()
+
+
+## Asks for the player's attention, where the window has not got it: the
+## taskbar or dock flashes.
+func _ask_attention() -> void:
+	if not get_window().has_focus():
+		DisplayServer.window_request_attention()
 
 
 func _on_unit_picked(id: String) -> void:

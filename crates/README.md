@@ -23,9 +23,9 @@ is four pieces:
 - The **map builder** makes a terrain map of a real place from open data.
   It made the Sejny map. See [Build a terrain map](#build-a-terrain-map).
 
-All game logic lives here. The plan is for the future Godot client to
-show what the engine says and send orders back, and nothing more, so the
-client can change without touching the rules.
+All game logic lives here. The Godot desktop client shows what the
+engine says and sends orders back, and nothing more, so the client can
+change without touching the rules.
 
 The rules themselves are in
 [docs/reference/prototype/](../docs/reference/prototype/index.md). The
@@ -749,8 +749,8 @@ world ends. With `--record FILE`, every message from the server goes
 into a file too.
 
 The [desktop client](../client/README.md#join-a-world) joins the same
-way, with the address and the code, and shows the side's view on the
-map. Any program can be a client: the messages are in
+way, with the address and the code, shows the side's view on the map,
+and gives orders from it. Any program can be a client: the messages are in
 [the world server's protocol](../docs/reference/protocol.md).
 
 ## What a side may know
@@ -1448,8 +1448,7 @@ and its way out run east into Lithuania or west, deeper into Poland.
   protected sites is noted for.
 - Encrypted connections to the world server (`wss://`). Until then,
   serve a world only on a private network.
-- Orders from the Godot client: so far it joins a world and shows it.
-  Giving orders from it comes next.
+- Desktop builds of the Godot client: so far it runs from Godot itself.
 
 ## Before a pull request
 

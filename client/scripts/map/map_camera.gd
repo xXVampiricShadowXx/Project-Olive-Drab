@@ -10,8 +10,9 @@ extends Camera2D
 
 ## The view moved or zoomed.
 signal view_changed
-## A click on the map, at a point on the plane, with the mouse button.
-signal clicked(point: Vector2, button: MouseButton)
+## A click on the map, at a point on the plane, with the mouse button,
+## and whether shift was held.
+signal clicked(point: Vector2, button: MouseButton, shift: bool)
 
 ## The closest zoom, in screen pixels to a metre.
 const MOST_PX_PER_M := 2.0
@@ -205,7 +206,7 @@ func _press(button: InputEventMouseButton) -> void:
 	if button.button_index != _held:
 		return
 	if not _dragging:
-		clicked.emit(screen_to_world(button.position), button.button_index)
+		clicked.emit(screen_to_world(button.position), button.button_index, button.shift_pressed)
 	_held = MOUSE_BUTTON_NONE
 	_dragging = false
 	get_viewport().set_input_as_handled()
