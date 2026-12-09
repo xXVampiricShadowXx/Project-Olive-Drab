@@ -57,8 +57,8 @@ func side_id() -> String:
 
 ## Takes in the snapshot that follows `seated`. The log it brings is
 ## added to the one already held, for a seat taken again with
-## `log_after`.
-func take_snapshot(snapshot: Dictionary, received_ms: int) -> void:
+## `log_after`. Gives back the entries it added.
+func take_snapshot(snapshot: Dictionary, received_ms: int) -> Array:
 	world = snapshot.get("world", {})
 	side = snapshot.get("side", {})
 	objectives = snapshot.get("objectives", [])
@@ -75,7 +75,7 @@ func take_snapshot(snapshot: Dictionary, received_ms: int) -> void:
 	enemies = view.get("enemies", [])
 	holds = view.get("holds", [])
 	_index()
-	_add_entries(snapshot.get("log", []))
+	return _add_entries(snapshot.get("log", []))
 
 
 ## Takes in an update. Gives back what changed: the ids of `units`, the

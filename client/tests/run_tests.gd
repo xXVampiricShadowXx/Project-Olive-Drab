@@ -76,6 +76,7 @@ func _initialize() -> void:
 	var world_checks := WorldChecks.new(check)
 	world_checks.run()
 	await world_checks.check_unreachable(self)
+	await world_checks.check_orders_panel(self)
 	if map.error == "":
 		await map_checks.check_main_screen(self)
 	var live := LiveChecks.new(check)

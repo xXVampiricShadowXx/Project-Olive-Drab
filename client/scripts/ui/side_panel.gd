@@ -112,6 +112,23 @@ func select(id: String) -> void:
 	_show_details()
 
 
+## Adds a line of the client's own to the foot of the log, at the
+## world's time now, such as an order the server refused. It is not part
+## of the side's log, and goes when the log is shown again.
+func note(text: String, colour := Look.TEXT) -> void:
+	if state == null:
+		return
+	if _log_lines > 0:
+		_log.newline()
+	_log.push_color(Look.DIM)
+	_log.add_text("%s  " % WorldState.time_text(state.now(Time.get_ticks_msec()), true))
+	_log.pop()
+	_log.push_color(colour)
+	_log.add_text(text)
+	_log.pop()
+	_log_lines += 1
+
+
 ## The log as it is shown, for checks.
 func log_text() -> String:
 	return _log.get_parsed_text()

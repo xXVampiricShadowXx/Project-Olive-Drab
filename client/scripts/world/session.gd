@@ -10,7 +10,8 @@ signal status_changed(text: String)
 ## The first snapshot came: the world can be shown.
 signal joined
 ## The side's view changed: `what` is [method WorldState.take_update]'s
-## answer, or `{"all": true}` after a new snapshot.
+## answer, or after a new snapshot, `all` and the new log `entries` it
+## brought.
 signal changed(what: Dictionary)
 ## The session is over, and will not try again: the server refused the
 ## seat, or the first connection failed.
@@ -116,11 +117,11 @@ func _on_seated(seat: Dictionary, new_token: String) -> void:
 
 
 func _on_snapshot(snapshot: Dictionary) -> void:
-	state.take_snapshot(snapshot, Time.get_ticks_msec())
+	var added := state.take_snapshot(snapshot, Time.get_ticks_msec())
 	connected = true
 	status_changed.emit("Seated as %s." % str(state.seat.get("name", "a player")))
 	if _ever_joined:
-		changed.emit({"all": true})
+		changed.emit({"all": true, "entries": added})
 	else:
 		_ever_joined = true
 		joined.emit()

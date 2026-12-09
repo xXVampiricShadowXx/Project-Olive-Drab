@@ -8,9 +8,10 @@ documentation is Markdown, in `docs/`.
 
 ## Use of AI tools
 
-Much of this project is written with AI assistants, mainly Anthropic's
-Claude and OpenAI's Codex, under the project owner's direction. That
-includes most of the code and much of the documentation. The owner makes
+Much of this project is written with Anthropic's Claude, an AI
+assistant, under the project owner's direction. That includes most of the
+code and much of the documentation. OpenAI's Codex reviews pull requests,
+and wrote some of the code. The owner makes
 the game's design and rule decisions and decides what is merged. Where a
 rule still leaves a call open, the engine uses a clearly marked placeholder
 formula until the owner decides it; the

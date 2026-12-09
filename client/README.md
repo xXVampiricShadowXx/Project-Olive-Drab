@@ -9,9 +9,10 @@ means another one could replace it without touching the game.
 
 It joins a world that a world server serves, and shows it as your side
 knows it: your units and your reports of the enemy on the Sejny map, who
-holds each objective, the world's clock, and your side's log. Giving
-orders from it comes next, in milestone 3 of the
-[roadmap](../docs/project/roadmap.md).
+holds each objective, the world's clock, and your side's log. From it you
+give your units orders, and alerts point out what needs you, such as a
+contact in which your units wait for an instruction. Desktop builds come
+next, in milestone 3 of the [roadmap](../docs/project/roadmap.md).
 
 ![The client in a Sejny day, mid-morning: NATO's units on the map as blue symbols, three of them in contact with orange frames, objectives in blue where NATO holds them and red where Russia does, the clock, light and weather across the top, and NATO's units and log down the right](../docs/images/client-world.jpg)
 
@@ -67,6 +68,61 @@ Started from a terminal with `-- --server 127.0.0.1 --invite QF7M-2KXD-9TWB`
 after Godot's own options, and `--name Alex` if you like, the client
 joins at once.
 
+## Give orders
+
+Pick one of your units, on the map or in the list, and the orders panel
+opens beside the list. An order goes to the server only when you send
+it.
+
+- **Move**: right-click the map where the unit should go. Shift +
+  right-click adds a place to pass on the way, so a few clicks draw its
+  path. A yellow dashed line shows the order you are writing. Once the
+  server takes it, the unit's route shows as it really goes, along roads
+  and round what is in the way.
+- **Hold** keeps the unit where it is, ready to fight. **Observe** keeps
+  it there watching, so that it sees farther, but it does not recover.
+  **Reorganize** keeps it there to get its readiness and strength back
+  sooner, but it sees only half as far.
+- **Leave** takes it off the map for good, by one of your side's ways.
+- **On contact** is what the unit does when it meets the enemy: hold,
+  probe, attack, prepare, stay in reserve, commit or withdraw. Point at a
+  choice to see what it means. **Withdraw** can add a limit: withdraw
+  instead once it is pressured, depleted or broken. **Withdraw to** picks
+  where on the map; without a place, it withdraws to the safest one it
+  finds.
+- **Take at least** makes a move deliberate: it takes at least that
+  long. **Intent** says what the order is for, in your words.
+
+Press **Send order**, or Enter. The panel says when the server takes the
+order, under a name such as `N1-3`, and the log says what the unit does.
+When the server refuses an order, the panel and the log say why.
+
+An order replaces the unit's last one, with its instruction for contact,
+so each new order starts from the instruction the unit has. An order for
+a unit in contact starts as **Hold**: the unit holds where it stands, and
+its instruction applies at once. That is how you answer a contact. Any
+other order waits until the contact ends, but its instruction still
+applies at once.
+
+![The orders panel at the foot of the map, writing an order for NATO's 1st platoon: a yellow dashed line from the platoon through a place to pass to where it goes, an orange ring where it would withdraw to, and alerts down the top left for a contact, objectives the enemy took, and one more](../docs/images/client-orders.jpg)
+
+## Alerts
+
+Alerts down the top left of the map point out what needs you:
+
+- **Contact**: your units in a contact with no instruction for it. Each
+  needs one by the time the alert gives, when the next exchange comes;
+  without one, it gets the default response at each exchange. The alert
+  lasts until every unit in it has an instruction or is out of the
+  contact.
+- **Order came back**: an order the unit could not carry out, such as a
+  move to a place it cannot reach.
+- **Objective lost**, **taken** or **contested**.
+
+Contacts come first. **Show** picks the unit, or shows the objective, on
+the map, and **×** puts the alert away. When a contact's alert comes
+while the client's window is not in front, the taskbar or dock flashes.
+
 ## Controls
 
 | To | Do this |
@@ -77,6 +133,10 @@ joins at once.
 | See what a marker or a unit is | Point at it |
 | Pick a unit | Click it on the map, or in the list on the right |
 | See a unit close up | Double-click it in the list |
+| Move the picked unit | Right-click the map where it should go |
+| Add a place to pass on the way | Shift + right-click |
+| Send the order | Press Enter, or **Send order** |
+| Start the order again | Press Esc |
 
 The bottom left shows a scale bar and the grid reference under the
 pointer, to 10 m, such as `FE 5374 9773`.
@@ -94,7 +154,8 @@ pointer, to 10 m, such as `FE 5374 9773`.
   square in its corner shows its strength once it is no longer fresh,
   from yellow to red.
 - A moving unit's route is a dashed line, from where it is to where it
-  goes.
+  goes. The order you are writing is a yellow dashed line, and where the
+  unit would withdraw to is an orange ring.
 - Your reports of the enemy are red diamonds, numbered as your side
   numbers them, such as `enemy 3`. A side never learns which unit it saw.
   Around each, close enough in, is the square the report puts it in: 10 m
@@ -108,6 +169,8 @@ pointer, to 10 m, such as `FE 5374 9773`.
 - Down the right: your side's units, what the picked one is doing, and
   your side's log as it comes. Contact reports are orange; what both
   sides read is grey-blue.
+- Down the top left: the alerts. At the foot of the map, beside the
+  list: the orders panel, while one of your units is picked.
 
 ![Close in on Sejny in a world: NATO's 1st platoon picked, with what it is doing by the pointer and in the panel, the supply column's truck symbol to the north, and the diamond of enemy 4 just south of the platoon](../docs/images/client-world-town.jpg)
 
@@ -153,10 +216,14 @@ scripts/
     session.gd             taking a seat, keeping it, and taking it again when the connection drops
     world_state.gd         what the side knows, from the snapshot and each update; the clock and routes between them
     describe.gd            what the side knows, in words
+    order_draft.gd         the order the player is writing, put into the protocol's form
+    alerts.gd              what the player should not miss, picked from the log
   ui/
     join_screen.gd         the join screen
     top_bar.gd             the bar across the top
     side_panel.gd          the units, the picked unit and the log, down the right
+    orders_panel.gd        the orders panel
+    alert_list.gd          the alerts down the top left
     tip.gd                 the panel by the pointer that says what is under it
     look.gd                the panels' colours
 shaders/
@@ -164,7 +231,7 @@ shaders/
 tests/
   run_tests.gd             runs the checks
   map_checks.gd            the map, and the main screen
-  world_checks.gd          what the client makes of the server's messages, written in the checks
+  world_checks.gd          what the client makes of the server's messages, written in the checks, and the orders and alerts it makes
   live_checks.gd           joining a world a server serves
   strict.gd                makes GDScript's warnings errors, for the checks
 map/                       the maps client-map writes, which Git ignores
@@ -196,12 +263,14 @@ fails or anything logs an error or a warning.
 
 The third also joins a served world when two environment variables name
 one: `OLIVE_DRAB_TEST_SERVER`, its address, and `OLIVE_DRAB_TEST_INVITE`,
-an invite code for a seat. It takes in every update until the world
-ends, takes the seat again from the start of the log to check that what
-it built up is what a fresh snapshot gives, then joins with the main
-screen. CI serves a Sejny day for it, at an hour of world time each
-second; to do the same, see the last step of
-[the client's workflow](../.github/workflows/client.yml).
+an invite code for a seat. It gives an order the server takes, and checks
+that the unit goes where the client said, and one the server refuses.
+It takes in every update until the world ends, takes the seat again from
+the start of the log to check that what it built up is what a fresh
+snapshot gives, then joins with the main screen and gives an order from
+its orders panel, which the ended world refuses. CI serves a Sejny day
+for it, at an hour of world time each second; to do the same, see the
+last step of [the client's workflow](../.github/workflows/client.yml).
 
 ## Rules for the client's code
 

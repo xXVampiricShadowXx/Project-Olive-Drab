@@ -73,8 +73,8 @@ static func unit(state: WorldState, frame: Dictionary, own: Dictionary, t: float
 static func on_contact(instruction: Dictionary) -> String:
 	if instruction.is_empty():
 		return ""
-	var response := str(instruction.get("response", ""))
-	var text := "On contact: %s" % response
+	var said := str(instruction.get("response", ""))
+	var text := "On contact: %s" % response(said)
 	var to_place: Dictionary = instruction.get("withdraw_to", {})
 	var to := str(to_place.get("grid", ""))
 	if instruction.has("withdraw_at"):
@@ -82,8 +82,14 @@ static func on_contact(instruction: Dictionary) -> String:
 		if to != "":
 			text += ", to %s" % to
 	elif to != "":
-		text += (" to %s" if response == "withdraw" else "; withdraw to %s") % to
+		text += (" to %s" if said == "withdraw" else "; withdraw to %s") % to
 	return text
+
+
+## A response to contact as people say it, such as `stay in reserve` for
+## `reserve`.
+static func response(said: String) -> String:
+	return "stay in reserve" if said == "reserve" else said
 
 
 ## A report of the enemy, in a few lines: what was seen and when, how far

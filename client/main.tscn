@@ -9,6 +9,8 @@
 [ext_resource type="Script" uid="uid://heyi70ffpqog" path="res://scripts/ui/top_bar.gd" id="7_top"]
 [ext_resource type="Script" uid="uid://ct4wfbceejoau" path="res://scripts/ui/side_panel.gd" id="8_side"]
 [ext_resource type="Script" uid="uid://qrpl6l0r3hbn" path="res://scripts/ui/join_screen.gd" id="9_join"]
+[ext_resource type="Script" uid="uid://bf8hkef20esm" path="res://scripts/ui/alert_list.gd" id="10_alerts"]
+[ext_resource type="Script" uid="uid://vv1p03p7ed1h" path="res://scripts/ui/orders_panel.gd" id="11_orders"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -49,6 +51,12 @@ script = ExtResource("7_top")
 
 [node name="SidePanel" type="PanelContainer" parent="Screen"]
 script = ExtResource("8_side")
+
+[node name="AlertList" type="VBoxContainer" parent="Screen"]
+script = ExtResource("10_alerts")
+
+[node name="OrdersPanel" type="PanelContainer" parent="Screen"]
+script = ExtResource("11_orders")
 
 [node name="JoinScreen" type="PanelContainer" parent="Screen"]
 script = ExtResource("9_join")

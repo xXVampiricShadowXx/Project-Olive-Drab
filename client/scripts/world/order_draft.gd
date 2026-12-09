@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+## An order the player is writing for one of their units, before it goes
+## to the server: what the unit is to do, where, and its standing
+## instruction for contact.
+##
+## The draft only puts the order into the protocol's form. Whether the
+## unit can carry it out is the server's to say: it takes the order, or
+## refuses it with a reason, or the order comes back in the log.
+class_name OrderDraft
+extends RefCounted
+
+## What a unit can be ordered to do, in the order the panel offers them.
+const ACTIONS: Array[String] = ["move", "hold", "observe", "reorganize", "leave"]
+## The responses to contact, in the order the panel offers them.
+const RESPONSES: Array[String] = ["hold", "probe", "attack", "prepare", "reserve", "commit", "withdraw"]
+## The strengths at which a unit may withdraw instead.
+const WITHDRAW_AT: Array[String] = ["pressured", "depleted", "broken"]
+## What each response means, for the player.
+const RESPONSE_HELP := {
+	"hold": "Keep its place: it saves strength, but leaves the enemy the initiative.",
+	"probe": "Press the enemy with part of its strength, to learn or to pressure.",
+	"attack": "Press with all of it, to take ground; it risks strength and readiness.",
+	"prepare": "Stay put and improve the position, which gives the enemy time.",
+	"reserve": "Stay out of the fight while others of its side fight.",
+	"commit": "Join the fight now.",
+	"withdraw": "Get out, to the place given or else the safest one: it gives up the position.",
+}
+
+## The unit's id.
+var unit := ""
+## One of [constant ACTIONS], or empty until the player chooses.
+var action := ""
+## Where a move goes, in metres east and north of the map's south-west
+## corner, once the player has picked it.
+var to := Vector2.ZERO
+var has_to := false
+## Places to pass on the way, in order.
+var via: Array[Vector2] = []
+## The way to leave the map by.
+var by := ""
+## A deliberate move takes at least this long; 0 for as quick as it can.
+var at_least_minutes := 0
+## The commander's intent, in words.
+var purpose := ""
+## The response to contact, one of [constant RESPONSES], or empty for no
+## standing instruction.
+var response := ""
+## The strength at which it withdraws instead, or empty.
+var withdraw_at := ""
+## Where it withdraws to, once picked.
+var withdraw_to := Vector2.ZERO
+var has_withdraw_to := false
+## The grid reference of [member withdraw_to], when it came from the
+## server; written from the map's frame otherwise.
+var withdraw_to_grid := ""
+
+
+## A draft for a unit, keeping its standing instruction for contact: an
+## order replaces the unit's last one, instruction and all, so a new
+## order that left it out would drop it. A unit in contact is ordered to
+## hold, the usual answer to a contact report; until the player chooses,
+## any other unit has no order.
+static func for_unit(own: Dictionary) -> OrderDraft:
+	var draft := OrderDraft.new()
+	draft.unit = str(own.get("id", ""))
+	if own.has("contact"):
+		draft.action = "hold"
+	var instruction: Dictionary = own.get("on_contact", {})
+	if not instruction.is_empty():
+		draft.response = str(instruction.get("response", ""))
+		draft.withdraw_at = str(instruction.get("withdraw_at", ""))
+		var place: Dictionary = instruction.get("withdraw_to", {})
+		if not place.is_empty():
+			draft.withdraw_to = Vector2(float(place.get("x", 0)), float(place.get("y", 0)))
+			draft.has_withdraw_to = true
+			draft.withdraw_to_grid = str(place.get("grid", ""))
+	return draft
+
+
+## Orders the unit to move to a place. With `add_stop`, the place is one
+## more to pass on the way: the move goes on from where it went before,
+## and an order to leave passes it on the way to its way off the map.
+func move_to(point: Vector2, add_stop := false) -> void:
+	if add_stop and action == "leave":
+		via.append(point)
+		return
+	if add_stop and action == "move" and has_to:
+		via.append(to)
+	else:
+		via.clear()
+	action = "move"
+	to = point
+	has_to = true
+
+
+## Orders the unit to leave the map by one of its side's ways.
+func leave_by(way: String) -> void:
+	if action != "leave":
+		via.clear()
+	action = "leave"
+	by = way
+
+
+## Orders the unit to hold, observe or reorganize where it stands.
+func stand(how: String) -> void:
+	action = how
+	via.clear()
+
+
+## Where it withdraws to, if it withdraws.
+func set_withdraw_to(point: Vector2) -> void:
+	withdraw_to = point
+	has_withdraw_to = true
+	withdraw_to_grid = ""
+
+
+func clear_withdraw_to() -> void:
+	has_withdraw_to = false
+	withdraw_to_grid = ""
+
+
+## Whether the order goes somewhere: a move, or an order to leave.
+func moves() -> bool:
+	return action == "move" or action == "leave"
+
+
+## What the order still needs before it can go, in words, or empty when
+## it is ready.
+func missing(frame: Dictionary) -> String:
+	match action:
+		"":
+			return "Choose what it should do, or right-click the map where it should go."
+		"move":
+			if not has_to:
+				return "Right-click the map where it should go."
+		"leave":
+			if by == "":
+				return "Choose the way it leaves by."
+	if response == "" and (withdraw_at != "" or has_withdraw_to):
+		return "Choose its response to contact, or clear when it withdraws."
+	for point: Vector2 in _places():
+		if GridRef.of(frame, point.x, point.y) == "":
+			return "A place in the order is off the map."
+	return ""
+
+
+## The order in the protocol's form, for [method Session.send_order],
+## with each place as a grid reference to 10 m.
+func to_order(frame: Dictionary) -> Dictionary:
+	var order := {"unit": unit, "action": action}
+	if action == "move":
+		order["to"] = GridRef.of(frame, to.x, to.y)
+	if action == "leave":
+		order["by"] = by
+	if moves():
+		if not via.is_empty():
+			var stops: Array[String] = []
+			for point: Vector2 in via:
+				stops.append(GridRef.of(frame, point.x, point.y))
+			order["via"] = stops
+		if at_least_minutes > 0:
+			order["at_least_minutes"] = at_least_minutes
+	if purpose.strip_edges() != "":
+		order["purpose"] = purpose.strip_edges()
+	var instruction := _instruction(frame)
+	if not instruction.is_empty():
+		var sent := {"response": instruction.response}
+		if instruction.has("withdraw_at"):
+			sent["withdraw_at"] = instruction.withdraw_at
+		if instruction.has("withdraw_to"):
+			sent["withdraw_to"] = instruction.withdraw_to.grid
+		order["on_contact"] = sent
+	return order
+
+
+## The order in words, a line for each part.
+func describe(frame: Dictionary) -> PackedStringArray:
+	var lines := PackedStringArray()
+	var stops := PackedStringArray()
+	for point: Vector2 in via:
+		stops.append(GridRef.of(frame, point.x, point.y))
+	var passing := " by way of %s" % ", ".join(stops) if not stops.is_empty() else ""
+	var taking := ", taking at least %d minutes" % at_least_minutes if at_least_minutes > 0 else ""
+	match action:
+		"move":
+			if has_to:
+				lines.append("Move to %s%s%s." % [GridRef.of(frame, to.x, to.y), passing, taking])
+			else:
+				lines.append("Move: right-click where to.")
+		"leave":
+			lines.append("Leave the map by %s%s%s." % [by if by != "" else "a way still to choose", passing, taking])
+		"hold":
+			lines.append("Hold where it stands.")
+		"observe":
+			lines.append("Observe from where it stands.")
+		"reorganize":
+			lines.append("Reorganize where it stands.")
+	var instruction := Describe.on_contact(_instruction(frame))
+	lines.append(instruction + "." if instruction != "" else "No instruction for contact.")
+	if purpose.strip_edges() != "":
+		lines.append("Intent: %s" % purpose.strip_edges())
+	return lines
+
+
+## Every place the order names.
+func _places() -> Array[Vector2]:
+	var places: Array[Vector2] = []
+	if action == "move" and has_to:
+		places.append(to)
+	if moves():
+		places.append_array(via)
+	if response != "" and has_withdraw_to and withdraw_to_grid == "":
+		places.append(withdraw_to)
+	return places
+
+
+## The standing instruction in the server's form, with the place it
+## withdraws to as `{x, y, grid}`, or empty for none.
+func _instruction(frame: Dictionary) -> Dictionary:
+	if response == "":
+		return {}
+	var instruction := {"response": response}
+	if withdraw_at != "":
+		instruction["withdraw_at"] = withdraw_at
+	if has_withdraw_to:
+		var grid := withdraw_to_grid
+		if grid == "":
+			grid = GridRef.of(frame, withdraw_to.x, withdraw_to.y)
+		instruction["withdraw_to"] = {"x": withdraw_to.x, "y": withdraw_to.y, "grid": grid}
+	return instruction

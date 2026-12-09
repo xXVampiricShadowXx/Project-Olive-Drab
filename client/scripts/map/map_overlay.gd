@@ -20,6 +20,8 @@ const HOVER_PX := 10.0
 ## The height of the bottom corners, which hold the scale bar and the
 ## map's credit.
 const CORNER_PX := 56.0
+## The size of the credit's text.
+const CREDIT_SIZE := 10
 
 var map: MapData
 var camera: MapCamera
@@ -250,9 +252,9 @@ func _draw_corner(font: Font) -> void:
 		var ref := GridRef.of(map.frame, on_map.x, on_map.y)
 		draw_string(font, left + Vector2(0, -12), ref, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#111111"))
 	# The credit, a line for each source, against the right edge.
-	var credit := ("Map: %s" % map.credit).split("; ")
-	var credit_size := 10
-	var line_height := credit_size + 4.0
+	var credit := _credit_lines()
+	var credit_size := CREDIT_SIZE
+	var line_height := CREDIT_SIZE + 4.0
 	var width := 0.0
 	for line in credit:
 		width = maxf(width, font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, credit_size).x)
@@ -270,6 +272,18 @@ func _draw_corner(font: Font) -> void:
 			credit_size,
 			Color("#333333")
 		)
+
+
+## How far up from the foot of the screen the map's credit reaches, in
+## pixels: panels keep clear of it, so that it stays in sight.
+func corner_height() -> float:
+	if map == null:
+		return 0.0
+	return EDGE_PX + 6.0 + (CREDIT_SIZE + 4.0) * (_credit_lines().size() - 1) + 12.0
+
+
+func _credit_lines() -> PackedStringArray:
+	return ("Map: %s" % map.credit).split("; ")
 
 
 ## What a site is, in a few lines: in a world, with who holds it.
