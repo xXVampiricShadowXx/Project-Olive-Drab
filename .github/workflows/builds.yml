@@ -1,0 +1,300 @@
+name: Desktop builds
+
+# Builds what a player needs on their own computer, for Windows, macOS and
+# Linux: the desktop client, exported from Godot, and the olive-drab
+# program that makes and serves worlds, with the data it plays and the
+# play guide (docs/play.md). Each package is a run's artifact, such as
+# olive-drab-windows.zip, and each is checked on its own system: its client
+# joins a Sejny day that its program serves.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-builds-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The Godot release the client is exported with, as client.yml checks it.
+  GODOT_VERSION: 4.7.2-stable
+
+jobs:
+  program:
+    name: Build the olive-drab program for ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+            targets: x86_64-unknown-linux-gnu
+          - system: Windows
+            runner: windows-latest
+            targets: x86_64-pc-windows-msvc
+          - system: macOS
+            runner: macos-latest
+            # Both kinds of Mac, joined into one program below.
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+          rustup target add ${{ matrix.targets }}
+
+      - name: Build it
+        env:
+          # On Windows, build the C runtime into the program, so that it
+          # needs nothing else installed.
+          RUSTFLAGS: ${{ matrix.system == 'Windows' && '-C target-feature=+crt-static' || '' }}
+        run: |
+          for target in ${{ matrix.targets }}; do
+            cargo build --release --locked -p olive-drab --target "$target"
+          done
+          mkdir program
+          case "${{ matrix.system }}" in
+            Windows)
+              cp target/x86_64-pc-windows-msvc/release/olive-drab.exe program/
+              ;;
+            macOS)
+              lipo -create -output program/olive-drab \
+                target/aarch64-apple-darwin/release/olive-drab \
+                target/x86_64-apple-darwin/release/olive-drab
+              # An ad-hoc signature, without which a Mac with Apple
+              # silicon will not run it.
+              codesign --force --sign - program/olive-drab
+              ;;
+            *)
+              cp target/x86_64-unknown-linux-gnu/release/olive-drab program/
+              ;;
+          esac
+
+      - name: Catch up a whole Sejny day with it
+        # The world began long ago, so world show plays its whole day at
+        # once: the program, the data and their paths work on this system.
+        run: |
+          program/olive-drab world new data/scenarios/sejny-day.toml target/check-day --begins 2026-01-01T08:00:00Z
+          program/olive-drab world show target/check-day > target/check-day.txt
+          grep "Result: " target/check-day.txt
+
+      - name: Keep it for the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: olive-drab-program-${{ matrix.system }}
+          path: program/
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    name: Export the client, and package it with the program
+    needs: program
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch the olive-drab programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: olive-drab-program-*
+          path: programs
+
+      - name: Install Godot and its export templates
+        # The official builds, checked against the release's own list of
+        # SHA-512 sums. Of the templates, only the three systems' release
+        # builds are kept.
+        run: |
+          editor="Godot_v${GODOT_VERSION}_linux.x86_64"
+          templates="Godot_v${GODOT_VERSION}_export_templates.tpz"
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$editor.zip" "$base/$editor.zip"
+          curl -fsSL --retry 3 -o "$templates" "$base/$templates"
+          curl -fsSL --retry 3 -o SHA512-SUMS.txt "$base/SHA512-SUMS.txt"
+          grep " $editor.zip\$" SHA512-SUMS.txt | sha512sum --check --strict -
+          grep " $templates\$" SHA512-SUMS.txt | sha512sum --check --strict -
+          unzip -q "$editor.zip" -d godot
+          echo "GODOT=$RUNNER_TEMP/godot/$editor" >> "$GITHUB_ENV"
+          installed="$HOME/.local/share/godot/export_templates/${GODOT_VERSION/-/.}"
+          mkdir -p "$installed"
+          unzip -q -j "$templates" -d "$installed" templates/version.txt \
+            templates/linux_release.x86_64 templates/windows_release_x86_64.exe templates/macos.zip
+          rm "$templates"
+
+      - name: Write the Sejny map for the client
+        run: |
+          chmod +x programs/*/olive-drab
+          programs/olive-drab-program-Linux/olive-drab client-map
+
+      - name: Import the client
+        run: timeout 300 "$GODOT" --headless --path client --import
+
+      - name: Export the client for each system
+        # The client's export plugin, in client/addons/pack_maps, puts the
+        # map into each export.
+        run: |
+          mkdir -p build/linux build/windows build/macos
+          timeout 300 "$GODOT" --headless --path client --export-release Linux "$PWD/build/linux/Olive Drab.x86_64"
+          timeout 300 "$GODOT" --headless --path client --export-release Windows "$PWD/build/windows/Olive Drab.exe"
+          timeout 300 "$GODOT" --headless --path client --export-release macOS "$PWD/build/macos/Olive Drab.app"
+          ls -l "build/linux/Olive Drab.x86_64" "build/linux/Olive Drab.pck" \
+            "build/windows/Olive Drab.exe" "build/windows/Olive Drab.pck" \
+            "build/macos/Olive Drab.app/Contents/MacOS/Olive Drab" "build/macos/Olive Drab.app/Contents/Resources/Olive Drab.pck"
+
+      - name: Write the license notices of Godot and the Rust crates
+        run: |
+          timeout 120 "$GODOT" --headless --path client --script res://packaging/notices.gd -- "$PWD/build/godot.txt"
+          cargo fetch --locked
+          client/packaging/crate_notices.sh x86_64-unknown-linux-gnu build/crates-linux.txt
+          client/packaging/crate_notices.sh x86_64-pc-windows-msvc build/crates-windows.txt
+          client/packaging/crate_notices.sh aarch64-apple-darwin build/crates-macos.txt
+
+      - name: Make the packages
+        # Each holds one folder, olive-drab: the client, the program, the
+        # data it plays, the play guide as README.md, where the source code
+        # is, and the licenses. The archives keep the programs executable.
+        run: |
+          commit=$(git rev-parse HEAD)
+          version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' client/project.godot)
+          for system in linux windows macos; do
+            folder="packages/$system/olive-drab"
+            mkdir -p "$folder/licenses"
+            case $system in
+              linux)
+                cp "build/linux/Olive Drab.x86_64" "build/linux/Olive Drab.pck" programs/olive-drab-program-Linux/olive-drab "$folder/"
+                ;;
+              windows)
+                cp "build/windows/Olive Drab.exe" "build/windows/Olive Drab.pck" programs/olive-drab-program-Windows/olive-drab.exe "$folder/"
+                ;;
+              macos)
+                cp -R "build/macos/Olive Drab.app" programs/olive-drab-program-macOS/olive-drab "$folder/"
+                ;;
+            esac
+            cp -R data "$folder/"
+            cp docs/play.md "$folder/README.md"
+            cp LICENSING.md LICENSE-CODE.txt LICENSE.md build/godot.txt "$folder/licenses/"
+            cp "build/crates-$system.txt" "$folder/licenses/rust-crates.txt"
+            {
+              echo "Olive Drab $version, built on $(date -u +%Y-%m-%d) from commit $commit."
+              echo
+              echo "Olive Drab is free and open source. The source code this build was made"
+              echo "from is at:"
+              echo
+              echo "https://github.com/${GITHUB_REPOSITORY}/tree/$commit"
+              echo
+              echo "The licenses folder says what you may do with it, and with what it is"
+              echo "built from."
+            } > "$folder/SOURCE.txt"
+          done
+          chmod +x "packages/linux/olive-drab/Olive Drab.x86_64" packages/linux/olive-drab/olive-drab \
+            "packages/macos/olive-drab/Olive Drab.app/Contents/MacOS/Olive Drab" packages/macos/olive-drab/olive-drab
+          (cd packages/linux && tar -czf ../../olive-drab-linux.tar.gz olive-drab)
+          (cd packages/windows && zip -qr ../../olive-drab-windows.zip olive-drab)
+          (cd packages/macos && zip -qry ../../olive-drab-macos.zip olive-drab)
+          ls -l olive-drab-*
+
+      - name: Keep the Linux package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: olive-drab-linux.tar.gz
+          archive: false
+          if-no-files-found: error
+
+      - name: Keep the Windows package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: olive-drab-windows.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Keep the macOS package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: olive-drab-macos.zip
+          archive: false
+          if-no-files-found: error
+
+  check:
+    name: Play the ${{ matrix.system }} package
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-latest
+            package: olive-drab-linux.tar.gz
+            client: Olive Drab.x86_64
+          - system: Windows
+            runner: windows-latest
+            package: olive-drab-windows.zip
+            client: Olive Drab.exe
+          - system: macOS
+            runner: macos-latest
+            package: olive-drab-macos.zip
+            client: Olive Drab.app/Contents/MacOS/Olive Drab
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Fetch the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.package }}
+          skip-decompress: true
+
+      - name: Unpack it
+        # With the system's own tools, which keep the programs executable
+        # as the archive says.
+        run: |
+          package=$(find . -maxdepth 2 -type f -name 'olive-drab-*' | head -n 1)
+          case "$package" in
+            *.tar.gz) tar -xzf "$package" ;;
+            *.zip) if [ "$RUNNER_OS" = Windows ]; then 7z x -y "$package" > /dev/null; else unzip -q "$package"; fi ;;
+            *) echo "No package was downloaded."; ls -laR; exit 1 ;;
+          esac
+          ls -l olive-drab
+
+      - name: Serve a Sejny day with its program, and join it with its client
+        # The program serves a day, and the client, with no window, joins
+        # it with a NATO invite code: so the client starts, reads the map
+        # in its pack and talks to the server, on this system.
+        working-directory: olive-drab
+        run: |
+          code() { grep -oE '[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | head -n 1; }
+          ./olive-drab world new data/scenarios/sejny-day.toml check/day --speed 60 --script all
+          nato=$(./olive-drab world invite check/day nato | code)
+          ./olive-drab world serve check/day < /dev/null > check/server.txt 2>&1 &
+          server=$!
+          status=0
+          timeout 60 sh -c 'until grep -q "^Serving " check/server.txt; do sleep 1; done' || status=1
+          if [ $status -eq 0 ]; then
+            "./${{ matrix.client }}" --headless -- --server 127.0.0.1 --invite "$nato" --name "Build check" > check/client.txt 2>&1 &
+            client=$!
+            timeout 60 sh -c 'until grep -q "took the seat NATO 1" check/server.txt; do sleep 1; done' || status=1
+          fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            taskkill //F //IM "Olive Drab.exe" > /dev/null 2>&1 || true
+            taskkill //F //IM olive-drab.exe > /dev/null 2>&1 || true
+          else
+            kill ${client:-} $server 2> /dev/null || true
+          fi
+          wait || true
+          cat check/server.txt
+          cat check/client.txt || true
+          exit $status

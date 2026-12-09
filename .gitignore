@@ -14,9 +14,11 @@ __pycache__/
 /worlds/
 
 # The desktop client: Godot's own cache, the maps `olive-drab client-map`
-# writes, the CI checks' strict settings, and exported builds
+# writes, and the CI checks' strict settings
 /client/.godot/
 /client/map/*
 !/client/map/.gdignore
 /client/override.cfg
-/client/build/
+
+# Desktop builds, exported from the client outside its project folder
+/build/

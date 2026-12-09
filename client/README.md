@@ -11,8 +11,9 @@ It joins a world that a world server serves, and shows it as your side
 knows it: your units and your reports of the enemy on the Sejny map, who
 holds each objective, the world's clock, and your side's log. From it you
 give your units orders, and alerts point out what needs you, such as a
-contact in which your units wait for an instruction. Desktop builds come
-next, in milestone 3 of the [roadmap](../docs/project/roadmap.md).
+contact in which your units wait for an instruction. CI builds it for
+Windows, macOS and Linux, with the program that serves worlds: [Play a
+Sejny day](../docs/play.md) says how to get a build and play.
 
 ![The client in a Sejny day, mid-morning: NATO's units on the map as blue symbols, three of them in contact with orange frames, objectives in blue where NATO holds them and red where Russia does, the clock, light and weather across the top, and NATO's units and log down the right](../docs/images/client-world.jpg)
 
@@ -195,6 +196,7 @@ The colours follow the map builder's preview, `data/map/sejny/preview.svg`.
 
 ```text
 project.godot              the Godot project
+export_presets.cfg         how Godot exports it for Windows, macOS and Linux
 main.tscn                  the main screen
 icon.svg                   the client's icon
 scripts/
@@ -234,6 +236,10 @@ tests/
   world_checks.gd          what the client makes of the server's messages, written in the checks, and the orders and alerts it makes
   live_checks.gd           joining a world a server serves
   strict.gd                makes GDScript's warnings errors, for the checks
+addons/pack_maps/          the editor plugin that puts the maps into each export
+packaging/
+  notices.gd               writes the license notices of Godot, for the desktop builds
+  crate_notices.sh         writes the license notices of the Rust crates, for the desktop builds
 map/                       the maps client-map writes, which Git ignores
 ```
 
@@ -272,9 +278,42 @@ its orders panel, which the ended world refuses. CI serves a Sejny day
 for it, at an hour of world time each second; to do the same, see the
 last step of [the client's workflow](../.github/workflows/client.yml).
 
+## Desktop builds
+
+[The desktop builds workflow](../.github/workflows/builds.yml) packages
+the client for Windows, macOS and Linux, on every pull request and every
+change to `main`. Each package holds the client, exported with Godot
+4.7.2's export templates; the `olive-drab` program, built on that system;
+the `data` folder it plays; [Play a Sejny day](../docs/play.md) as its
+README; and the licenses, with the notices of Godot and of the Rust
+crates the program is built from. The macOS client and program run on
+both kinds of Mac, and carry an ad-hoc signature, since nothing signs
+them yet. Then each package is checked on its own system: its program
+serves a Sejny day, and its client, with no window, joins it with an
+invite code.
+
+To export the client yourself, write the map as above, install the
+export templates for 4.7.2 from Godot's **Editor** menu, **Manage Export
+Templates**, and export from **Project**, **Export**, with the presets in
+`export_presets.cfg`. Or, from the repository's top folder:
+
+```sh
+godot --headless --path client --export-release Windows "$PWD/build/windows/Olive Drab.exe"
+```
+
+with `Linux` and `build/linux/Olive Drab.x86_64`, or `macOS` and
+`build/macos/Olive Drab.app`, for the others. The presets export to
+`build/` in the top folder, outside the project, which Git ignores. The maps sit in a folder that Godot's editor skips, so the
+project's own editor plugin, in `addons/pack_maps/`, puts them into each
+export, where the client finds them as it does in the project. A built
+client also reads maps from a `map` folder beside its program. Exports
+leave out `tests/`, `packaging/` and `addons/`, which only Godot's
+editor and the builds use.
+
 ## Rules for the client's code
 
-- GDScript only: no C#, no GDExtension and no plugins.
+- GDScript only: no C#, no GDExtension, and no plugins but the
+  project's own editor plugin, which puts the maps into exports.
 - No game logic. The client draws what the world server and the map's
   files give it, and sends orders. Where it would need a rule, the answer
   belongs in Rust.

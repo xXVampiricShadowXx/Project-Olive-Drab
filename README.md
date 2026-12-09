@@ -7,10 +7,12 @@ persistent world that keeps running in real time, where friends command
 units on opposite sides. The first world is Sejny, a Polish town in the
 Suwałki Gap.
 
-**You can't play it yet.** The rules engine already plays a whole scripted
-day on a real 10 km map of Sejny. Next comes a playable prototype with a
-desktop client. The [roadmap](docs/project/roadmap.md#current-status) has
-the current status and the milestones.
+**It's an early prototype.** The rules engine plays a whole day on a real
+10 km map of Sejny, and in the desktop client you can command NATO's side
+of that day against a scripted Russian attack:
+[Play a Sejny day](docs/play.md) says how. The
+[roadmap](docs/project/roadmap.md#current-status) has the current status
+and the milestones.
 
 ![The engine's replay of a day in Sejny: NATO and Russian units on the map, their routes, and a count of who holds the town's objectives](docs/images/sejny-day-replay.jpg)
 
@@ -39,9 +41,8 @@ what you see, and the engine's other commands.
 - [Game code guide](crates/README.md): the Rust rules engine, world
   server, map builder and replay viewer, and how to run them. All game
   logic lives there.
-- [Desktop client](client/README.md): the Godot client people will play
-  with. It only shows the game and sends orders; so far it draws the
-  Sejny map.
+- [Desktop client](client/README.md): the Godot client people play with.
+  It only shows the game and sends orders.
 - [Game concept](docs/project/game-concept.md): what the game is meant to
   be, and its design principles.
 - [Roadmap](docs/project/roadmap.md): what's done, the milestones ahead,

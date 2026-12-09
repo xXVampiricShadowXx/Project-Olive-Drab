@@ -89,7 +89,7 @@ func _initialize() -> void:
 ## Loads every script, so that one with an error fails the checks even if
 ## nothing here uses it.
 func _load_every_script() -> void:
-	var folders: Array[String] = ["res://scripts"]
+	var folders: Array[String] = ["res://scripts", "res://addons", "res://packaging"]
 	while not folders.is_empty():
 		var folder: String = folders.pop_back()
 		for sub in DirAccess.get_directories_at(folder):
