@@ -489,6 +489,8 @@ func _check_solo_worlds() -> void:
 	var standing := [SoloWorlds.standing(kept[1], 0.0), SoloWorlds.standing(kept[0], 1000400.0), SoloWorlds.standing(kept[0], 1050400.0)]
 	check.call(standing == ["Its clock waits for you to start it", "It runs on, and ends in 13 h 53 min", "It is over"], "a world's words follow its clock: %s" % [standing])
 	check.call(not SoloWorlds.is_over(kept[1], 9e9) and SoloWorlds.is_over(kept[0], 1050400.0), "a world that never began is never over")
+	solo.remember(second, {"over": true})
+	check.call(SoloWorlds.standing(solo.worlds()[0], 1000400.0) == "It is over", "one that ended before its time is: %s" % [solo.worlds()[0]])
 	solo.remember(first, {"type": "begun", "began": 2000000, "ends": 2050400})
 	kept = solo.worlds()
 	check.call(kept[0].folder == first and kept[0].side == "nato" and kept[0].ends == 2050400, "a world's note says when its clock started: %s" % kept[0])

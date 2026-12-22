@@ -190,6 +190,11 @@ func _check_two_worlds() -> void:
 	await _until_playing()
 	_last_pid = int(_local.get("_pid"))
 	check.call(_last_pid > 0, "the program runs")
+	# The world may end before its time, once a side can fight no more.
+	_session.state.clock["ended"] = true
+	_session.changed.emit({"all": true})
+	var world: Dictionary = (_main.get("_solo") as SoloWorlds).worlds()[0]
+	check.call(SoloWorlds.standing(world, float(world.began)) == "It is over", "the first screen will say that it is over: %s" % world)
 
 
 ## The folders of the worlds on this computer.
