@@ -102,7 +102,13 @@ jobs:
   package:
     name: Export the client, and package it with the program
     needs: program
+    # A system whose program could not be built, as when GitHub has no Mac
+    # free, gets no package, and the others still get theirs. The run fails
+    # all the same.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.packages.outputs.made }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,30 +170,44 @@ jobs:
           client/packaging/crate_notices.sh aarch64-apple-darwin build/crates-macos.txt
 
       - name: Make the packages
+        id: packages
         # Each holds one folder, olive-drab: the client, the program, the
         # data it plays, the play guide as README.md, where the source code
         # is, and the licenses. The archives keep the programs executable.
+        # What the next job needs to play each one goes in the output "made".
         run: |
           commit=$(git rev-parse HEAD)
           version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' client/project.godot)
-          for system in linux windows macos; do
+          for system in Linux Windows macOS; do
+            program="programs/olive-drab-program-$system"
+            if [ ! -d "$program" ]; then
+              echo "::warning::No package for $system, because its program was not built."
+              continue
+            fi
             folder="packages/$system/olive-drab"
             mkdir -p "$folder/licenses"
             case $system in
-              linux)
-                cp "build/linux/Olive Drab.x86_64" "build/linux/Olive Drab.pck" programs/olive-drab-program-Linux/olive-drab "$folder/"
+              Linux)
+                runner=ubuntu-latest package=olive-drab-linux.tar.gz client="Olive Drab.x86_64"
+                cp "build/linux/$client" "build/linux/Olive Drab.pck" "$program/olive-drab" "$folder/"
+                cp build/crates-linux.txt "$folder/licenses/rust-crates.txt"
+                chmod +x "$folder/$client" "$folder/olive-drab"
                 ;;
-              windows)
-                cp "build/windows/Olive Drab.exe" "build/windows/Olive Drab.pck" programs/olive-drab-program-Windows/olive-drab.exe "$folder/"
+              Windows)
+                runner=windows-latest package=olive-drab-windows.zip client="Olive Drab.exe"
+                cp "build/windows/$client" "build/windows/Olive Drab.pck" "$program/olive-drab.exe" "$folder/"
+                cp build/crates-windows.txt "$folder/licenses/rust-crates.txt"
                 ;;
-              macos)
-                cp -R "build/macos/Olive Drab.app" programs/olive-drab-program-macOS/olive-drab "$folder/"
+              macOS)
+                runner=macos-latest package=olive-drab-macos.zip client="Olive Drab.app/Contents/MacOS/Olive Drab"
+                cp -R "build/macos/Olive Drab.app" "$program/olive-drab" "$folder/"
+                cp build/crates-macos.txt "$folder/licenses/rust-crates.txt"
+                chmod +x "$folder/$client" "$folder/olive-drab"
                 ;;
             esac
             cp -R data "$folder/"
             cp docs/play.md "$folder/README.md"
             cp LICENSING.md LICENSE-CODE.txt LICENSE.md build/godot.txt "$folder/licenses/"
-            cp "build/crates-$system.txt" "$folder/licenses/rust-crates.txt"
             {
               echo "Olive Drab $version, built on $(date -u +%Y-%m-%d) from commit $commit."
               echo
@@ -199,15 +219,18 @@ jobs:
               echo "The licenses folder says what you may do with it, and with what it is"
               echo "built from."
             } > "$folder/SOURCE.txt"
+            case $package in
+              *.zip) (cd "packages/$system" && zip -qry "../../$package" olive-drab) ;;
+              *) (cd "packages/$system" && tar -czf "../../$package" olive-drab) ;;
+            esac
+            jq -nc --arg system "$system" --arg runner "$runner" --arg package "$package" --arg client "$client" \
+              '$ARGS.named' >> packages/made.txt
           done
-          chmod +x "packages/linux/olive-drab/Olive Drab.x86_64" packages/linux/olive-drab/olive-drab \
-            "packages/macos/olive-drab/Olive Drab.app/Contents/MacOS/Olive Drab" packages/macos/olive-drab/olive-drab
-          (cd packages/linux && tar -czf ../../olive-drab-linux.tar.gz olive-drab)
-          (cd packages/windows && zip -qr ../../olive-drab-windows.zip olive-drab)
-          (cd packages/macos && zip -qry ../../olive-drab-macos.zip olive-drab)
           ls -l olive-drab-*
+          echo "made=$(jq -sc . packages/made.txt)" >> "$GITHUB_OUTPUT"
 
       - name: Keep the Linux package
+        if: ${{ contains(steps.packages.outputs.made, 'olive-drab-linux.tar.gz') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: olive-drab-linux.tar.gz
@@ -215,6 +238,7 @@ jobs:
           if-no-files-found: error
 
       - name: Keep the Windows package
+        if: ${{ contains(steps.packages.outputs.made, 'olive-drab-windows.zip') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: olive-drab-windows.zip
@@ -222,6 +246,7 @@ jobs:
           if-no-files-found: error
 
       - name: Keep the macOS package
+        if: ${{ contains(steps.packages.outputs.made, 'olive-drab-macos.zip') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: olive-drab-macos.zip
@@ -231,22 +256,12 @@ jobs:
   check:
     name: Play the ${{ matrix.system }} package
     needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - system: Linux
-            runner: ubuntu-latest
-            package: olive-drab-linux.tar.gz
-            client: Olive Drab.x86_64
-          - system: Windows
-            runner: windows-latest
-            package: olive-drab-windows.zip
-            client: Olive Drab.exe
-          - system: macOS
-            runner: macos-latest
-            package: olive-drab-macos.zip
-            client: Olive Drab.app/Contents/MacOS/Olive Drab
+        # Each package that was made, on its own system.
+        include: ${{ fromJSON(needs.package.outputs.packages) }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -275,6 +290,8 @@ jobs:
         # it with a NATO invite code: so the client starts, reads the map
         # in its pack and talks to the server, on this system.
         working-directory: olive-drab
+        env:
+          CLIENT: ${{ matrix.client }}
         run: |
           code() { grep -oE '[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}' | head -n 1; }
           # Waits up to a minute for a line in a file: macOS has no timeout.
@@ -292,7 +309,7 @@ jobs:
           status=0
           wait_for "^Serving " check/server.txt || status=1
           if [ $status -eq 0 ]; then
-            "./${{ matrix.client }}" --headless -- --server 127.0.0.1 --invite "$nato" --name "Build check" > check/client.txt 2>&1 &
+            "./$CLIENT" --headless -- --server 127.0.0.1 --invite "$nato" --name "Build check" > check/client.txt 2>&1 &
             client=$!
             wait_for "took the seat NATO 1" check/server.txt || status=1
           fi

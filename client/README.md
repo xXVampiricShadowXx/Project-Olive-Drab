@@ -350,7 +350,8 @@ crates the program is built from. The macOS client and program run on
 both kinds of Mac, and carry an ad-hoc signature, since nothing signs
 them yet. Then each package is checked on its own system: its program
 serves a Sejny day, and its client, with no window, joins it with an
-invite code.
+invite code. A system whose program could not be built gets no package,
+and the others still get theirs.
 
 To export the client yourself, write the map as above, install the
 export templates for 4.7.2 from Godot's **Editor** menu, **Manage Export
