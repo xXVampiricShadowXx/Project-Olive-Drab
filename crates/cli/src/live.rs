@@ -25,6 +25,7 @@ use olive_drab_server::folder::{
 use olive_drab_sim::clock;
 use olive_drab_sim::field::World;
 use olive_drab_sim::field::journal::Line;
+use olive_drab_sim::field::route::duration;
 use olive_drab_sim::field::scenario::{ActionKind, AfterContact, OnContactText, OrderText};
 use olive_drab_sim::orders::Response;
 use olive_drab_sim::units::Side;
@@ -42,12 +43,21 @@ pub struct NewArgs {
     pub folder: PathBuf,
     /// World seconds to each real second.
     pub speed: u32,
-    /// When the scenario's start time comes, as RFC 3339 text, if not
-    /// now.
-    pub begins: Option<String>,
+    pub begins: Begins,
     /// The sides whose scripted orders the world plays: `None` for every
     /// side's.
     pub scripted: Option<Vec<Side>>,
+}
+
+/// When a new world begins: when its scenario's start time comes.
+#[derive(Debug, PartialEq)]
+pub enum Begins {
+    /// As it is made.
+    Now,
+    /// At a moment, as RFC 3339 text.
+    At(String),
+    /// Once its host types `begin`.
+    OnceToldTo,
 }
 
 /// What `world run` and `world show` ask for.
@@ -66,8 +76,11 @@ pub struct WorldArgs {
 /// `world new`: makes a world's folder.
 pub fn new(args: &NewArgs, out: &mut impl Write) -> Result<(), Failure> {
     let began = match &args.begins {
-        Some(text) => parse_utc(text).map_err(|e| Failure::Other(format!("--begins: {e}")))?,
-        None => real_now().floor() as i64,
+        Begins::Now => Some(real_now().floor() as i64),
+        Begins::At(text) => {
+            Some(parse_utc(text).map_err(|e| Failure::Other(format!("--begins: {e}")))?)
+        }
+        Begins::OnceToldTo => None,
     };
     let scenario = folder::make(&NewWorld {
         scenario: &args.scenario,
@@ -76,8 +89,7 @@ pub fn new(args: &NewArgs, out: &mut impl Write) -> Result<(), Failure> {
         began,
         scripted: args.scripted.clone(),
     })?;
-    let span = scenario.end.seconds_since(scenario.start);
-    let ends = began + i64::from(span.div_ceil(args.speed));
+    let lasts = folder::lasts_s(&scenario, args.speed);
     writeln!(
         out,
         "World made in {}: {}, on the {} map.",
@@ -90,14 +102,20 @@ pub fn new(args: &NewArgs, out: &mut impl Write) -> Result<(), Failure> {
     } else {
         format!("{} seconds each second", args.speed)
     };
-    writeln!(
-        out,
-        "Its clock reads {} at {} and runs {pace} to {}, at {}.",
-        clock::format(scenario.start),
-        readable_utc(began),
-        clock::format(scenario.end),
-        readable_utc(ends)
-    )?;
+    let (start, end) = (clock::format(scenario.start), clock::format(scenario.end));
+    match began {
+        Some(began) => writeln!(
+            out,
+            "Its clock reads {start} at {} and runs {pace} to {end}, at {}.",
+            readable_utc(began),
+            readable_utc(began + lasts)
+        )?,
+        None => writeln!(
+            out,
+            "Its clock waits at {start} until you type begin where it is run or served. Then it runs {pace} to {end}: {} of real time.",
+            duration(lasts as f64)
+        )?,
+    }
     match args.scripted.as_deref() {
         None => {}
         Some([]) => writeln!(
@@ -160,7 +178,7 @@ pub fn run(args: &WorldArgs, out: &mut impl Write) -> Result<(), Failure> {
     // Before anything is read or written: another program may be running
     // the world now.
     let _lock = folder::lock(&args.folder)?;
-    let (saved, mut world) = open_and_catch_up(args, real_now(), true, out)?;
+    let (mut saved, mut world) = open_and_catch_up(args, real_now(), true, out)?;
     let (tx, input) = mpsc::channel();
     std::thread::spawn(move || {
         for line in io::stdin().lock().lines() {
@@ -170,17 +188,20 @@ pub fn run(args: &WorldArgs, out: &mut impl Write) -> Result<(), Failure> {
             }
         }
     });
-    session(&saved, &mut world, args.side, &real_now, &input, TICK, out)
+    session(
+        &mut saved, &mut world, args.side, &real_now, &input, TICK, out,
+    )
 }
 
 /// A live session: moves the world on with the real clock, prints what
 /// the side may see as it happens, and takes orders from `input`. Every
 /// order taken goes into the journal at once; a check goes in every
 /// [`folder::CHECK_EVERY_S`] world seconds, and when the session ends. When the
-/// input closes, the world runs on without orders until it ends. The
-/// caller holds the world's lock.
+/// input closes, the world runs on without orders until it ends. A world
+/// that has not begun takes orders at its start until `begin`. The caller
+/// holds the world's lock.
 fn session(
-    saved: &Saved,
+    saved: &mut Saved,
     world: &mut World,
     side: Option<Side>,
     real: &dyn Fn() -> f64,
@@ -191,7 +212,8 @@ fn session(
     let mut journal = saved.journal()?;
     // Everything due by now happens first: a check is always on the world
     // as it stands once a moment is over, as when it is played again.
-    world.advance_to(saved.world_time(world.scenario(), real()));
+    let now = real();
+    world.advance_to(saved.world_time(world.scenario(), now));
     // What happened since the world last ran: everything after the
     // journal's last line, or everything, for a world never run.
     let mut shown = match saved.last_written() {
@@ -214,9 +236,21 @@ fn session(
         writeln!(out, "The world has ended.")?;
         return Ok(());
     }
+    let runs = match saved.began() {
+        Some(began) if began as f64 <= now => "The world runs.".to_string(),
+        Some(began) => format!(
+            "The world waits at {}: it begins at {}. Type begin to begin it now.",
+            clock::format(world.now()),
+            readable_utc(began)
+        ),
+        None => format!(
+            "The world waits at {}. Type begin to start its clock.",
+            clock::format(world.now())
+        ),
+    };
     writeln!(
         out,
-        "The world runs. Type an order, such as `nato N1 move FE 5371 9758`, or help."
+        "{runs} Type an order, such as `nato N1 move FE 5371 9758`, or help."
     )?;
     let mut next_check = next_check_after(world.now());
     let mut open = true;
@@ -239,6 +273,15 @@ fn session(
             match input.recv_timeout(tick) {
                 Ok(line) => line,
                 Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) if saved.began().is_none() => {
+                    journal.check(world)?;
+                    writeln!(
+                        out,
+                        "No more input, so nobody can begin the world here. Everything is saved: `world run` opens it again."
+                    )?;
+                    out.flush()?;
+                    return Ok(());
+                }
                 Err(RecvTimeoutError::Disconnected) => {
                     open = false;
                     writeln!(
@@ -258,12 +301,20 @@ fn session(
         match parse_command(&line) {
             Ok(Command::Nothing) => {}
             Ok(Command::Help) => writeln!(out, "{CONSOLE_HELP}")?,
+            Ok(Command::Begin) => match saved.begin(real().ceil() as i64) {
+                Ok(()) => writeln!(out, "The world begins.")?,
+                Err(e) => writeln!(out, "Refused: {e}.")?,
+            },
             Ok(Command::Quit) => {
                 journal.check(world)?;
                 writeln!(
                     out,
-                    "Stopped at {}. Everything is saved; the world's clock runs on, and `world run` catches it up.",
-                    clock::format(world.now())
+                    "{}",
+                    stopped_at(
+                        &clock::format(world.now()),
+                        saved.began().is_some(),
+                        "`world run`"
+                    )
                 )?;
                 out.flush()?;
                 return Ok(());
@@ -291,6 +342,19 @@ fn session(
             },
             Err(e) => writeln!(out, "{e}. Type help for how to write orders.")?,
         }
+    }
+}
+
+/// What stopping a world leaves behind: `again` is what opens it again.
+pub(crate) fn stopped_at(world_time: &str, begun: bool, again: &str) -> String {
+    if begun {
+        format!(
+            "Stopped at {world_time}. Everything is saved; the world's clock runs on, and {again} catches it up."
+        )
+    } else {
+        format!(
+            "Stopped at {world_time}, before the world began. Everything is saved, and {again} opens it again."
+        )
     }
 }
 
@@ -405,8 +469,9 @@ An order can go on with:
   as NAME               the order's name; without it, N1-1, N1-2 and so on
   purpose TEXT          the commander's intent, to the end of the line
 Put a way's name in double quotes if it holds one of those words.
-Also: units, or units nato, lists units now; quit stops the program, and
-the world is saved. A line of JSON works too:
+Also: units, or units nato, lists units now; begin starts the clock of a
+world that waits for it; quit stops the program, and the world is saved. A
+line of JSON works too:
   {\"side\":\"nato\",\"order\":{\"unit\":\"N1\",\"action\":\"hold\"}}";
 
 /// A line typed into a running world.
@@ -414,6 +479,8 @@ the world is saved. A line of JSON works too:
 pub(crate) enum Command {
     Nothing,
     Help,
+    /// Starts the clock of a world that waits.
+    Begin,
     Quit,
     Units(Option<Side>),
     Order(Side, OrderText),
@@ -495,6 +562,7 @@ pub(crate) fn parse_command(line: &str) -> Result<Command, String> {
     };
     match first.to_lowercase().as_str() {
         "help" | "?" => return Ok(Command::Help),
+        "begin" => return Ok(Command::Begin),
         "quit" | "exit" => return Ok(Command::Quit),
         "units" => {
             return match rest.next() {
@@ -707,7 +775,7 @@ mod tests {
                 scenario: scenario("sejny-movement.toml"),
                 folder: folder.to_path_buf(),
                 speed,
-                begins: Some(format_utc(began)),
+                begins: Begins::At(format_utc(began)),
                 scripted: None,
             },
             &mut out,
@@ -863,7 +931,7 @@ mod tests {
                 scenario: scenario("sejny-movement.toml"),
                 folder: folder.clone(),
                 speed: 1,
-                begins: None,
+                begins: Begins::Now,
                 scripted: None,
             },
             &mut Vec::new(),
@@ -878,7 +946,7 @@ mod tests {
                 scenario: scenario("brackenford-day1.toml"),
                 folder: scratch("sectors"),
                 speed: 1,
-                begins: None,
+                begins: Begins::Now,
                 scripted: None,
             },
             &mut Vec::new(),
@@ -892,7 +960,7 @@ mod tests {
 
         // A session at the world's first moment, with a clock the test
         // drives.
-        let saved = Saved::open(&folder).expect("it opens");
+        let mut saved = Saved::open(&folder).expect("it opens");
         let (mut world, _) = saved.resume(false).expect("it resumes");
         let start = world.start();
         assert_eq!(
@@ -918,7 +986,7 @@ mod tests {
         }
         let mut log = Vec::new();
         session(
-            &saved,
+            &mut saved,
             &mut world,
             None,
             &clock,
@@ -976,13 +1044,13 @@ mod tests {
         // Run again, an ended world says what happened since and ends,
         // with one check at its end however often it is run.
         for _ in 0..2 {
-            let saved = Saved::open(&folder).expect("it opens");
+            let mut saved = Saved::open(&folder).expect("it opens");
             let (mut world, _) = saved.resume(false).expect("it resumes");
             world.run();
             let mut log = Vec::new();
             let (_tx, input) = mpsc::channel();
             session(
-                &saved,
+                &mut saved,
                 &mut world,
                 Some(Side::Nato),
                 &real_now,
@@ -1008,7 +1076,7 @@ mod tests {
         let folder = scratch("unattended");
         let began = 1_800_000_000;
         make(&folder, began, 1);
-        let saved = Saved::open(&folder).expect("it opens");
+        let mut saved = Saved::open(&folder).expect("it opens");
         let (mut world, _) = saved.resume(false).expect("it resumes");
         // Each look at the clock finds twenty minutes gone.
         let now = Cell::new(began as f64);
@@ -1021,7 +1089,7 @@ mod tests {
         drop(tx);
         let mut log = Vec::new();
         session(
-            &saved,
+            &mut saved,
             &mut world,
             Some(Side::Russia),
             &clock,
@@ -1062,6 +1130,99 @@ mod tests {
                 "D1 11:00"
             ]
         );
+    }
+
+    #[test]
+    fn a_world_that_waits_takes_orders_at_its_start_and_begins_when_told_to() {
+        let folder = scratch("waits");
+        let mut out = Vec::new();
+        new(
+            &NewArgs {
+                scenario: scenario("sejny-movement.toml"),
+                folder: folder.clone(),
+                speed: 60,
+                begins: Begins::OnceToldTo,
+                scripted: None,
+            },
+            &mut out,
+        )
+        .expect("the world is made");
+        let said = String::from_utf8(out).expect("text");
+        assert!(
+            said.contains("Its clock waits at D1 08:00 until you type begin where it is run or served. Then it runs 60 seconds each second to D1 11:00: 3 min of real time."),
+            "{said}"
+        );
+
+        // Each look at the clock finds a second gone.
+        let now = Cell::new(1_800_000_000.0);
+        let clock = || {
+            now.set(now.get() + 1.0);
+            now.get()
+        };
+        let run = |lines: &[&str]| {
+            let mut saved = Saved::open(&folder).expect("it opens");
+            let (mut world, _) = saved.resume(false).expect("it resumes");
+            let (tx, input) = mpsc::channel();
+            for line in lines {
+                tx.send(line.to_string()).expect("sent");
+            }
+            drop(tx);
+            let mut log = Vec::new();
+            session(
+                &mut saved,
+                &mut world,
+                None,
+                &clock,
+                &input,
+                Duration::ZERO,
+                &mut log,
+            )
+            .expect("the session runs");
+            (String::from_utf8(log).expect("text"), saved, world)
+        };
+
+        // Left before it began, it is as it was, and so when nobody is
+        // there to begin it.
+        let (log, saved, world) = run(&["quit"]);
+        assert!(
+            log.contains("The world waits at D1 08:00. Type begin to start its clock. Type an order, such as "),
+            "{log}"
+        );
+        assert!(
+            log.ends_with("Stopped at D1 08:00, before the world began. Everything is saved, and `world run` opens it again.\n"),
+            "{log}"
+        );
+        assert_eq!((saved.began(), world.now()), (None, world.start()));
+        let (log, saved, _) = run(&[]);
+        assert!(
+            log.ends_with("No more input, so nobody can begin the world here. Everything is saved: `world run` opens it again.\n"),
+            "{log}"
+        );
+        assert_eq!(saved.began(), None);
+
+        // An order given while it waits counts from its start. Told to
+        // begin, its clock runs, and it can't begin twice.
+        let (log, saved, world) = run(&["nato N1 move FE 5371 9758", "begin", "begin", "quit"]);
+        assert!(log.contains("D1 08:00  nato    Order N1-"), "{log}");
+        assert!(log.contains("The world begins.\n"), "{log}");
+        assert!(
+            log.contains("Refused: the world has begun already.\n"),
+            "{log}"
+        );
+        assert!(
+            log.ends_with(
+                "Everything is saved; the world's clock runs on, and `world run` catches it up.\n"
+            ),
+            "{log}"
+        );
+        assert!(world.now() > world.start());
+        let began = saved.began().expect("it has begun");
+        assert_eq!(kinds(&folder), ["check", "order", "check"]);
+
+        // Opened again, it is under way.
+        let (log, saved, _) = run(&["quit"]);
+        assert!(log.contains("The world runs. Type an order"), "{log}");
+        assert_eq!(saved.began(), Some(began));
     }
 
     #[test]

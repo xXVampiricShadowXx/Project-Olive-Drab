@@ -3,7 +3,8 @@
 ## the side's units are in, and the alerts. Contacts in which a unit waits
 ## for an instruction come first, the soonest exchange at the top; then
 ## the alerts, about orders before those about objectives; then the other
-## contacts. It scrolls once there is more than the screen has room for.
+## contacts. While the guide ([GuideCard]) is open, it is over them all. The
+## list scrolls once there is more than the screen has room for.
 class_name SituationList
 extends ScrollContainer
 
@@ -28,6 +29,9 @@ const FIRST := {"returned": 0, "stopped": 1, "objective": 2}
 ## to an exchange runs down and reports get older.
 const WORDS_EVERY := 0.25
 
+## The guide, for the main screen to open.
+var guide: GuideCard
+
 var _state: WorldState
 var _rows: VBoxContainer
 ## The card of each contact, by its number, and the row of each alert, by
@@ -51,6 +55,7 @@ func _ready() -> void:
 	_rows.add_theme_constant_override("separation", 6)
 	_rows.minimum_size_changed.connect(_fit)
 	add_child(_rows)
+	guide = GuideCard.new()
 	_more = PanelContainer.new()
 	_more.add_theme_stylebox_override("panel", Look.panel(6.0))
 	_more_text = Look.label("", Look.SMALL, Look.DIM)
@@ -58,14 +63,17 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	if _more.get_parent() == null:
-		_more.queue_free()
+	for kept: Control in [guide, _more]:
+		if kept.get_parent() == null:
+			kept.queue_free()
 
 
 ## Shows a world's contacts and its alerts, given oldest first.
 func show_situation(state: WorldState, alerts: Array[Dictionary]) -> void:
 	_state = state
 	var order: Array[Control] = []
+	if guide.is_open():
+		order.append(guide)
 	var waiting: Array[Dictionary] = []
 	var others: Array[Dictionary] = []
 	for contact: Dictionary in state.contacts:
@@ -92,6 +100,7 @@ func show_situation(state: WorldState, alerts: Array[Dictionary]) -> void:
 ## Empties the list: the player left the world.
 func clear() -> void:
 	_state = null
+	guide.put_away()
 	_arrange([])
 
 
@@ -102,12 +111,14 @@ func fit(room: Rect2) -> void:
 	_fit()
 
 
-## What the list shows from the top, for checks: `contact:3` for a
-## contact, and an alert's key.
+## What the list shows from the top, for checks: `guide`, `contact:3` for
+## a contact, and an alert's key.
 func showing() -> Array[String]:
 	var keys: Array[String] = []
 	for row in _rows.get_children():
-		if row is ContactCard:
+		if row == guide:
+			keys.append("guide")
+		elif row is ContactCard:
 			keys.append("contact:%d" % (row as ContactCard).number)
 		elif row is AlertRow:
 			keys.append(str((row as AlertRow).alert.key))
@@ -192,7 +203,7 @@ func _arrange(order: Array[Control]) -> void:
 	for child: Control in _rows.get_children():
 		if not order.has(child):
 			_rows.remove_child(child)
-			if child != _more:
+			if child != _more and child != guide:
 				child.queue_free()
 	for number: int in _cards.keys():
 		if not order.has(_cards[number]):

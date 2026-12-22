@@ -62,6 +62,9 @@ pub struct Scenario {
     pub light: Vec<LightChange>,
     /// Each side's name, such as `NATO battle group`.
     pub sides: BTreeMap<Side, String>,
+    /// What each side is there to do, in words, for a scenario that says.
+    /// Nothing in the engine reads it: it is for the side's players.
+    pub missions: BTreeMap<Side, String>,
     /// Each side's ways on and off the map.
     pub ways: BTreeMap<Side, Vec<Way>>,
     pub units: Vec<UnitSetup>,
@@ -253,6 +256,8 @@ fn yes() -> bool {
 #[serde(deny_unknown_fields)]
 struct SideFile {
     name: String,
+    #[serde(default)]
+    mission: Option<String>,
     #[serde(default)]
     ways: Vec<WayFile>,
 }
@@ -521,6 +526,7 @@ impl Scenario {
         };
         let from_edge_m = |p: Point| edges_m(p).into_iter().fold(f64::INFINITY, f64::min);
         let mut sides = BTreeMap::new();
+        let mut missions = BTreeMap::new();
         let mut ways: BTreeMap<Side, Vec<Way>> = BTreeMap::new();
         for (key, s) in file.sides {
             let side = match key.as_str() {
@@ -533,6 +539,11 @@ impl Scenario {
                 }
             };
             sides.insert(side, s.name);
+            if let Some(mission) = s.mission {
+                // One paragraph, however the file breaks its lines.
+                let words: Vec<&str> = mission.split_whitespace().collect();
+                missions.insert(side, words.join(" "));
+            }
             let mut list: Vec<Way> = Vec::new();
             for w in s.ways {
                 let what = format!("{side}'s way \"{}\"", w.name);
@@ -700,6 +711,7 @@ impl Scenario {
             calendar,
             light,
             sides,
+            missions,
             ways,
             units,
             conditions,

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-## The first screen, over the map: join a world with the invite code its
-## host gave, take a seat again that this computer kept, or look at the
-## map alone.
+## The first screen, over the map: play alone, in a world on this computer
+## ([SoloPanel]); or join a world with the invite code its host gave, or
+## take a seat again that this computer kept; or look at the map alone.
 class_name JoinScreen
 extends PanelContainer
 
@@ -12,8 +12,14 @@ signal look_requested
 
 ## The address to try first: a world served on this computer.
 const DEFAULT_ADDRESS := "127.0.0.1"
-const WIDTH := 560.0
+const WIDTH := 1040.0
+## Room between what is on the left and what is on the right.
+const BETWEEN := 24
+## How much of the list of seats shows at once; it scrolls beyond that.
+const MOST_OF_LIST := 150.0
 
+## Playing alone, on the left, for the main screen to fill.
+var solo: SoloPanel
 ## The display's menu, for the main screen to give its settings.
 var display: DisplayMenu
 var _address: LineEdit
@@ -22,6 +28,7 @@ var _player: LineEdit
 var _join: Button
 var _status: Label
 var _seats_heading: Label
+var _seats_list: ScrollContainer
 var _seats: VBoxContainer
 var _busy := false
 
@@ -38,11 +45,43 @@ func _ready() -> void:
 	custom_minimum_size.x = WIDTH
 	theme = Look.theme()
 	add_theme_stylebox_override("panel", Look.panel(22.0))
+	var whole := VBoxContainer.new()
+	whole.add_theme_constant_override("separation", 16)
+	add_child(whole)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	whole.add_child(top)
+	var name_of_game := Look.heading("Olive Drab", 30)
+	name_of_game.size_flags_horizontal = SIZE_EXPAND_FILL
+	top.add_child(name_of_game)
+	var look := Button.new()
+	look.text = "Look at the map alone"
+	look.size_flags_vertical = SIZE_SHRINK_CENTER
+	look.pressed.connect(look_requested.emit)
+	top.add_child(look)
+	display = DisplayMenu.new()
+	display.size_flags_vertical = SIZE_SHRINK_CENTER
+	top.add_child(display)
+	var sides := HBoxContainer.new()
+	sides.add_theme_constant_override("separation", BETWEEN)
+	whole.add_child(sides)
+	solo = SoloPanel.new()
+	solo.size_flags_horizontal = SIZE_EXPAND_FILL
+	sides.add_child(solo)
+	sides.add_child(VSeparator.new())
+	sides.add_child(_make_join())
+	_status = Look.paragraph("", Look.BODY, Look.DIM)
+	whole.add_child(_status)
+	show_seats([])
+
+
+## The right of the screen: joining a world that somebody serves.
+func _make_join() -> VBoxContainer:
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
-	add_child(column)
-	column.add_child(Look.heading("Olive Drab", 30))
-	column.add_child(Look.paragraph("Join a world with the invite code and the address its host gave you."))
+	column.size_flags_horizontal = SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", 10)
+	column.add_child(Look.heading("Join a world"))
+	column.add_child(Look.paragraph("Play with others, with the invite code and the address that a world's host gave you."))
 	var form := GridContainer.new()
 	form.columns = 2
 	form.add_theme_constant_override("h_separation", 12)
@@ -51,33 +90,25 @@ func _ready() -> void:
 	_address = _field(form, "Server", "127.0.0.1, or the host's address")
 	_address.text = DEFAULT_ADDRESS
 	_invite = _field(form, "Invite code", "XXXX-XXXX-XXXX")
-	_player = _field(form, "Your name", "For the host's list of seats; you may leave it out")
-	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 10)
-	column.add_child(buttons)
+	_player = _field(form, "Your name", "For the host's list; you may leave it out")
 	_join = Button.new()
 	_join.text = "Join"
 	_join.custom_minimum_size.x = 120.0
-	Look.make_main(_join)
+	_join.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	_join.pressed.connect(_on_join)
-	buttons.add_child(_join)
-	var look := Button.new()
-	look.text = "Look at the map alone"
-	look.pressed.connect(look_requested.emit)
-	buttons.add_child(look)
-	var gap := Control.new()
-	gap.size_flags_horizontal = SIZE_EXPAND_FILL
-	buttons.add_child(gap)
-	display = DisplayMenu.new()
-	buttons.add_child(display)
-	_status = Look.paragraph("", Look.BODY, Look.DIM)
-	column.add_child(_status)
+	column.add_child(_join)
 	_seats_heading = Look.heading("Or take a seat again")
 	column.add_child(_seats_heading)
+	_seats_list = ScrollContainer.new()
+	_seats_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_seats_list.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	column.add_child(_seats_list)
 	_seats = VBoxContainer.new()
+	_seats.size_flags_horizontal = SIZE_EXPAND_FILL
 	_seats.add_theme_constant_override("separation", 6)
-	column.add_child(_seats)
-	show_seats([])
+	_seats.minimum_size_changed.connect(_fit_seats)
+	_seats_list.add_child(_seats)
+	return column
 
 
 ## Lists the seats this computer kept, the one used last first, and
@@ -87,6 +118,7 @@ func show_seats(seats: Array[Dictionary]) -> void:
 		_seats.remove_child(child)
 		child.queue_free()
 	_seats_heading.visible = not seats.is_empty()
+	_seats_list.visible = not seats.is_empty()
 	for seat in seats:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
@@ -117,10 +149,20 @@ func show_status(text: String, is_error := false) -> void:
 	_status.add_theme_color_override("font_color", Look.ERROR if is_error else Look.DIM)
 
 
-## While joining, the buttons that join wait.
+## While joining, or while a world starts, the buttons that do either wait.
 func set_busy(busy: bool) -> void:
 	_busy = busy
+	solo.set_busy(busy)
 	_set_buttons()
+
+
+## What the screen says of how joining goes, for checks.
+func status_text() -> String:
+	return _status.text
+
+
+func _fit_seats() -> void:
+	_seats_list.custom_minimum_size.y = minf(_seats.get_combined_minimum_size().y, MOST_OF_LIST)
 
 
 func _set_buttons() -> void:

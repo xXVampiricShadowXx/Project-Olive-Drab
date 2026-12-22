@@ -23,6 +23,8 @@ const SQUARE_FROM_PX := 8.0
 ## The size of a unit's id beside it, and of smaller print.
 const LABEL_SIZE := 15
 const SMALL_SIZE := 13
+## Room between a unit's symbol and its id.
+const LABEL_GAP := 4.0
 ## How close in the map must be, in screen pixels to a metre, for a
 ## report's age to show beside it. In a contact it always does.
 const AGES_FROM := 0.14
@@ -79,6 +81,12 @@ func show_world(world_state: WorldState) -> void:
 func unit_at(screen: Vector2) -> String:
 	var found := _thing_at(screen, _now())
 	return str(found.get("unit", ""))
+
+
+## Where the units' labels are on the screen, by the units' ids, for
+## checks.
+func label_places() -> Dictionary:
+	return _labels_of(_units_shown(_now()), get_theme_default_font(), camera.visible_rect())
 
 
 ## The part of the plane a contact takes up: its units, and the enemy in
@@ -382,31 +390,82 @@ func _draw_enemies(t: float, font: Font, area: Rect2) -> void:
 
 func _draw_units(t: float, font: Font, area: Rect2) -> void:
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0)
-	for own: Dictionary in state.units:
-		var status := str(own.get("status", ""))
-		if status == "left":
-			continue
-		var at := camera.world_to_screen(point_of(own, t))
-		if not area.grow(UnitSymbol.WIDTH).has_point(at):
-			continue
-		var id := str(own.get("id", ""))
-		var box := UnitSymbol.friend_box(at)
-		# Not on the map yet: faded, where it will come on.
-		var alpha := 0.45 if status == "coming" else 1.0
+	var shown := _units_shown(t)
+	for each in shown:
+		var own: Dictionary = each.own
+		var box: Rect2 = each.box
 		if own.has("contact"):
 			draw_rect(box.grow(4.0), Color(MapStyle.IN_CONTACT, 0.4 + 0.6 * pulse), false, 3.0)
-		if id == selected or hovered.get("unit", "") == id:
+		if each.id == selected or hovered.get("unit", "") == each.id:
 			draw_rect(box.grow(2.5), MapStyle.SELECTED, false, 2.5)
-		UnitSymbol.draw_friend(self, at, str(own.get("kind", "")), alpha)
+		UnitSymbol.draw_friend(self, box.get_center(), str(own.get("kind", "")), each.alpha)
 		var strength := str(own.get("strength", "fresh"))
-		if status == "on_map" and strength != "fresh":
+		if not each.coming and strength != "fresh":
 			var mark := Rect2(box.end - Vector2(7, 7), Vector2(6, 6))
 			draw_rect(mark, MapStyle.STRENGTH.get(strength, Color.WHITE))
 			draw_rect(mark, MapStyle.SYMBOL_FRAME, false, 1.0)
-		var label := id
-		if status == "coming" and own.has("arrives"):
-			label += " " + WorldState.time_text(float(own.arrives)).get_slice(" ", 1)
-		_draw_label(font, Vector2(box.end.x + 4.0, at.y + 5.0), label, LABEL_SIZE, Color(0.05, 0.1, 0.25, alpha))
+	var labels := _labels_of(shown, font, area)
+	for each in shown:
+		if labels.has(each.id):
+			var room: Rect2 = labels[each.id]
+			_draw_label(font, Vector2(room.position.x, room.end.y - 2.5), each.label, LABEL_SIZE, Color(0.05, 0.1, 0.25, each.alpha))
+
+
+## The units in the view, as they are drawn, each over those before it:
+## the ones still to come, faded, where they will come onto the map, the
+## last of them first; then the ones on the map, and over them all the
+## picked one. Each has its `id`, the unit itself as `own`, whether it is
+## still `coming`, the `box` its symbol fills on the screen, its `label`,
+## and how strongly it is drawn, `alpha`.
+func _units_shown(t: float) -> Array[Dictionary]:
+	var shown: Array[Dictionary] = []
+	var area := camera.visible_rect()
+	for own: Dictionary in state.units:
+		var status := str(own.get("status", ""))
+		var box := UnitSymbol.friend_box(camera.world_to_screen(point_of(own, t)))
+		if status == "left" or not area.intersects(box):
+			continue
+		var id := str(own.get("id", ""))
+		var coming := status == "coming"
+		var arrives := float(own.get("arrives", 0))
+		shown.append({
+			"id": id,
+			"own": own,
+			"coming": coming,
+			"box": box,
+			"label": "%s %s" % [id, WorldState.time_text(arrives).get_slice(" ", 1)] if coming and arrives > 0.0 else id,
+			"alpha": 0.45 if coming else 1.0,
+			"over": [2 if id == selected else (0 if coming else 1), -arrives if coming else 0.0, shown.size()],
+		})
+	shown.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.over < b.over)
+	return shown
+
+
+## Where the labels of the units shown go, by the units' ids: each to the
+## right of its unit's symbol, or on another side where something is there
+## already. One with no room at all is left out, and so is that of a unit
+## still to come whose symbol is under another: pointing at a unit says
+## which it is.
+func _labels_of(shown: Array[Dictionary], font: Font, area: Rect2) -> Dictionary:
+	var labels := {}
+	var taken: Array[Rect2] = []
+	for each in shown:
+		taken.append(each.box)
+	for i in range(shown.size() - 1, -1, -1):
+		var box: Rect2 = shown[i].box
+		if shown[i].coming and taken.slice(i + 1).any(box.intersects):
+			continue
+		var width := font.get_string_size(shown[i].label, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
+		var least := box.position - Vector2(width + LABEL_GAP, LABEL_SIZE + LABEL_GAP)
+		var most := box.end + Vector2(LABEL_GAP, LABEL_GAP)
+		var middle := box.get_center() - Vector2(width, LABEL_SIZE) / 2.0
+		for at: Vector2 in [Vector2(most.x, middle.y), Vector2(least.x, middle.y), Vector2(middle.x, least.y), Vector2(middle.x, most.y)]:
+			var room := Rect2(at, Vector2(width, LABEL_SIZE))
+			if area.encloses(room) and not taken.any(room.intersects):
+				labels[shown[i].id] = room
+				taken.append(room)
+				break
+	return labels
 
 
 ## Writes over the map, in a white halo as strong as the colour: from the
@@ -419,18 +478,16 @@ func _draw_label(font: Font, at: Vector2, text: String, font_size: int, colour: 
 	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
 
 
-## What is drawn under a point of the screen: a unit first, the last
-## drawn on top, then the nearest enemy report.
+## What is drawn under a point of the screen: a unit first, the one on
+## top, then the nearest enemy report.
 func _thing_at(screen: Vector2, t: float) -> Dictionary:
 	if not _showing() or not camera.visible_rect().has_point(screen):
 		return {}
-	for i in range(state.units.size() - 1, -1, -1):
-		var own: Dictionary = state.units[i]
-		if str(own.get("status", "")) == "left":
-			continue
-		var box := UnitSymbol.friend_box(camera.world_to_screen(point_of(own, t)))
+	var shown := _units_shown(t)
+	for i in range(shown.size() - 1, -1, -1):
+		var box: Rect2 = shown[i].box
 		if box.grow(2.0).has_point(screen):
-			return {"unit": str(own.get("id", ""))}
+			return {"unit": shown[i].id}
 	var best := {}
 	var nearest := HOVER_PX
 	for report: Dictionary in state.enemies:

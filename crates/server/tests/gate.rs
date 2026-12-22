@@ -72,7 +72,7 @@ fn two_bots_play_a_sejny_day_over_the_network_and_neither_learns_what_it_may_not
     let server = Server::start(
         Setup {
             world,
-            began: real_now(),
+            began: Some(real_now()),
             speed: SPEED,
             seats,
             save: None,

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::{SEED, rename, scenario};
 use olive_drab_server::protocol::{Preview, Status, ToClient, Update, View};
-use olive_drab_server::view::Feed;
+use olive_drab_server::view::{Feed, Pace};
 use olive_drab_sim::clock::{self, Time};
 use olive_drab_sim::field::scenario::{ActionKind, AfterContact, OnContactText, OrderText};
 use olive_drab_sim::field::world::Event;
@@ -90,9 +90,11 @@ fn messages(scenario: Scenario, side: Side, every: u32, orders: &[Given]) -> Vec
     let mut world = World::from_scenario(scenario);
     let mut feed = Feed::new(side);
     let json = |m: ToClient| serde_json::to_string(&m).expect("a message writes");
-    let mut out = vec![json(ToClient::Snapshot(Box::new(
-        feed.snapshot(&world, 1, 0),
-    )))];
+    let mut out = vec![json(ToClient::Snapshot(Box::new(feed.snapshot(
+        &world,
+        Pace::begun(1),
+        0,
+    ))))];
     let mut orders = orders.iter().peekable();
     let mut t = world.start();
     while !world.has_ended() {
@@ -102,12 +104,12 @@ fn messages(scenario: Scenario, side: Side, every: u32, orders: &[Given]) -> Vec
             world
                 .give(g.side, g.order.clone())
                 .unwrap_or_else(|e| panic!("{} {}: {e}", g.side, g.order.unit));
-            if let Some(u) = feed.update(&world) {
+            if let Some(u) = feed.update(&world, Pace::begun(1)) {
                 out.push(json(ToClient::Update(Box::new(u))));
             }
         }
         world.advance_to(t);
-        if let Some(u) = feed.update(&world) {
+        if let Some(u) = feed.update(&world, Pace::begun(1)) {
             out.push(json(ToClient::Update(Box::new(u))));
         }
         if t.seconds_since(world.start()).is_multiple_of(ASKS_EVERY) {
@@ -235,7 +237,7 @@ fn a_seat_gets_the_same_messages_whatever_the_enemy_is_called() {
 fn a_seat_gets_the_types_of_its_own_units_alone() {
     let world = World::from_scenario(scenario("sejny-day.toml"));
     for side in Side::BOTH {
-        let snapshot = Feed::new(side).snapshot(&world, 1, 0);
+        let snapshot = Feed::new(side).snapshot(&world, Pace::begun(1), 0);
         let own: BTreeSet<&str> = world
             .units()
             .filter(|u| u.side == side)
@@ -402,7 +404,7 @@ fn a_fresh_snapshot_agrees_with_the_updates_before_it() {
     // A seat that stayed and one that joins late see the same world.
     let mut world = World::from_scenario(scenario("sejny-contact.toml"));
     let mut feed = Feed::new(Side::Russia);
-    let first = feed.snapshot(&world, 1, 0);
+    let first = feed.snapshot(&world, Pace::begun(1), 0);
     let mut view: View = first.view.clone();
     let mut log = first.log.clone();
     let mut t = world.start();
@@ -413,23 +415,23 @@ fn a_fresh_snapshot_agrees_with_the_updates_before_it() {
         while t < next {
             t = t.plus_seconds(10);
             world.advance_to(t);
-            if let Some(u) = feed.update(&world) {
+            if let Some(u) = feed.update(&world, Pace::begun(1)) {
                 updates.push(u);
             }
         }
         // A quiet seat's clock comes with the server's heartbeat.
-        updates.push(feed.heartbeat(&world));
+        updates.push(feed.heartbeat(&world, Pace::begun(1)));
         for u in updates.drain(..) {
             view.apply(&u);
             log.extend(u.log);
             opened |= !view.contacts.is_empty();
             ended |= opened && view.contacts.is_empty();
         }
-        let late = Feed::new(Side::Russia).snapshot(&world, 1, 0);
+        let late = Feed::new(Side::Russia).snapshot(&world, Pace::begun(1), 0);
         assert_eq!(view, late.view, "at {}", clock::format(t));
         assert_eq!(log, late.log, "at {}", clock::format(t));
         // One that has the first entries gets the rest.
-        let rest = Feed::new(Side::Russia).snapshot(&world, 1, 5);
+        let rest = Feed::new(Side::Russia).snapshot(&world, Pace::begun(1), 5);
         assert_eq!(rest.log[..], late.log[5..]);
     }
     assert!(world.has_ended() && view.clock.ended);

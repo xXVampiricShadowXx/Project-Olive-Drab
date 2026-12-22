@@ -7,8 +7,9 @@
 ##
 ## They read the map and check what the client works out from it against
 ## what the Rust side wrote, check what the client makes of the server's
-## messages, then run the main screen, zoom and pan it, and press its keys
-## and buttons. With a world served to them, they join it too: see
+## messages, then run the main screen, zoom and pan it, press its keys and
+## buttons, and play alone in a world that it has the olive-drab program
+## run. With a world served to them, they join it too: see
 ## tests/live_checks.gd. They exit with 1 when a check fails or anything
 ## logs an error or a warning, and with 0 otherwise.
 extends SceneTree
@@ -16,6 +17,7 @@ extends SceneTree
 const MapChecks := preload("res://tests/map_checks.gd")
 const WorldChecks := preload("res://tests/world_checks.gd")
 const ScreenChecks := preload("res://tests/screen_checks.gd")
+const SoloChecks := preload("res://tests/solo_checks.gd")
 const LiveChecks := preload("res://tests/live_checks.gd")
 
 
@@ -51,8 +53,8 @@ class Watch:
 
 ## How long the checks may take, in seconds; with a world to join, the
 ## longer.
-const TIME_LIMIT := 60.0
-const LIVE_TIME_LIMIT := 180.0
+const TIME_LIMIT := 120.0
+const LIVE_TIME_LIMIT := 240.0
 
 var _watch := Watch.new()
 var _checks := 0
@@ -84,6 +86,7 @@ func _initialize() -> void:
 	if map.error == "":
 		await map_checks.check_main_screen(self)
 		await screen_checks.check_world_screen(self, map)
+		await SoloChecks.new(check).run(self)
 	var live := LiveChecks.new(check)
 	if live.wanted():
 		_time_limit = LIVE_TIME_LIMIT

@@ -28,12 +28,22 @@ seed = 11
 start = "08:00"
 end = "22:00"
 
-# Each side's ways on and off the map. A unit that `arrives` later comes
-# on by one of them, and an order to `leave` by one takes a unit off the
-# map: a formal withdrawal from the scenario.
+# Each side's `mission` is what its players read when they take their
+# seats: nothing in the engine reads it.
+#
+# Its ways are the ways on and off the map. A unit that `arrives` later
+# comes on by one of them, and an order to `leave` by one takes a unit off
+# the map: a formal withdrawal from the scenario.
 
 [sides.nato]
 name = "NATO battle group in Sejny"
+mission = """
+Hold Sejny, and every objective around it, until 22:00. Expect a Russian
+attack from the south-east, up national road 16 and across the country
+south of the town. More of our units come during the day: from Lithuania,
+on national road 16 in the east, and from Poland, on the roads from the
+west. The side that holds every primary objective at 22:00, with none of
+them contested, wins the day."""
 
 [[sides.nato.ways]]
 name = "national road 16 east, toward Lithuania"
@@ -49,6 +59,13 @@ at = "FF 4800 0165"
 
 [sides.russia]
 name = "Russian motor rifle battalion, forward companies"
+mission = """
+Take Sejny by 22:00. Our forward companies come onto the map along its
+south edge, between national road 16 and the south-east corner, and more
+follow during the day. NATO holds the town and every objective around it,
+and may get help from Lithuania in the east and from Poland in the west.
+The side that holds every primary objective at 22:00, with none of them
+contested, wins the day."""
 
 [[sides.russia.ways]]
 name = "the south edge, from national road 16 to the south-east corner"

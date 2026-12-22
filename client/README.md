@@ -7,14 +7,16 @@ the Rust crates and the world server, which the
 [game code guide](../crates/README.md) explains. Keeping the client thin
 means another one could replace it without touching the game.
 
-It joins a world that a world server serves, and shows it as your side
-knows it: your units and your reports of the enemy on the Sejny map, the
-contacts your units are in, who holds each objective, the world's clock,
-and your side's log. From it you give your units orders, and see what an
-order would do before you send it. What needs you comes first, such as a
-contact in which your units wait for an instruction. CI builds it for
-Windows, macOS and Linux, with the program that serves worlds:
-[Play a Sejny day](../docs/play.md) says how to get a build and play.
+It starts a world for you to [play alone](#play-alone), against the other
+side's script, or [joins one](#join-a-world) that somebody serves. Either
+way, it shows the world as your side knows it: your units and your reports
+of the enemy on the Sejny map, the contacts your units are in, who holds
+each objective, the world's clock, and your side's log. From it you give
+your units orders, and see what an order would do before you send it. What
+needs you comes first, such as a contact in which your units wait for an
+instruction. CI builds it for Windows, macOS and Linux, with the program
+that runs worlds: [Play a Sejny day](../docs/play.md) says how to get a
+build and play.
 
 ![The client in a Sejny day, mid-morning: NATO's units on the map as blue symbols, three of them in contact with orange frames, objectives in blue where NATO holds them and red where Russia does, the clock, light and weather across the top, and NATO's units and log down the right](../docs/images/client-world.jpg)
 
@@ -38,10 +40,61 @@ The client is built and checked with 4.7.2.
 2. Start Godot, choose **Import**, and pick `client/project.godot`.
 3. Press **F5**, or the play button at the top right, to run it.
 
-It opens on the join screen, over the map, with its window as big as the
-screen allows. **Look at the map alone** shows the map without a world.
-**Display** sets [how big the text is](#text-size-and-full-screen), and
-whether the client takes the whole screen.
+It opens on its first screen, over the map, with its window as big as the
+screen allows. There you start a day to play alone, or join a world. **Look
+at the map alone** shows the map without a world. **Display** sets [how big
+the text is](#text-size-and-full-screen), and whether the client takes the
+whole screen.
+
+## Play alone
+
+Under **Play alone**, choose a side, NATO or Russia, and press **Start a
+new day**. The client has the `olive-drab` program make a world and serve
+it to this computer only, and takes the seat in it: from there on, it is a
+world like any other. From source, the program is the one you built last,
+in `target/release` or `target/debug`. Step 1 above builds it.
+
+The world waits at 08:00 while you look around and give your first orders.
+**Start the clock**, at the top, begins it. From then on it runs in real
+time, and nothing stops it.
+
+The **guide** is a card at the top left of the map. It says what your side
+is there to do, then takes you through a first order: pick a unit, say
+where it goes and what it does on contact, and send it. Each step gives
+way to the next once you have done it, and **Skip** goes past one. The
+guide opens by itself until you close it or come to its end, also in a
+world that somebody else serves. After that, the **Guide** button at the
+top opens it, and a new world of your own only shows you its mission and
+how to start its clock.
+
+**Leave**, or closing the client, has the program save the world and stop.
+The world's clock runs on all the same, so the program catches the world
+up when you go on with it. The first screen lists your worlds, and says
+how long each still runs:
+
+- **Go on** takes you back to one.
+- **Look back** opens one whose day is over.
+- **Go on anyway** comes up when another version of the program made the
+  world, and yours makes something else of what has happened in it. The
+  world's past is then as your version has it.
+- **Remove** puts one in the system's trash.
+
+They are in the `solo` folder among the game's own files, which Godot
+keeps here:
+
+| System | Folder |
+|---|---|
+| Windows | `%APPDATA%\Godot\app_userdata\Olive Drab` |
+| macOS | `~/Library/Application Support/Godot/app_userdata/Olive Drab` |
+| Linux | `~/.local/share/godot/app_userdata/Olive Drab` |
+
+Each is a world's folder, as
+[Run a world live](../crates/README.md#run-a-world-live) describes it, with
+a note of the client's own, `client.cfg`. The program's side of it is in
+[Run a world for one player](../crates/README.md#run-a-world-for-one-player).
+
+Started from a terminal with `-- --solo nato`, or `-- --solo russia`, after
+Godot's own options, the client starts a new day at once.
 
 ## Join a world
 
@@ -62,11 +115,11 @@ computer, and the code, and press **Join**. The address takes the usual
 port, 7820, unless it names another, such as `100.64.0.7:7900`.
 
 The server gives the client a token for the seat, which the client keeps
-on your computer, in Godot's folder for the game's own files. The join
-screen lists the seats you have taken, so you can take one again with
-**Take it again**, after the invite code has been used. If the connection
-drops, the client takes the seat again by itself. **Leave** leaves the
-world, which runs on without you.
+on your computer, among the game's own files. The first screen lists the
+seats you have taken, so you can take one again with **Take it again**,
+after the invite code has been used. If the connection drops, the client
+takes the seat again by itself. **Leave** leaves the world, which runs on
+without you.
 
 Started from a terminal with `-- --server 127.0.0.1 --invite QF7M-2KXD-9TWB`
 after Godot's own options, and `--name Alex` if you like, the client
@@ -169,8 +222,8 @@ puts the alert away.
 
 What needs you comes first: the contacts that wait for an instruction, the
 soonest at the top; then the alerts; then the other contacts. When your
-units meet the enemy without an instruction while the client's window is
-not in front, the taskbar or dock flashes.
+units meet the enemy without an instruction, or one waits for orders,
+while the client's window is not in front, the taskbar or dock flashes.
 
 ## Controls
 
@@ -204,15 +257,15 @@ client keeps both choices on your computer.
 
 ## What a world shows
 
-- Your side's units are blue rectangles, with what kind of unit it is
-  inside: a cross for infantry, an oval for tanks, both for infantry in
-  tracked carriers, with wheels for wheeled carriers, and a line on two
-  wheels for a truck column. Each is where it is now, and moves along its route
-  between the server's messages. A faded one has not come onto the map
-  yet. A pulsing orange frame means the unit is in contact; a small
-  square in its corner shows its strength once it is no longer fresh,
-  from yellow to red. A ring round the picked one shows how far its
-  weapons reach.
+- Your side's units are blue rectangles, with what kind of unit it is inside:
+  a cross for infantry, an oval for tanks, both for infantry in tracked
+  carriers, with wheels for wheeled carriers, and a line on two wheels for a
+  truck column. Each is where it is now, and moves along its route between
+  the server's messages. A faded one has not come onto the map yet, and lies
+  under those that have. A pulsing orange frame means the unit is in
+  contact; a small square in its corner shows its strength once it is no
+  longer fresh, from yellow to red. A ring round the picked one shows how
+  far its weapons reach.
 - A moving unit's route is a dashed line, from where it is to where it
   goes. The order you are writing shows as a yellow one, along the way the
   unit would take, with the time it would get there. An orange one goes to
@@ -232,9 +285,10 @@ client keeps both choices on your computer.
   who holds it, whether it is contested, and why your units on it don't
   take it, if they don't: tanks can't, nor can a unit still in a contact.
 - Across the top: the world and your seat, the world's clock, the light
-  and the weather, and how the connection stands. In a world that runs
-  faster than real time, the clock says how fast, and a time still to come
-  also says how long that is for you.
+  and the weather, and how the connection stands. Until the world begins,
+  the clock says when it does, or that it waits for its host. In a world
+  that runs faster than real time, it says how fast, and a time still to
+  come also says how long that is for you.
 - Down the right: your side's units, a card for the picked one, and your
   side's log as it comes. The list says which units are in contact, and
   which wait for orders. The card shows the steps of strength, readiness
@@ -246,7 +300,8 @@ client keeps both choices on your computer.
   both sides read is grey-blue. The buttons over the log show part of it:
   what it says of the picked unit, contacts, objectives, orders, or
   sightings of the enemy.
-- Down the top left: [the contacts and the alerts](#contacts-and-alerts).
+- Down the top left: the guide, while it is open, then
+  [the contacts and the alerts](#contacts-and-alerts).
   At the foot of the map, beside the list: the orders panel, while one of
   your units is picked.
 
@@ -277,7 +332,7 @@ export_presets.cfg         how Godot exports it for Windows, macOS and Linux
 main.tscn                  the main screen
 icon.svg                   the client's icon
 scripts/
-  main.gd                  the main screen: the map, the join screen, and a world over the map
+  main.gd                  the main screen: the map, the first screen, and a world over the map
   map/
     map_data.gd            reads the files client-map writes
     map_view.gd            the map's layers: the ground, buildings and lines
@@ -291,6 +346,8 @@ scripts/
   net/
     world_link.gd          the connection to a world server: the protocol's messages
     seat_store.gd          the seats this computer has taken, with their tokens
+    local_world.gd         a world to play alone, which the olive-drab program runs
+    solo_worlds.gd         the worlds played alone on this computer
   world/
     session.gd             taking a seat, keeping it, and taking it again when the connection drops
     world_state.gd         what the side knows, from the snapshot and each update; the clock and routes between them
@@ -301,12 +358,14 @@ scripts/
     alerts.gd              what the player should not miss, picked from the log
     log_filter.gd          the parts of the log the player can ask for
   ui/
-    join_screen.gd         the join screen
+    join_screen.gd         the first screen: play alone, or join a world
+    solo_panel.gd          playing alone, on that screen
     top_bar.gd             the bar across the top
     side_panel.gd          the units, the picked unit's card and the log, down the right
     unit_card.gd           how the picked unit stands
     step_marks.gd          the squares that show a unit's steps of strength and such
-    situation_list.gd      the contacts and the alerts, down the top left
+    situation_list.gd      the guide, the contacts and the alerts, down the top left
+    guide_card.gd          the guide there
     contact_card.gd        a contact's card there
     alert_row.gd           an alert there
     orders_panel.gd        the orders panel
@@ -322,7 +381,9 @@ tests/
   world_checks.gd          what the client makes of the server's messages, and the orders and alerts it makes
   screen_checks.gd         the text's size, the map's edges, the mouse and the keyboard, and the panels in a made-up world
   messages.gd              the messages made up for those checks
+  solo_checks.gd           playing alone, with the olive-drab program
   live_checks.gd           joining a world a server serves
+  tools.gd                 what several of the checks use
   strict.gd                makes GDScript's warnings errors, for the checks
 addons/pack_maps/          the editor plugin that puts the maps into each export
 packaging/
@@ -353,8 +414,10 @@ afterwards. The third reads the map, checks what the client works out from
 it against what the Rust side wrote, such as each objective's grid
 reference, checks what it makes of messages in the protocol's form, then
 runs the main screen for a moment, zooms and pans it, and presses its keys
-and buttons. It fails if a check fails or anything logs an error or a
-warning.
+and buttons. Then it plays alone, in a world that it has the `olive-drab`
+program make and run: it gives a first order by the guide's steps, starts
+the clock, leaves, and goes on with the world. It fails if a check fails
+or anything logs an error or a warning.
 
 The third also joins a served world when two environment variables name
 one: `OLIVE_DRAB_TEST_SERVER`, its address, and `OLIVE_DRAB_TEST_INVITE`,
@@ -367,8 +430,9 @@ holds hangs together, such as that every unit in a contact has that
 contact. Then it takes the seat again from the start of the log to
 check that what it built up is what a fresh snapshot gives, then joins
 with the main screen and gives an order from its orders panel, which the
-ended world refuses. CI serves a Sejny day for it, at an hour of world
-time each second; to do the same, see the last step of
+ended world refuses. CI serves a Sejny day for it, which begins once the
+client has its seat and runs at an hour of world time each second; to do
+the same, see the last step of
 [the client's workflow](../.github/workflows/client.yml).
 
 ## Desktop builds
@@ -383,8 +447,9 @@ crates the program is built from. The macOS client and program run on
 both kinds of Mac, and carry an ad-hoc signature, since nothing signs
 them yet. Then each package is checked on its own system: its program
 serves a Sejny day, and its client, with no window, joins it with an
-invite code. A system whose program could not be built gets no package,
-and the others still get theirs.
+invite code, then starts a day of its own to play alone. A system whose
+program could not be built gets no package, and the others still get
+theirs.
 
 To export the client yourself, write the map as above, install the
 export templates for 4.7.2 from Godot's **Editor** menu, **Manage Export

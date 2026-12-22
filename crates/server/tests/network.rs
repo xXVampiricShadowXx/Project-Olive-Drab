@@ -8,12 +8,12 @@ mod common;
 use std::collections::BTreeSet;
 use std::net::TcpStream;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{scenario_path, scratch};
-use olive_drab_server::client::{Client, Join};
-use olive_drab_server::folder::{self, JOURNAL_FILE, NewWorld, real_now};
-use olive_drab_server::protocol::{Preview, Starts, TAKES, ToClient, Unit};
+use olive_drab_server::client::{Client, Join, Seated};
+use olive_drab_server::folder::{self, JOURNAL_FILE, NewWorld, Saved, real_now};
+use olive_drab_server::protocol::{Clock, Preview, Starts, TAKES, ToClient, Unit, Update};
 use olive_drab_server::seats::Seats;
 use olive_drab_server::serve::{Save, Server, Setup};
 use olive_drab_sim::field::journal::{self, Line};
@@ -25,11 +25,17 @@ use tungstenite::{Message, WebSocket};
 /// Makes a world in `folder`, its clock begun just now, playing the
 /// Sejny contact test at a minute of world time each second.
 fn make(folder: &Path) {
+    make_to_begin(folder, Some(real_now().floor() as i64));
+}
+
+/// The same, with a clock that begins at a given moment, in seconds since
+/// 1970, or that waits for its host.
+fn make_to_begin(folder: &Path, began: Option<i64>) {
     folder::make(&NewWorld {
         scenario: &scenario_path("sejny-contact.toml"),
         folder,
         speed: 60,
-        began: real_now().floor() as i64,
+        began,
         scripted: Some(Vec::new()),
     })
     .expect("the world is made");
@@ -41,7 +47,7 @@ fn serve(folder: &Path) -> Server {
     let journal = caught.saved.journal().expect("its journal");
     Server::start(
         Setup {
-            began: caught.saved.began() as f64,
+            began: caught.saved.began().map(|t| t as f64),
             speed: caught.saved.speed(),
             world: caught.world,
             seats: Seats::load(folder).expect("its seats"),
@@ -165,21 +171,30 @@ fn ask(client: &mut Client, reference: u64, order: &OrderText) -> Result<Preview
     }
 }
 
-/// The unit, once an update shows it on its way.
-fn on_its_way(client: &mut Client, unit: &str) -> Unit {
-    loop {
-        match client.next(Duration::from_secs(10)).expect("a message") {
+/// Goes through the updates that come, for ten seconds at most, until
+/// `look` finds what it is after in one.
+fn in_an_update<T>(client: &mut Client, mut look: impl FnMut(Update) -> Option<T>) -> T {
+    let until = Instant::now() + Duration::from_secs(10);
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        match client.next(left).expect("a message") {
             Some((ToClient::Update(update), _)) => {
-                let mut units = update.units.into_iter();
-                if let Some(u) = units.find(|u| u.id == unit && u.route.is_some()) {
-                    return u;
+                if let Some(found) = look(*update) {
+                    return found;
                 }
             }
             Some((ToClient::Refused { reason }, _)) => panic!("refused: {reason}"),
-            Some(_) => {}
-            None => panic!("{unit} never set off"),
+            Some(_) | None => {}
         }
     }
+    panic!("no update had it");
+}
+
+/// The unit, once an update shows it on its way.
+fn on_its_way(client: &mut Client, unit: &str) -> Unit {
+    in_an_update(client, |update| {
+        let mut units = update.units.into_iter();
+        units.find(|u| u.id == unit && u.route.is_some())
+    })
 }
 
 /// The orders in a world's journal: the unit each is for.
@@ -406,6 +421,92 @@ fn a_seat_orders_only_its_own_units_and_the_world_saves_each_order() {
         "{:?}",
         caught.notes
     );
+}
+
+/// Serves a world in `folder` whose clock begins at `began`, or waits for
+/// its host, and takes a seat that commands N1.
+fn seated_before_the_beginning(folder: &Path, began: Option<i64>) -> (Server, Client, Seated) {
+    make_to_begin(folder, began);
+    let mut seats = Seats::default();
+    let (_, code) = seats
+        .add(Side::Nato, vec!["N1".into()], None)
+        .expect("a seat");
+    seats.save(folder).expect("saved");
+    let server = serve(folder);
+    let address = format!("ws://{}", server.addr());
+    let mut client = Client::connect(&address, "test").expect("it connects");
+    let seated = client.join(Join::Invite(code), None, 0).expect("seated");
+    (server, client, seated)
+}
+
+/// The world's clock, from the first update that says it has begun. Until
+/// then it stands at `start`.
+fn begun(client: &mut Client, start: u32) -> Clock {
+    in_an_update(client, |update| {
+        if !update.clock.begun {
+            assert_eq!(update.clock.now, start);
+        }
+        update.clock.begun.then_some(update.clock)
+    })
+}
+
+#[test]
+fn a_world_that_waits_takes_first_orders_and_begins_when_its_host_says_so() {
+    let folder = scratch("waits");
+    let (server, mut client, seated) = seated_before_the_beginning(&folder, None);
+    let start = seated.snapshot.world.start;
+    let clock = &seated.snapshot.view.clock;
+    assert_eq!(
+        (clock.now, clock.begun, clock.begins_in_s),
+        (start, false, None)
+    );
+
+    // Its first orders count from its start, however long it waits.
+    std::thread::sleep(Duration::from_millis(200));
+    let mut order = OrderText::new("N1", ActionKind::Move);
+    order.to = Some("FE 5300 9700".into());
+    client.order(1, order).expect("sent");
+    assert!(matches!(answer(&mut client), ToClient::OrderTaken { .. }));
+    let route = on_its_way(&mut client, "N1").route.expect("a route");
+    assert_eq!(route.points[0][0], f64::from(start));
+
+    let began = server.begin().expect("it begins");
+    let clock = begun(&mut client, start);
+    assert_eq!(clock.begins_in_s, None);
+    let e = server.begin().expect_err("it has begun").to_string();
+    assert_eq!(e, "the world has begun already");
+    let notes: Vec<String> = server.notes().try_iter().collect();
+    assert!(
+        notes.contains(&"The world has begun, at D1 08:00.".to_string()),
+        "{notes:?}"
+    );
+    server.stop().expect("it stops");
+
+    // The folder keeps the moment and the order, and the world plays on
+    // from them.
+    let caught = folder::catch_up(&folder, false, real_now(), false).expect("it resumes");
+    assert_eq!(caught.saved.began(), Some(began));
+    assert_eq!(saved_orders(&folder), ["N1"]);
+    assert!(caught.world.now().seconds() >= clock.now);
+}
+
+#[test]
+fn a_world_set_to_begin_later_says_when_and_its_host_can_begin_it_sooner() {
+    let folder = scratch("later");
+    let later = real_now().floor() as i64 + 3_600;
+    let (server, mut client, seated) = seated_before_the_beginning(&folder, Some(later));
+    let start = seated.snapshot.world.start;
+    let clock = &seated.snapshot.view.clock;
+    assert_eq!((clock.now, clock.begun), (start, false));
+    let left = clock.begins_in_s.expect("it says when it begins");
+    assert!((3_500..=3_600).contains(&left), "{left}");
+
+    let began = server.begin().expect("it begins now");
+    assert!(began < later);
+    begun(&mut client, start);
+    server.stop().expect("it stops");
+    let saved = Saved::open(&folder).expect("it opens");
+    assert_eq!(saved.began(), Some(began));
 }
 
 #[test]

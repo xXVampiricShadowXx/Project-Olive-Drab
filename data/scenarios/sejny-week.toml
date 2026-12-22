@@ -49,12 +49,22 @@ end = "D8 06:00"
 date = "2026-12-01"
 utc_offset = "+01:00"
 
-# Each side's ways on and off the map. A unit that `arrives` later comes
-# on by one of them, and an order to `leave` by one takes a unit off the
-# map: a formal withdrawal from the scenario.
+# Each side's `mission` is what its players read when they take their
+# seats: nothing in the engine reads it.
+#
+# Its ways are the ways on and off the map. A unit that `arrives` later
+# comes on by one of them, and an order to `leave` by one takes a unit off
+# the map: a formal withdrawal from the scenario.
 
 [sides.nato]
 name = "NATO battle group in Sejny"
+mission = """
+Hold Sejny, and every objective around it, until 06:00 on Day 8. Expect a
+Russian attack from the south-east, in waves, with fresh units behind the
+first. More of our units come on most days: from Lithuania, on national
+road 16 in the east, and from Poland, on the roads from the west. The side
+that holds every primary objective at the end, with none of them
+contested, wins."""
 
 [[sides.nato.ways]]
 name = "national road 16 east, toward Lithuania"
@@ -70,6 +80,13 @@ at = "FF 4800 0165"
 
 [sides.russia]
 name = "Russian motor rifle battalion"
+mission = """
+Take Sejny by 06:00 on Day 8. Our battalion comes onto the map along its
+south edge, between national road 16 and the south-east corner, with a
+second echelon on Day 2 and more units after it. NATO holds the town and
+every objective around it, and may get help from Lithuania in the east and
+from Poland in the west. The side that holds every primary objective at
+the end, with none of them contested, wins."""
 
 [[sides.russia.ways]]
 name = "the south edge, from national road 16 to the south-east corner"

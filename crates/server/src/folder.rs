@@ -7,7 +7,9 @@
 //! - `world.toml` names the scenario it plays, the real moment its clock
 //!   began, how many world seconds pass in each real second (1 for a
 //!   live world), and, if not every side's, whose scripted orders it
-//!   plays.
+//!   plays. A world that waits for its host to begin it names no moment
+//!   yet: its clock stands at the scenario's start until then, and its
+//!   players can take their seats and give their first orders.
 //! - `orders.jsonl` is its journal ([`olive_drab_sim::field::journal`]):
 //!   every order given while it ran, written down the moment it is
 //!   taken, and every ten minutes of world time a check on its history.
@@ -57,14 +59,51 @@ struct WorldFile {
     /// The scenario file the world plays.
     scenario: PathBuf,
     /// The real moment the scenario's start time came, as RFC 3339 text
-    /// in UTC.
-    began: String,
+    /// in UTC. Without it, the world waits for its host to begin it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    began: Option<String>,
     /// World seconds to each real second.
     speed: u32,
     /// The sides whose scripted orders the world plays. Without it,
     /// every side's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scripted: Option<Vec<Side>>,
+}
+
+impl WorldFile {
+    /// Reads a world's own file.
+    fn read(folder: &Path) -> Result<WorldFile> {
+        let path = folder.join(WORLD_FILE);
+        let text = std::fs::read_to_string(&path).map_err(|e| {
+            Error::new(format!(
+                "could not read {}: {e}. Is {} a world's folder? Make one with `olive-drab world new`.",
+                path.display(),
+                folder.display()
+            ))
+        })?;
+        toml::from_str(&text).map_err(|e| Error::new(format!("{}: {e}", path.display())))
+    }
+
+    /// Writes it whole, in place of the old one if there is one.
+    fn write(&self, folder: &Path) -> Result<()> {
+        let from = match &self.began {
+            Some(_) => "from the real moment `began` on",
+            None => "once its host begins it",
+        };
+        let scripted = match &self.scripted {
+            Some(_) => "\n# `scripted` names the sides whose scripted orders it plays.",
+            None => "",
+        };
+        let text = format!(
+            "# An Olive Drab world, made by `olive-drab`. It plays the scenario named\n\
+             # here {from}, `speed` world seconds\n\
+             # to each real second. orders.jsonl beside it is its journal: every order\n\
+             # given while it ran, and checks on its history.{scripted}\n\
+             {}",
+            toml::to_string(self).map_err(|e| Error::new(e.to_string()))?
+        );
+        replace(&folder.join(WORLD_FILE), &text)
+    }
 }
 
 /// How the journal file ends.
@@ -83,8 +122,9 @@ pub enum Tail {
 pub struct Saved {
     folder: PathBuf,
     file: WorldFile,
-    /// When the scenario's start time came, in seconds since 1970 (UTC).
-    began: i64,
+    /// When the scenario's start time came, in seconds since 1970 (UTC),
+    /// if the world does not wait for its host to begin it.
+    began: Option<i64>,
     lines: Vec<Line>,
     tail: Tail,
 }
@@ -93,16 +133,12 @@ impl Saved {
     /// Opens a world's folder: its file and its journal.
     pub fn open(folder: &Path) -> Result<Saved> {
         let path = folder.join(WORLD_FILE);
-        let text = std::fs::read_to_string(&path).map_err(|e| {
-            Error::new(format!(
-                "could not read {}: {e}. Is {} a world's folder? Make one with `olive-drab world new`.",
-                path.display(),
-                folder.display()
-            ))
-        })?;
-        let file: WorldFile =
-            toml::from_str(&text).map_err(|e| Error::new(format!("{}: {e}", path.display())))?;
-        let began = parse_utc(&file.began)
+        let file = WorldFile::read(folder)?;
+        let began = file
+            .began
+            .as_deref()
+            .map(parse_utc)
+            .transpose()
             .map_err(|e| Error::new(format!("{}: began: {e}", path.display())))?;
         if file.speed == 0 {
             return Err(Error::new(format!(
@@ -146,9 +182,40 @@ impl Saved {
         self.file.speed
     }
 
-    /// When the scenario's start time came, in seconds since 1970 (UTC).
-    pub fn began(&self) -> i64 {
+    /// When the scenario's start time came, in seconds since 1970 (UTC),
+    /// or `None` for a world that waits for its host to begin it.
+    pub fn began(&self) -> Option<i64> {
         self.began
+    }
+
+    /// Begins the world's clock at `began`, in seconds since 1970, and
+    /// writes that down.
+    pub fn begin(&mut self, began: i64) -> Result<()> {
+        begin(&self.folder, began)?;
+        self.file.began = Some(format_utc(began));
+        self.began = Some(began);
+        Ok(())
+    }
+
+    /// Has the world play its scenario from where its file is now, and
+    /// writes that down if it moved. A file with another name is another
+    /// scenario, and an error.
+    pub fn plays_from(&mut self, scenario: &Path) -> Result<()> {
+        let path = absolute(scenario)?;
+        if path == self.file.scenario {
+            return Ok(());
+        }
+        let name = |p: &Path| p.file_name().unwrap_or(p.as_os_str()).display().to_string();
+        if path.file_name() != self.file.scenario.file_name() {
+            return Err(Error::new(format!(
+                "{} plays {}, not {}",
+                self.folder.display(),
+                name(&self.file.scenario),
+                name(&path)
+            )));
+        }
+        self.file.scenario = path;
+        self.file.write(&self.folder)
     }
 
     /// The sides whose scripted orders the world plays: `None` for every
@@ -165,7 +232,8 @@ impl Saved {
     /// The world's clock at a real moment, in seconds since 1970: from
     /// the scenario's start, never past its end.
     pub fn world_time(&self, scenario: &Scenario, real: f64) -> Time {
-        world_time(scenario, self.began as f64, self.file.speed, real)
+        let began = self.began.map(|t| t as f64);
+        world_time(scenario, began, self.file.speed, real)
     }
 
     /// Loads the world's scenario, with only the scripted orders the
@@ -183,10 +251,17 @@ impl Saved {
     pub fn resume(&self, accept_changes: bool) -> Result<(World, Replayed)> {
         let mut world = World::from_scenario(self.scenario()?);
         let replayed = journal::replay(&mut world, &self.lines, accept_changes).map_err(|e| {
-            Error::new(format!(
-                "{}: {e}. To carry on with its orders as the world now plays them, give --accept-changes.",
-                self.folder.join(JOURNAL_FILE).display()
-            ))
+            let changed_history = e.is_changed_history();
+            let and_then = if changed_history {
+                ". To carry on with its orders as the world now plays them, give --accept-changes."
+            } else {
+                ""
+            };
+            let journal = self.folder.join(JOURNAL_FILE);
+            Error {
+                changed_history,
+                ..Error::new(format!("{}: {e}{and_then}", journal.display()))
+            }
         })?;
         Ok((world, replayed))
     }
@@ -238,9 +313,10 @@ impl Saved {
 
 /// The world's clock at a real moment, in seconds since 1970, for a world
 /// whose clock began at `began` and runs `speed` world seconds to each
-/// real second: from the scenario's start, never past its end.
-pub fn world_time(scenario: &Scenario, began: f64, speed: u32, real: f64) -> Time {
-    let elapsed = ((real - began) * f64::from(speed)).floor();
+/// real second: from the scenario's start, never past its end. Without a
+/// beginning, it stands at the start.
+pub fn world_time(scenario: &Scenario, began: Option<f64>, speed: u32, real: f64) -> Time {
+    let elapsed = began.map_or(0.0, |began| ((real - began) * f64::from(speed)).floor());
     let span = scenario.end.seconds_since(scenario.start);
     let seconds = if elapsed <= 0.0 {
         0
@@ -248,6 +324,31 @@ pub fn world_time(scenario: &Scenario, began: f64, speed: u32, real: f64) -> Tim
         elapsed.min(f64::from(span)) as u32
     };
     scenario.start.plus_seconds(seconds)
+}
+
+/// How long a world lasts from its beginning, in whole real seconds, at
+/// `speed` world seconds to each of them.
+pub fn lasts_s(scenario: &Scenario, speed: u32) -> i64 {
+    let span = scenario.end.seconds_since(scenario.start);
+    i64::from(span.div_ceil(speed))
+}
+
+/// Begins the clock of a world that waits, at `began`, in seconds since
+/// 1970, and writes that into its folder. A world told to begin later
+/// begins then instead. One that has begun stays as it is, and it is an
+/// error to ask.
+pub fn begin(folder: &Path, began: i64) -> Result<()> {
+    let mut file = WorldFile::read(folder)?;
+    if let Some(old) = &file.began {
+        let old = parse_utc(old).map_err(|e| {
+            Error::new(format!("{}: began: {e}", folder.join(WORLD_FILE).display()))
+        })?;
+        if old <= began {
+            return Err(Error::new("the world has begun already"));
+        }
+    }
+    file.began = Some(format_utc(began));
+    file.write(folder)
 }
 
 /// Drops the scripted orders of every side but `sides`, so that players
@@ -379,8 +480,9 @@ pub struct NewWorld<'a> {
     pub folder: &'a Path,
     /// World seconds to each real second.
     pub speed: u32,
-    /// When the scenario's start time comes, in seconds since 1970.
-    pub began: i64,
+    /// When the scenario's start time comes, in seconds since 1970, or
+    /// `None` for a world that waits for its host to begin it.
+    pub began: Option<i64>,
     /// The sides whose scripted orders the world plays: `None` for every
     /// side's.
     pub scripted: Option<Vec<Side>>,
@@ -398,8 +500,7 @@ pub fn make(new: &NewWorld) -> Result<Scenario> {
     if new.speed == 0 {
         return Err(Error::new("a world's speed must be at least 1"));
     }
-    let scenario_path = std::path::absolute(new.scenario)
-        .map_err(|e| Error::new(format!("could not find {}: {e}", new.scenario.display())))?;
+    let scenario_path = absolute(new.scenario)?;
     let text = std::fs::read_to_string(&scenario_path)
         .map_err(|e| Error::new(format!("could not read {}: {e}", scenario_path.display())))?;
     if !is_terrain_scenario(&text) {
@@ -411,28 +512,21 @@ pub fn make(new: &NewWorld) -> Result<Scenario> {
     let scenario = Scenario::load(&scenario_path)?;
     let file = WorldFile {
         scenario: scenario_path,
-        began: format_utc(new.began),
+        began: new.began.map(format_utc),
         speed: new.speed,
         scripted: new.scripted.clone(),
     };
     std::fs::create_dir_all(new.folder)
         .map_err(|e| Error::new(format!("could not make {}: {e}", new.folder.display())))?;
-    let scripted = match &new.scripted {
-        Some(_) => "\n# `scripted` names the sides whose scripted orders it plays.",
-        None => "",
-    };
-    let text = format!(
-        "# An Olive Drab world, made by `olive-drab world new`. It plays the\n\
-         # scenario named here from the real moment `began` on, `speed` world\n\
-         # seconds to each real second. orders.jsonl beside it is its journal:\n\
-         # every order given while it ran, and checks on its history.{scripted}\n\
-         {}",
-        toml::to_string(&file).map_err(|e| Error::new(e.to_string()))?
-    );
-    std::fs::write(&path, text)
-        .map_err(|e| Error::new(format!("could not write {}: {e}", path.display())))?;
+    file.write(new.folder)?;
     File::create(new.folder.join(JOURNAL_FILE))?;
     Ok(scenario)
+}
+
+/// A path as it holds from any folder.
+fn absolute(path: &Path) -> Result<PathBuf> {
+    std::path::absolute(path)
+        .map_err(|e| Error::new(format!("could not find {}: {e}", path.display())))
 }
 
 /// A world opened and caught up to a real moment.
@@ -631,10 +725,65 @@ mod tests {
         assert_eq!(format_utc(-1), "1969-12-31T23:59:59Z");
     }
 
+    /// A scenario of the repository's.
+    fn scenario(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../data/scenarios")
+            .join(name)
+    }
+
+    #[test]
+    fn a_world_waits_until_it_is_begun_and_keeps_the_moment() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/test-scratch/server/folder-waits");
+        let _ = std::fs::remove_dir_all(&folder);
+        let made = make(&NewWorld {
+            scenario: &scenario("sejny-movement.toml"),
+            folder: &folder,
+            speed: 10,
+            began: None,
+            scripted: None,
+        })
+        .expect("the world is made");
+        let mut saved = Saved::open(&folder).expect("it opens");
+        assert_eq!(saved.began(), None);
+        assert_eq!(saved.world_time(&made, real_now()), made.start);
+
+        saved.begin(1_800_000_000).expect("it begins");
+        assert_eq!(
+            saved.world_time(&made, 1_800_000_001.5),
+            made.start.plus_seconds(15)
+        );
+        let again = Saved::open(&folder).expect("it opens again");
+        assert_eq!(again.began(), Some(1_800_000_000));
+        // Begun at that moment, it can't begin again after it. Seen from
+        // before, it had yet to begin, and can begin sooner.
+        let e = begin(&folder, 1_800_000_000).expect_err("it has begun");
+        assert_eq!(e.to_string(), "the world has begun already");
+        begin(&folder, 1_799_999_000).expect("it begins sooner");
+
+        // The scenario's file can move, but not turn into another.
+        let mut saved = Saved::open(&folder).expect("it opens");
+        assert_eq!(saved.began(), Some(1_799_999_000));
+        let moved = scenario("../scenarios/sejny-movement.toml");
+        saved.plays_from(&moved).expect("written down");
+        let mut saved = Saved::open(&folder).expect("it opens");
+        assert_eq!(saved.file.scenario, moved);
+        assert_eq!(saved.began(), Some(1_799_999_000));
+        assert_eq!(saved.scenario().expect("it loads").name, made.name);
+        let e = saved
+            .plays_from(&scenario("sejny-contact.toml"))
+            .expect_err("another scenario");
+        assert!(
+            e.to_string()
+                .ends_with(" plays sejny-movement.toml, not sejny-contact.toml"),
+            "{e}"
+        );
+    }
+
     #[test]
     fn a_world_can_play_only_some_sides_scripts() {
-        let path =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/scenarios/sejny-day.toml");
+        let path = scenario("sejny-day.toml");
         let load = || Scenario::load(&path).expect("it loads");
         let scenario = load();
         let of = |s: &Scenario, side: Side| {

@@ -47,6 +47,14 @@ var view_rect := Rect2():
 		view_rect = value
 		_on_resized()
 
+## The height of the strip at the foot of the view, in screen pixels, that
+## has the scale bar and the map's credit written over the map. What is to
+## show clear of the panels shows above it, and so does the whole map.
+var foot_px := 0.0:
+	set(value):
+		foot_px = value
+		_on_resized()
+
 ## The parts of the screen that panels over the map cover, such as the
 ## orders panel's. The view may go further past the map's edges while
 ## there are any, so that whatever lies under them can be moved out from
@@ -97,14 +105,14 @@ func show_all() -> void:
 	_target_zoom = z
 	var part := clear_rect()
 	if part.size.x < map_size.x * z or part.size.y < map_size.y * z:
-		part = visible_rect()
+		part = _above_foot()
 	position = map_size / 2.0 + _offset(part)
 	_moved()
 
 
 ## The zoom at which the whole map fits in the view, with a margin.
 func least_zoom() -> float:
-	var view := visible_rect().size
+	var view := _above_foot().size
 	if map_size.x <= 0.0 or map_size.y <= 0.0 or view.x <= 0.0 or view.y <= 0.0:
 		return 1.0
 	return minf(view.x / map_size.x, view.y / map_size.y) * 0.95
@@ -117,9 +125,16 @@ func visible_rect() -> Rect2:
 	return view_rect.intersection(screen) if view_rect.has_area() else screen
 
 
-## The biggest part of the view that no panel covers.
-func clear_rect() -> Rect2:
+## The part of the view above its foot.
+func _above_foot() -> Rect2:
 	var view := visible_rect()
+	view.size.y = maxf(view.size.y - foot_px, 0.0)
+	return view
+
+
+## The biggest part of the view, above its foot, that no panel covers.
+func clear_rect() -> Rect2:
+	var view := _above_foot()
 	if _clear_for != [view, covered]:
 		_clear_for = [view, covered.duplicate()]
 		_clear = Rect2()
@@ -129,10 +144,10 @@ func clear_rect() -> Rect2:
 	return _clear
 
 
-## Parts of the view that no panel covers: each as big as the edges of the
-## view and the panels allow, among smaller ones.
+## Parts of the view, above its foot, that no panel covers: each as big as
+## the edges of the view and the panels allow, among smaller ones.
 func _clear_parts() -> Array[Rect2]:
-	var view := visible_rect()
+	var view := _above_foot()
 	var over: Array[Rect2] = []
 	var xs: Array[float] = [view.position.x, view.end.x]
 	var ys: Array[float] = [view.position.y, view.end.y]
@@ -214,7 +229,7 @@ func frame_part(part: Rect2, most_px_per_m: float) -> void:
 ## a unit's symbol round it.
 func shows(world: Vector2) -> bool:
 	var at := world_to_screen(world)
-	if not visible_rect().grow(-CLEAR_PX).has_point(at):
+	if not _above_foot().grow(-CLEAR_PX).has_point(at):
 		return false
 	return not covered.any(func(panel: Rect2) -> bool: return panel.grow(CLEAR_PX).has_point(at))
 
@@ -343,8 +358,8 @@ func _press(button: InputEventMouseButton) -> void:
 ## After the view moved or zoomed: keeps the view on the map, however far
 ## it is dragged, moves the view at once, and says so.
 func _moved() -> void:
-	# While a panel covers part of the view, either the whole view or the
-	# part left clear keeps to the map's edges, whichever asks for less.
+	# Either the whole view or the part clear of its foot and the panels
+	# keeps to the map's edges, whichever asks for less.
 	var whole := _kept_on_map(position, visible_rect())
 	var clear := _kept_on_map(position, clear_rect())
 	for axis in 2:

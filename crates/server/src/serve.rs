@@ -53,10 +53,10 @@ use tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
 
 use crate::client::waited;
-use crate::folder::{Journal, next_check_after, real_now, world_time};
+use crate::folder::{self, Journal, next_check_after, real_now, world_time};
 use crate::protocol::{PROTOCOL, Preview, SeatInfo, TAKES, ToClient, ToServer};
 use crate::seats::{Seat, Seats};
-use crate::view::Feed;
+use crate::view::{Begins, Feed, Pace};
 use crate::{Error, Result};
 
 /// The port a server listens on unless told otherwise.
@@ -89,8 +89,10 @@ const PREVIEWS_PER_SECOND: f64 = 5.0;
 pub struct Setup {
     /// The world, caught up to now.
     pub world: World,
-    /// When the scenario's start time came, in seconds since 1970.
-    pub began: f64,
+    /// When the scenario's start time came, or comes, in seconds since
+    /// 1970. Without it, the world stands at its start until
+    /// [`Server::begin`].
+    pub began: Option<f64>,
     /// World seconds to each real second.
     pub speed: u32,
     pub seats: Seats,
@@ -163,6 +165,9 @@ enum Request {
     Reopen {
         name: String,
         reply: Sender<Result<String>>,
+    },
+    Begin {
+        reply: Sender<Result<i64>>,
     },
     Stop,
 }
@@ -281,6 +286,16 @@ impl Server {
             name: name.to_string(),
             reply,
         })?;
+        answer.recv().map_err(|_| stopped())?
+    }
+
+    /// Begins the clock of a world that waits for it, or that was to begin
+    /// by itself later, and returns the moment it starts, in seconds since
+    /// 1970: within a second from now. It is an error once the world has
+    /// begun.
+    pub fn begin(&self) -> Result<i64> {
+        let (reply, answer) = mpsc::channel();
+        self.ask(Request::Begin { reply })?;
         answer.recv().map_err(|_| stopped())?
     }
 
@@ -657,7 +672,11 @@ fn not_the_seats(seat: &Seat, order: &OrderText) -> Option<String> {
 /// The world's thread.
 struct Live {
     world: World,
-    began: f64,
+    /// When the scenario's start time came, or comes, in seconds since
+    /// 1970, unless the world waits for its host.
+    began: Option<f64>,
+    /// Whether the host was told that it has begun, or knew.
+    begun: bool,
     speed: u32,
     seats: Seats,
     save: Option<Save>,
@@ -676,6 +695,7 @@ impl Live {
         Live {
             world: setup.world,
             began: setup.began,
+            begun: setup.began.is_some_and(|t| t <= real_now()),
             speed: setup.speed,
             seats: setup.seats,
             save: setup.save,
@@ -727,6 +747,34 @@ impl Live {
         self.world.advance_to(to);
     }
 
+    /// How the world runs against the real clock now.
+    fn pace(&self) -> Pace {
+        let begins = match self.began.map(|t| t - real_now()) {
+            None => Begins::OnceToldTo,
+            Some(left) if left > 0.0 => Begins::In(left.ceil() as u32),
+            Some(_) => Begins::Begun,
+        };
+        Pace {
+            speed: self.speed,
+            begins,
+        }
+    }
+
+    /// Begins the world's clock on the next whole second, which is how
+    /// finely the world's folder keeps the moment, so that no part of the
+    /// first second is lost.
+    fn begin(&mut self) -> Result<i64> {
+        let began = real_now().ceil();
+        if self.began.is_some_and(|t| t <= began) {
+            return Err(Error::new("the world has begun already"));
+        }
+        if let Some(save) = &self.save {
+            folder::begin(&save.folder, began as i64)?;
+        }
+        self.began = Some(began);
+        Ok(began as i64)
+    }
+
     /// Writes a check on the world's history into the journal, and says
     /// what is stuck in the world, each thing once.
     fn check(&mut self) -> Result<()> {
@@ -747,6 +795,13 @@ impl Live {
     /// seat what changed.
     fn tick(&mut self) -> Result<()> {
         self.advance();
+        if !self.begun && self.pace().begins == Begins::Begun {
+            self.begun = true;
+            self.note(format!(
+                "The world has begun, at {}.",
+                clock::format(self.world.start())
+            ));
+        }
         if self.world.now() >= self.next_check {
             self.check()?;
             self.next_check = next_check_after(self.world.now());
@@ -767,12 +822,13 @@ impl Live {
     /// heard nothing for a while.
     fn send_updates(&mut self) {
         let now = Instant::now();
+        let pace = self.pace();
         let mut gone = Vec::new();
         for (id, conn) in &mut self.conns {
-            let update = match conn.feed.update(&self.world) {
+            let update = match conn.feed.update(&self.world, pace) {
                 Some(update) => Some(update),
                 None if now.duration_since(conn.last_sent) >= HEARTBEAT => {
-                    Some(conn.feed.heartbeat(&self.world))
+                    Some(conn.feed.heartbeat(&self.world, pace))
                 }
                 None => None,
             };
@@ -839,6 +895,10 @@ impl Live {
             }
             Request::Reopen { name, reply } => {
                 let done = self.reopen(&name);
+                let _ = reply.send(done);
+            }
+            Request::Begin { reply } => {
+                let done = self.begin();
                 let _ = reply.send(done);
             }
             Request::Stop => unreachable!("the loop stops first"),
@@ -924,7 +984,7 @@ impl Live {
         self.advance();
         let s = &self.seats.seats[seat];
         let mut feed = Feed::new(s.side);
-        let snapshot = feed.snapshot(&self.world, self.speed, log_after);
+        let snapshot = feed.snapshot(&self.world, self.pace(), log_after);
         let info = SeatInfo {
             name: s.name.clone(),
             side: s.side,

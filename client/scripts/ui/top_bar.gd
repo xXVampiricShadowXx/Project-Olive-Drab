@@ -2,26 +2,35 @@
 ## The bar across the top of the screen. In a world: the world and the
 ## seat, the world's clock, running on between the server's updates, how
 ## fast it runs when that is not real time, the light and the weather,
-## how the connection stands, and a button to leave. With the map alone:
-## the map's name, and a button to join a world. Either way, the
-## display's menu.
+## how the connection stands, and buttons to open the guide and to leave.
+## In a world of the player's own that has not begun, a button starts its
+## clock. With the map alone: the map's name, and a button to go back.
+## Either way, the display's menu.
 class_name TopBar
 extends PanelContainer
 
-## The player pressed the bar's button: Leave in a world, Join a world
-## with the map alone.
+## The player pressed the bar's button: Leave in a world, Back with the
+## map alone.
 signal button_pressed
+## The player starts the clock of their own world.
+signal begin_pressed
+## The player opens the guide, or closes it.
+signal guide_pressed
 
 const HEIGHT := 48.0
 
 var state: WorldState
 ## The display's menu, for the main screen to give its settings.
 var display: DisplayMenu
+## Whether the player is the world's host, who starts its clock.
+var _hosts := false
 var _title: Label
 var _clock: Label
+var _begin: Button
 var _light: Label
 var _weather: Label
 var _status: Label
+var _guide: Button
 var _button: Button
 
 
@@ -41,6 +50,10 @@ func _ready() -> void:
 	add_child(row)
 	_title = _part(row, Look.BODY, Look.TEXT, 3.0)
 	_clock = _part(row, 22, Look.TEXT)
+	_begin = Look.button("Start the clock", "From then on the world runs in real time, and nothing stops it.")
+	Look.make_main(_begin)
+	_begin.pressed.connect(_on_begin)
+	row.add_child(_begin)
 	_light = _part(row, Look.BODY, Look.TEXT)
 	_weather = _part(row, Look.BODY, Look.TEXT)
 	_status = _part(row, Look.SMALL, Look.DIM, 2.0)
@@ -48,6 +61,9 @@ func _ready() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 6)
 	row.add_child(buttons)
+	_guide = Look.button("Guide", "Your side's mission, and how to give a first order.")
+	_guide.pressed.connect(guide_pressed.emit)
+	buttons.add_child(_guide)
 	display = DisplayMenu.new()
 	buttons.add_child(display)
 	_button = Look.button("")
@@ -56,12 +72,16 @@ func _ready() -> void:
 	show_map_only("")
 
 
-## Shows a world, and the seat in it.
-func show_world(world_state: WorldState, world_name: String) -> void:
+## Shows a world, and the seat in it. Its `hosts` is whether the player is
+## the one to start its clock.
+func show_world(world_state: WorldState, world_name: String, hosts := false) -> void:
 	state = world_state
+	_hosts = hosts
 	var side_name := str(state.side.get("name", MapStyle.side_name(state.side_id())))
 	_title.text = "%s: %s, %s" % [world_name, state.seat.get("name", ""), side_name]
 	_title.tooltip_text = _title.text
+	_begin.disabled = false
+	_guide.show()
 	_button.text = "Leave"
 	refresh()
 
@@ -73,7 +93,9 @@ func show_map_only(map_name: String) -> void:
 	_title.tooltip_text = ""
 	for label in [_clock, _light, _weather, _status]:
 		(label as Label).text = ""
-	_button.text = "Join a world"
+	_begin.hide()
+	_guide.hide()
+	_button.text = "Back"
 
 
 ## Says how the connection stands.
@@ -91,18 +113,37 @@ func refresh() -> void:
 	_process(0.0)
 
 
+## What the clock says, for checks.
+func clock_text() -> String:
+	return _clock.text
+
+
 func _process(_delta: float) -> void:
 	if state == null or not state.has_world():
 		return
-	var now := state.now(Time.get_ticks_msec())
+	var at_ms := Time.get_ticks_msec()
+	var now := state.now(at_ms)
 	var text := WorldState.time_text(now, true)
 	var speed := float(state.world.get("speed", 1))
+	_begin.visible = _hosts and not state.begun()
 	if state.clock.get("ended", false) or now >= float(state.world.get("end", INF)):
 		text = "Ended at %s" % WorldState.time_text(now)
+	elif not state.begun():
+		text = WorldState.time_text(now)
+		if state.begins_in(at_ms) >= 0.0:
+			text += ", begins in %s" % WorldState.span_text(state.begins_in(at_ms))
+		elif not _hosts:
+			text += ", waits for its host to begin"
 	elif speed != 1.0:
 		text += "  ×%d" % int(speed)
 	if _clock.text != text:
 		_clock.text = text
+
+
+## Once is enough: the button waits for the clock to start.
+func _on_begin() -> void:
+	_begin.disabled = true
+	begin_pressed.emit()
 
 
 ## A label in the bar. One with a share of the room left over takes that

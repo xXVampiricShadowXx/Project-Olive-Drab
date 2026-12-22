@@ -6,17 +6,37 @@ use std::path::Path;
 
 /// An error with a plain-language message, such as a bad scenario file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Error(String);
+pub struct Error {
+    message: String,
+    changed_history: bool,
+}
 
 impl Error {
     pub fn new(message: impl Into<String>) -> Self {
-        Error(message.into())
+        Error {
+            message: message.into(),
+            changed_history: false,
+        }
+    }
+
+    /// The error for a world whose journal no longer plays out as it did.
+    pub fn changed_history(message: impl Into<String>) -> Self {
+        Error {
+            message: message.into(),
+            changed_history: true,
+        }
+    }
+
+    /// Whether a world's history changed since it ran, which whoever opens
+    /// the world can accept: see [`crate::field::journal::replay`].
+    pub fn is_changed_history(&self) -> bool {
+        self.changed_history
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.message)
     }
 }
 
@@ -24,7 +44,7 @@ impl std::error::Error for Error {}
 
 impl From<olive_drab_terrain::Error> for Error {
     fn from(e: olive_drab_terrain::Error) -> Self {
-        Error(e.to_string())
+        Error::new(e.to_string())
     }
 }
 

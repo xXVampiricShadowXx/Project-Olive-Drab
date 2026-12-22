@@ -112,6 +112,12 @@ static func make_main(made: Button) -> void:
 	made.add_theme_stylebox_override("hover", _button_box(BUTTON_CHOSEN.lightened(0.12)))
 
 
+## Makes a button like the others again, after [method make_main].
+static func make_plain(made: Button) -> void:
+	made.remove_theme_stylebox_override("normal")
+	made.remove_theme_stylebox_override("hover")
+
+
 ## Makes a button small, for a row of choices beside something bigger.
 static func make_small(made: Button) -> void:
 	made.add_theme_font_size_override("font_size", SMALL)

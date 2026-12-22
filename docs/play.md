@@ -1,20 +1,18 @@
 # Play a Sejny day
 
-The desktop builds hold what you need to play Olive Drab on your own
-computer: the **client**, which shows the war as your side knows it and
-takes your orders, and **olive-drab**, the program that makes a world and
-serves it to its players. This guide plays a Sejny day as NATO, against
-the scenario's scripted Russian attack, with the world and the client on
-one computer.
+This guide gets Olive Drab running on your own computer, and takes you
+through a day at Sejny, a small Polish town near Lithuania that NATO holds
+and Russia attacks. You command one side, and the other follows the
+scenario's script. A friend can command it instead: see
+[Play against a friend](#play-against-a-friend).
 
 Olive Drab is an early prototype. The day is a test of the engine on the
 real map of Sejny, and many of its numbers are placeholders.
 
 ## Get the build
 
-Each change to the project's `main` branch builds the client and the
-program for Windows, macOS and Linux. To download them, sign in to
-GitHub, open the
+Each change to the project's `main` branch builds the game for Windows,
+macOS and Linux. To download it, sign in to GitHub, open the
 [Desktop builds](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/actions/workflows/builds.yml?query=branch%3Amain)
 runs, pick the newest, and download your system's build from its
 **Artifacts**:
@@ -25,8 +23,8 @@ runs, pick the newest, and download your system's build from its
 | macOS 13 or later, or 11 or later on an Intel Mac | `olive-drab-macos.zip` |
 | Linux on a 64-bit Intel or AMD processor | `olive-drab-linux.tar.gz` |
 
-Unpack it wherever you like, and leave the folder there while you play:
-a world remembers where its scenario is.
+Unpack it wherever you like, and keep what is in the folder together: the
+game finds the rest of its files there.
 
 The builds are not signed, so your system warns about them at first:
 
@@ -39,77 +37,60 @@ The builds are not signed, so your system warns about them at first:
 
 ## What's in it
 
-- **Olive Drab**: the client. It is `Olive Drab.exe` on Windows,
+- **Olive Drab**: the client, which shows the war as your side knows it
+  and takes your orders. It is `Olive Drab.exe` on Windows,
   `Olive Drab.app` on macOS and `Olive Drab.x86_64` on Linux. On Windows
-  and Linux, the `.pck` file beside it holds the game's files.
-- **olive-drab**: the program that makes, runs and serves worlds. You give
-  it commands in a terminal.
+  and Linux, the `.pck` file beside it holds its map and pictures.
+- **olive-drab**: the program that runs a world. The client starts it for
+  you when you play alone. To play with a friend, you give it commands in
+  a terminal.
 - `data`: the Sejny map, the rules and the scenarios the program plays.
 - `README.md`: this guide. `SOURCE.txt` says which version of the source
   code the build was made from, and where it is.
 - `licenses`: Olive Drab's licenses, and those of what it is built with.
 
-## Make a world and serve it
+## Start a day
 
-Open a terminal in the `olive-drab` folder:
+Start the client: double-click **Olive Drab**. Under **Play alone**,
+choose your side, **NATO** or **Russia**, and press **Start a new day**.
 
-- **Windows**: right-click the folder and choose **Open in Terminal**. On
-  Windows 10, hold Shift as you right-click it, and choose **Open
-  PowerShell window here**.
-- **macOS**: open Terminal, type `cd` and a space, drag the folder onto
-  the window, and press Return.
-- **Linux**: open a terminal and change to the folder.
+The map opens with your side's units and what it knows of the enemy. The
+clock stands at 08:00 and waits for you, so take your time. A guide at the
+top left of the map takes you through a first order, a step at a time:
+your side's mission, how to look around, and how to pick a unit, say where
+it goes and what it does when it meets the enemy, and send the order.
+**Skip** goes past a step, and the **Guide** button at the top opens the
+guide again later.
 
-Then make a world that plays the scenario *Sejny, a whole day*, add a
-seat in it for yourself on NATO's side, and serve it:
+Once your units have their first orders, press **Start the clock**, at the
+top. From then on the world runs in real time until 22:00, fourteen hours
+later, and nothing stops it.
 
-```sh
-./olive-drab world new data/scenarios/sejny-day.toml worlds/sejny --script russia
-./olive-drab world invite worlds/sejny nato
-./olive-drab world serve worlds/sejny
-```
+**Expect to wait.** A march takes as long as it would in the field, and a
+fight comes to an exchange only every 30 minutes, or every 15 at close
+quarters. You need not watch it all. Leave the client open behind your
+other windows: its button on the taskbar, or its icon in the Dock, calls
+you when one of your units meets the enemy without an instruction for it,
+or waits for orders.
 
-On Windows, write `.\olive-drab` for `./olive-drab`.
-
-- `world new` makes the world in the folder `worlds/sejny`. Its clock
-  reads 08:00 on the first day, D1, as you make it, and runs a second each
-  second until 22:00, fourteen hours later. `--script russia` plays the
-  scenario's Russian attack, so the enemy moves by itself, and leaves
-  NATO's units to you.
-- `world invite` adds a seat with all of NATO's units, and prints its
-  invite code, such as `QF7M-2KXD-9TWB`.
-- `world serve` runs the world and serves it. Leave its window open while
-  you play. It says who joins and who leaves, and nothing of what happens
-  in the world. Type `quit` there to stop it.
-
-To start the day later, give `world new` the moment its 08:00 comes, with
-your time zone's offset from UTC: `--begins 2026-12-12T08:00:00-08:00`
-starts it at 8 in the morning of 12 December, Pacific time. To play it in
-less time, `--speed 2` runs two seconds of the world each real second, so
-the day takes seven hours.
-
-## Join it
-
-Start the client: double-click it. On its join screen, write `127.0.0.1`
-as the **Server**, which means your own computer, then the **Invite
-code**, and **Your name** if you like, and press **Join**. The map fills
-with your side's units and what it knows of the enemy.
-
-If the text is too small or too big, **Display** sets its size, and takes
-the whole screen if you like. `F11` or Alt + Enter takes the whole screen
-too, and gives it back.
-
-A code works once. The client keeps the seat it took, so next time the
-join screen lists it: **Take it again** joins at once.
+If the text is too small or too big, **Display**, at the top right, sets
+its size, and takes the whole screen if you like. `F11` or Alt + Enter
+takes the whole screen too, and gives it back.
 
 ## Play
 
-You command a NATO battle group that holds Sejny and every objective
-around it. The forward companies of a Russian motor rifle battalion come
-from the south-east, in three waves through the day, and help reaches
-you from Lithuania to the east and from Poland to the west. At 22:00
-the day ends. A side that then holds every primary objective, with none
-of them contested, wins.
+You command every unit of your side:
+
+- **NATO** is a battle group that holds Sejny and every objective around
+  it. The enemy comes from the south-east, in three waves through the day,
+  and help reaches you from Lithuania in the east and from Poland in the
+  west.
+- **Russia** is the forward companies of a motor rifle battalion. Four
+  platoons stand on the south edge of the map at 08:00, and the others
+  come at 10:00 and 13:00.
+
+At 22:00 the day ends. A side that then holds every primary objective,
+with none of them contested, wins.
 
 - **Look around.** Drag with the left mouse button to move the map, and
   turn the mouse wheel to zoom. `Home` shows the whole map. Point at
@@ -153,51 +134,91 @@ says more about orders, alerts and what the map shows.
 
 ## Stop, and come back
 
-The world never pauses. Close the client whenever you like: your units go
-on with their orders, and the enemy goes on with its attack. When you
-start the client again, **Take it again** puts you back in your seat.
+The world never pauses. Press **Leave**, or close the client, whenever you
+like: your units go on with their orders, and the enemy goes on with its
+attack. The first screen lists your worlds, and says when each one ends:
 
-Stopping the server does not stop the world either: its clock runs on.
-`./olive-drab world serve worlds/sejny` catches it up, with all that
-happened meanwhile, and serves it again.
+- **Go on** takes you back, once the world has caught up with all that
+  happened meanwhile.
+- **Look back** opens a world whose day is over, as it ended. Your side's
+  log gives the result.
+- **Remove** puts a world in your system's trash.
 
-When the day ends, the client's clock says so, and your side's log gives
-the result. To play again, make a new world in another folder, such as
-`worlds/sejny-2`.
+**Start a new day** adds another world, and the older ones run on. The
+client keeps them all apart from the folder you unpacked, so a newer build
+lists them too.
 
 ## Play against a friend
 
-A friend can command Russia in place of the script. Make the world with
-none of the scenario's scripted orders, invite each side, and serve it to
-other computers too:
+A friend can command the other side in place of the script. One of you,
+the host, runs the world in a terminal, and both of you join it with the
+client. Do this only on a private network, such as a Tailscale network,
+since the connections are not encrypted yet.
+
+The host opens a terminal in the `olive-drab` folder:
+
+- **Windows**: right-click the folder and choose **Open in Terminal**. On
+  Windows 10, hold Shift as you right-click it, and choose **Open
+  PowerShell window here**.
+- **macOS**: open Terminal, type `cd` and a space, drag the folder onto
+  the window, and press Return.
+- **Linux**: open a terminal and change to the folder.
+
+There, the host makes a world, invites each side, and serves the world:
 
 ```sh
-./olive-drab world new data/scenarios/sejny-day.toml worlds/duel --script none
+./olive-drab world new data/scenarios/sejny-day.toml worlds/duel --script none --begins wait
 ./olive-drab world invite worlds/duel nato
 ./olive-drab world invite worlds/duel russia
 ./olive-drab world serve worlds/duel --listen 0.0.0.0:7820
 ```
 
-Do that only on a private network, such as a Tailscale network, since the
-connections are not encrypted yet. Your friend writes your computer's
-address on that network as the server, such as `100.64.0.7`.
+On Windows, write `.\olive-drab` for `./olive-drab`.
+
+- `world new` makes the world in the folder `worlds/duel`, with none of
+  the scenario's scripted orders. `--begins wait` has its clock wait at
+  08:00. To play the day in less time, add `--speed 2`: it runs two seconds
+  of the world each real second, so the day takes seven hours.
+- `world invite` adds a seat with all of a side's units, and prints its
+  invite code, such as `QF7M-2KXD-9TWB`, for the player who takes it.
+- `world serve` runs the world and serves it. Leave its window open. It
+  says who joins and who leaves, and nothing of what happens in the world,
+  so the host can play too.
+
+Then each player starts the client. Under **Join a world**, write the host
+computer's address on your private network as the **Server**, such as
+`100.64.0.7`, then your **Invite code**, and **Your name** if you like, and
+press **Join**. On the host's own computer, the server is `127.0.0.1`. A
+code works once. The client keeps the seat it took, so next time the first
+screen lists it: **Take it again** joins at once.
+
+Once both of you have given your first orders, the host types `begin` in
+the window that serves the world, and its clock starts. To stop serving
+it, type `quit` there. That does not stop the world's clock: the same
+`world serve` command catches the world up later, and serves it again.
+
 [Serve a world](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/blob/main/crates/README.md#serve-a-world)
-says more about seats and invite codes.
+says more about seats, invite codes and when a world begins.
 
 ## If something goes wrong
 
-- **The client cannot connect.** Check that `world serve` is running, and
-  that the server is `127.0.0.1` on your own computer. If another program
-  holds the port, serve with `--listen 127.0.0.1:7900`, and write
-  `127.0.0.1:7900` as the server.
+- **The client says that the olive-drab program is not with it.** Start
+  the client from the folder it came in, with everything still beside it.
+- **macOS will not open the client, or the client does not find the
+  program.** Clear the download mark from the folder, as
+  [Get the build](#get-the-build) says. Until then, macOS may run the
+  client from a place of its own, away from the program.
+- **Another version of Olive Drab made your world.** A newer build may
+  play the same orders out differently. Press **Go on anyway** to take the
+  world's past as your build plays it, or start a new day. For a world that
+  you serve from a terminal, add `--accept-changes` to `world serve`.
+- **The client cannot connect to a friend's world.** Check that
+  `world serve` is running, and the address. If Windows asks the host about
+  its firewall, let olive-drab through. If another program on the host's
+  computer holds the port, serve with `--listen 0.0.0.0:7900`, and write
+  `:7900` after the server's address.
 - **The terminal does not know olive-drab.** Change to the `olive-drab`
   folder, and write `./olive-drab`, or `.\olive-drab` on Windows.
-- **macOS will not open the client or the program.** Clear the download
-  mark from the folder, as [Get the build](#get-the-build) says.
-- **A newer build will not serve an older world.** A world made with an
-  older build may play out differently in a newer one, and `world serve`
-  stops to say so. Add `--accept-changes` to play on, as the newer build
-  plays it, or make a new world.
 
 ## Build it yourself
 
