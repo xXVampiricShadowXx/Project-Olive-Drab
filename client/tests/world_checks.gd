@@ -50,7 +50,9 @@ func check_unreachable(tree: SceneTree) -> void:
 	session.left.connect(func(reason: String) -> void: heard.left = reason)
 	# Nothing listens on port 1.
 	session.join_with_invite("127.0.0.1:1", "QF7M-2KXD-9TWB", "")
-	var give_up := Time.get_ticks_msec() + 10000
+	# On Windows the socket can stay in CONNECTING for the full 30 s
+	# before reporting the failure, even on loopback.
+	var give_up := Time.get_ticks_msec() + (35000 if OS.get_name() == "Windows" else 10000)
 	while heard.left == "" and Time.get_ticks_msec() < give_up:
 		await tree.process_frame
 	check.call(heard.left.begins_with("Could not reach the server"), "a server out of reach says so: %s" % heard.left)
