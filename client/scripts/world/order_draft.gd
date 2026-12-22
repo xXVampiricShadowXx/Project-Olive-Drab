@@ -16,13 +16,19 @@ const RESPONSES: Array[String] = ["hold", "probe", "attack", "prepare", "reserve
 ## The strengths at which the panel offers to have a unit withdraw
 ## instead. Once broken, every unit does.
 const WITHDRAW_AT: Array[String] = ["pressured", "depleted"]
-## What each order means, for the player.
+## What each order means, for the player, and what [method action_help]
+## adds with the world's own numbers.
 const ACTION_HELP := {
 	"move": "Right-click the map where it should go. Shift + right-click adds a place to pass on the way.",
 	"hold": "Stand where it is, ready to fight.",
 	"observe": "Stand where it is and watch: it sees farther, but doesn't recover.",
-	"reorganize": "Stand where it is and recover: out of contact, it gets readiness and then strength back sooner, but sees only half as far.",
+	"reorganize": "Stand where it is and recover: readiness first, then strength.",
 	"leave": "Leave the map for good, by one of your side's ways.",
+}
+const ACTION_NUMBERS := {
+	"hold": "Out of contact, it gets a step of readiness back every {holding}, but no strength.",
+	"observe": "It sees {observing} as far as a unit that holds.",
+	"reorganize": "Out of contact, a step of readiness takes {reorganizing_for}, and a step of strength {strength}. Meanwhile it sees only {reorganizing} as far as a unit that holds.",
 }
 ## What each response to contact means, for the player.
 const RESPONSE_HELP := {
@@ -68,6 +74,33 @@ var has_withdraw_to := false
 ## The grid reference of [member withdraw_to], when it came from the
 ## server; written from the map's frame otherwise.
 var withdraw_to_grid := ""
+
+
+## What an order means, for the player, with the numbers of the world's
+## rules, as [member WorldState.rules] gives them.
+static func action_help(for_action: String, rules: Dictionary) -> String:
+	var help: String = ACTION_HELP[for_action]
+	if rules.is_empty() or not ACTION_NUMBERS.has(for_action):
+		return help
+	var numbers := {
+		"holding": _minutes(rules, "holding_minutes"),
+		"reorganizing_for": _minutes(rules, "reorganizing_minutes"),
+		"strength": _minutes(rules, "strength_minutes"),
+		"observing": _times(float(rules.get("observing", 1))),
+		"reorganizing": _times(float(rules.get("reorganizing", 1))),
+	}
+	return "%s %s" % [help, (ACTION_NUMBERS[for_action] as String).format(numbers)]
+
+
+## How often a contact's exchanges come, by the world's rules, or empty
+## when the server did not say.
+static func exchange_help(rules: Dictionary) -> String:
+	if rules.is_empty():
+		return ""
+	return (
+		"An exchange comes every %s of a contact, or every %s at close quarters."
+		% [_minutes(rules, "exchange_minutes"), _minutes(rules, "close_exchange_minutes")]
+	)
 
 
 ## A draft for a unit, keeping its standing instruction for contact: an
@@ -215,6 +248,21 @@ func describe(frame: Dictionary) -> PackedStringArray:
 	if purpose.strip_edges() != "":
 		lines.append("Intent: %s" % purpose.strip_edges())
 	return lines
+
+
+## One of the rules' times, such as `30 min` or `2 h`.
+static func _minutes(rules: Dictionary, name: String) -> String:
+	return WorldState.span_text(float(rules.get(name, 0)) * 60.0).trim_suffix(" 00 min")
+
+
+## How many times as far, such as `half` or `1.5 times`.
+static func _times(number: float) -> String:
+	match number:
+		0.5:
+			return "half"
+		2.0:
+			return "twice"
+	return "%s times" % String.num(number, 2)
 
 
 ## Every place the order names.

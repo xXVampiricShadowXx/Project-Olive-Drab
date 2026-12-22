@@ -71,6 +71,7 @@ crates/
         contact.rs         contacts, exchanges and falling back (J1, J6)
         control.rs         objectives, who holds them, and the result (C1 to C5)
         recovery.rs        readiness and strength coming back out of contact (S13)
+        situation.rs       a side's open contacts, and what its units wait to do
         scenario.rs        reading a scenario on a terrain map, and the ways on and off it
         world.rs           orders, moving units, coming and going, and looking about
         log.rs             the event log, and who may see each entry
@@ -764,11 +765,19 @@ holds:
 
 - the world's name, its map, its clock, and its start and end;
 - the light and the weather in force, which everyone sees;
-- its own units, all about them, and its own ways on and off the map;
+- its own units, all about them and what their types can do, and its own
+  ways on and off the map;
 - its picture of the enemy: the latest report of each enemy unit it has
   seen, under its own label for it, such as `enemy 3`, and placed only
   as precisely as the report;
-- who holds each objective, which the rules make public;
+- who holds each objective, which the rules make public, and which of its
+  own units stand on it;
+- the open contacts its units are in: when the next exchange comes, the
+  enemy units it was told are in them, by its own labels, and what the
+  last exchange did to its own units. How often exchanges come is known
+  to both sides in a contact. An enemy unit that joins or leaves one
+  unseen changes nothing here before the next exchange, when each side is
+  told whom its units fought;
 - the public log entries and its own, numbered in its own log, so that
   the numbers say nothing of the entries it doesn't get.
 
@@ -801,10 +810,13 @@ test gives orders to an enemy unit that the side never sees, at odd
 seconds, and checks that the side's messages don't change. A third has
 that unit set off at an odd second, unseen, while the world is quiet,
 and checks that the side's reports of the enemy it does see come at the
-same seconds. Two more check that a side's log is numbered in order,
-and that a fresh snapshot agrees with the updates before it. In the
-engine, [world.rs](sim/src/field/world.rs) checks that whatever happens
-at odd seconds, reports and contacts come on the beat, and that two
+same seconds. Three more check that a side is told what the types of its
+own units can do and nothing of any other type, that its log is numbered
+in order, and that a fresh snapshot agrees with the updates before it. In
+the engine, [situation.rs](sim/src/field/situation.rs) checks that a side
+learns of an enemy unit that joins a contact unseen only at the next
+exchange, and [world.rs](sim/src/field/world.rs) that whatever happens at
+odd seconds, reports and contacts come on the beat, and that two
 enemy units first seen together, or two contacts opened together, come
 in the scenario's order only about half the time, over 40 seeds.
 

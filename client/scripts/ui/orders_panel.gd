@@ -85,7 +85,7 @@ func _ready() -> void:
 	var group := ButtonGroup.new()
 	group.allow_unpress = false
 	for action: String in OrderDraft.ACTIONS:
-		var button := Look.button(ACTION_NAMES[action], OrderDraft.ACTION_HELP[action])
+		var button := Look.button(ACTION_NAMES[action])
 		button.toggle_mode = true
 		button.button_group = group
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -108,7 +108,6 @@ func _ready() -> void:
 	for response: String in OrderDraft.RESPONSES:
 		responses.append(Describe.sentence(Describe.response(response)))
 	_response = _option(responses)
-	_response.tooltip_text = "What it does when it meets the enemy."
 	for i in OrderDraft.RESPONSES.size():
 		_response.set_item_tooltip(i + 1, OrderDraft.RESPONSE_HELP[OrderDraft.RESPONSES[i]])
 	_response.item_selected.connect(_on_response)
@@ -200,6 +199,7 @@ func show_unit(world_state: WorldState, map_frame: Dictionary, id: String) -> vo
 	if not same:
 		draft = OrderDraft.for_unit(state.unit(id))
 	_fill_ways()
+	_write_help()
 	show()
 	refresh()
 
@@ -390,16 +390,23 @@ func _hint_text(missing: String) -> String:
 		return "In contact, this waits until the contact is over. Its instruction counts from the next exchange."
 	if draft.action == "move":
 		return "Right-click to move it elsewhere. Shift + right-click adds a place to pass."
-	return OrderDraft.ACTION_HELP[draft.action]
+	return OrderDraft.action_help(draft.action, state.rules)
+
+
+## Says what each order means, with the numbers of the world's rules.
+func _write_help() -> void:
+	for action: String in _actions:
+		(_actions[action] as Button).tooltip_text = OrderDraft.action_help(action, state.rules)
+	if _ways.item_count == 0:
+		(_actions.leave as Button).tooltip_text = "Your side has no ways off this map."
+	_response.tooltip_text = ("What it does at each exchange with the enemy. %s" % OrderDraft.exchange_help(state.rules)).strip_edges()
 
 
 func _fill_ways() -> void:
 	_ways.clear()
 	for way: Dictionary in state.side.get("ways", []):
 		_ways.add_item(str(way.get("name", "")))
-	var leave := _actions.leave as Button
-	leave.disabled = _ways.item_count == 0
-	leave.tooltip_text = "Your side has no ways off this map." if leave.disabled else OrderDraft.ACTION_HELP.leave
+	(_actions.leave as Button).disabled = _ways.item_count == 0
 
 
 func _way_index(way: String) -> int:

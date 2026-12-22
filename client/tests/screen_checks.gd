@@ -83,19 +83,19 @@ func check_camera(tree: SceneTree) -> void:
 		check.call(at.distance_to(wanted[corner]) < 1.0, "the view stops at the map's corner %s, at %s, not %s" % [corner, wanted[corner], at])
 	# A panel over the view's lower right: a point shown comes in the part
 	# left clear, beside the panel or above it, at the map's edges too.
-	camera.covered = Rect2(600, 400, 590, 490)
+	camera.covered = [Rect2(600, 400, 590, 490)]
 	check.call(camera.clear_rect() == Rect2(0, 48, 600, 852), "the view beside a panel is clear of it: %s" % camera.clear_rect())
 	for point: Vector2 in [Vector2(9900, 9950), Vector2(5000, 9900), Vector2(100, 100), Vector2(5000, 5000)]:
 		camera.centre_on(point, 0.5)
 		var at := camera.world_to_screen(point)
 		check.call(camera.clear_rect().has_point(at) and camera.shows(point), "a point shown is clear of the panel: %s" % at)
-	camera.covered = Rect2(10, 500, 1180, 390)
+	camera.covered = [Rect2(10, 500, 1180, 390)]
 	check.call(camera.clear_rect() == Rect2(0, 48, 1200, 452), "the view above a panel is clear of it: %s" % camera.clear_rect())
 	# A point picked under a panel glides out from there, just far enough.
-	camera.covered = Rect2()
+	camera.covered = []
 	camera.centre_on(Vector2(5000, 5000), 1.0)
 	check.call(camera.world_to_screen(Vector2(5000, 5000)).distance_to(view.get_center()) < 1.0, "without a panel, a point shown is in the middle")
-	camera.covered = Rect2(550, 400, 640, 490)
+	camera.covered = [Rect2(550, 400, 640, 490)]
 	check.call(not camera.shows(Vector2(5000, 5000)), "a point under a panel does not show")
 	camera.bring_clear(Vector2(5000, 5000))
 	await tree.create_timer(1.0).timeout
@@ -105,7 +105,8 @@ func check_camera(tree: SceneTree) -> void:
 	camera.bring_clear(Vector2(4900, 5000))
 	await tree.process_frame
 	check.call(camera.position == still, "a point that shows already moves nothing")
-	camera.covered = Rect2()
+	await _check_two_panels(camera)
+	camera.covered = []
 	camera.centre_on(Vector2(5000, 5000), 1.0)
 
 	var heard: Array[MouseButton] = []
@@ -141,8 +142,41 @@ func check_camera(tree: SceneTree) -> void:
 	await tree.process_frame
 
 
+## With a panel down the left and another at the lower right, the view
+## makes the most of what they leave.
+func _check_two_panels(camera: MapCamera) -> void:
+	var left := Rect2(10, 58, 370, 500)
+	camera.covered = [left, Rect2(650, 400, 540, 490)]
+	check.call(camera.clear_rect() == Rect2(380, 48, 820, 352), "the biggest part clear of both panels: %s" % camera.clear_rect())
+	# Zoomed as far as the taller of its sides allows, with room round it.
+	var part := Rect2(4000, 4000, 1000, 500)
+	camera.frame_part(part, 0.5)
+	for corner: Vector2 in [part.position, part.end, Vector2(part.end.x, part.position.y), Vector2(part.position.x, part.end.y)]:
+		check.call(camera.shows(corner), "all of a part of the map shows, clear of the panels: %s" % camera.world_to_screen(corner))
+	check.call(camera.px_per_m() > 0.3 and camera.px_per_m() < 0.5, "as close as it fits: %s" % camera.px_per_m())
+	camera.frame_part(Rect2(5000, 5000, 20, 20), 0.5)
+	check.call(camera.px_per_m() == 0.5, "but no closer than asked: %s" % camera.px_per_m())
+	# A point under the left panel goes the shortest way out: down.
+	camera.centre_on(Vector2(5000, 5000), 1.0)
+	var under := camera.screen_to_world(Vector2(100, 300))
+	camera.bring_clear(under)
+	await _tree.create_timer(1.0).timeout
+	var at := camera.world_to_screen(under)
+	check.call(camera.shows(under) and absf(at.x - 100.0) < 1.0 and at.y < 610.0, "a point goes the shortest way out from under a panel: %s" % at)
+	# The whole map goes beside the panels where it fits there.
+	camera.covered = [left]
+	camera.show_all()
+	at = camera.world_to_screen(Vector2(5000, 5000))
+	check.call(at.distance_to(Rect2(380, 48, 820, 852).get_center()) < 1.0, "the whole map shows beside a panel: its middle is at %s" % at)
+	camera.covered = [Rect2(10, 58, 600, 500)]
+	camera.show_all()
+	at = camera.world_to_screen(Vector2(5000, 5000))
+	check.call(at.distance_to(camera.visible_rect().get_center()) < 1.0, "or across the whole view where it doesn't: its middle is at %s" % at)
+
+
 ## The main screen in a made-up world: the text's size, full screen, the
-## unit list, the log's filters, and the button that sends an order.
+## unit list, the log's filters, the button that sends an order, and the
+## contacts and alerts.
 func check_world_screen(tree: SceneTree, map: MapData) -> void:
 	_tree = tree
 	_forget_files()
@@ -164,6 +198,8 @@ func check_world_screen(tree: SceneTree, map: MapData) -> void:
 	await _check_unit_list(main, session)
 	_check_log(main, session)
 	await _check_send(main)
+	await _check_situation(main, session, map)
+	await _check_layouts(main)
 	main.queue_free()
 	tree.root.content_scale_factor = 1.0
 	await tree.process_frame
@@ -282,6 +318,166 @@ func _check_send(main: Node) -> void:
 	_press(at, MOUSE_BUTTON_LEFT, false)
 	check.call(sent.orders == 1, "a quick click sends the order: %d" % sent.orders)
 	check.call(orders.status_text().begins_with("Not sent"), "with no server, the panel says it did not go: %s" % orders.status_text())
+
+
+## What is going on, down the left of the map: the contacts that wait for
+## the player, then the alerts, then the other contacts; and what the
+## buttons there do.
+func _check_situation(main: Node, session: Session, map: MapData) -> void:
+	var list: SituationList = main.get_node("Screen/SituationList")
+	var panel: SidePanel = main.get_node("Screen/SidePanel")
+	var camera: MapCamera = main.get_node("MapCamera")
+	main.call("_select", "")
+	check.call(list.visible and list.showing().is_empty(), "with no contact and no alert, the list is empty: %s" % [list.showing()])
+	var contacts := [
+		Messages.contact(2, {"next_exchange": 32000, "enemies": ["enemy 2"]}),
+		Messages.contact(3, {"next_exchange": 33000}),
+		Messages.contact(4, {"next_exchange": 32500, "enemies": []}),
+	]
+	var taken := {"type": "objective_changed", "objective": "Bridge", "kind": "bridge", "tier": "secondary", "holder": "nato", "taken_from": "russia"}
+	_update(
+		session,
+		{
+			"units": [_fighting("N1", 4000.0, 3), _fighting("N3", 8000.0, 2, {"on_contact": {"response": "hold"}}), _fighting("N4", 2000.0, 4)],
+			"enemies": [Messages.enemy("enemy 1", 4500.0, 5400.0, 30100), Messages.enemy("enemy 2", 8000.0, 5500.0, 30100)],
+			"contacts": contacts,
+			"log": [
+				Messages.event_entry(6, taken),
+				Messages.event_entry(7, {"type": "order_returned", "order": "N3-1", "unit": "N3", "reason": "no way there"}),
+			],
+		}
+	)
+	var wanted: Array[String] = ["contact:4", "contact:3", "returned:N3-1", "objective:Bridge", "contact:2"]
+	check.call(list.showing() == wanted, "what waits for the player comes first, the soonest at the top: %s" % [list.showing()])
+	var card := list.card(3)
+	check.call(card.full_text().begins_with("Contact 3\nNext exchange in "), "a contact's card says when its next exchange comes: %s" % card.full_text())
+	check.call(card.full_text().contains("N1 needs an instruction\nEnemy 1: in view now, about 600 m north-east of N1"), "and who is in it: %s" % card.full_text())
+
+	# Folded, a card stays folded as the contact goes on.
+	card.fold(true)
+	_update(session, {"contacts": contacts.duplicate(true)})
+	check.call(list.card(3) == card and card.is_folded(), "a folded card stays folded")
+	check.call(card.full_text().begins_with("Contact 3: N1\n") and card.full_text().ends_with(". N1 needs an instruction"), "and still says who waits: %s" % card.full_text())
+	card.fold(false)
+
+	# The unit in it can be picked, and the whole contact shown.
+	await _settle()
+	_click(_button(card, "N1"))
+	check.call(panel.selected == "N1", "a unit can be picked from a contact's card: %s" % panel.selected)
+	check.call(panel.card_text().contains("In contact 3. Next exchange in "), "the unit's own card says it is in contact: %s" % panel.card_text())
+	check.call(panel.card_text().contains("It needs an instruction by then"), "and that it needs an instruction")
+	camera.centre_on(Vector2(9000, 1000), 2.0)
+	await _settle()
+	_click(_button(card, "Show"))
+	await _settle()
+	var ends := [map.to_world(4000.0, 5000.0), map.to_world(4500.0, 5400.0)]
+	check.call(ends.all(camera.shows), "the whole contact can be shown: %s" % [ends.map(camera.world_to_screen)])
+
+	# The wheel turns the list, or zooms the map, whichever is under it.
+	var zoom := camera.px_per_m()
+	for at: Vector2 in [list.get_global_rect().get_center(), panel.get_global_rect().get_center()]:
+		await _turn_wheel(at)
+		check.call(camera.px_per_m() == zoom, "the wheel over a panel leaves the map be: %s to %s" % [zoom, camera.px_per_m()])
+	await _turn_wheel(camera.clear_rect().get_center())
+	check.call(camera.px_per_m() < zoom, "and over the map zooms it: %s to %s" % [zoom, camera.px_per_m()])
+
+	# Told what to do, the unit no longer calls for the player.
+	_update(session, {"units": [_fighting("N1", 4000.0, 3, {"on_contact": {"response": "attack"}})]})
+	wanted = ["contact:4", "returned:N3-1", "objective:Bridge", "contact:2", "contact:3"]
+	check.call(list.showing() == wanted, "a contact that waits for nobody goes below the alerts: %s" % [list.showing()])
+	check.call(card.full_text().contains("N1: attack"), "its card has the instruction: %s" % card.full_text())
+	await _settle()
+	var alert: Control = list.find_children("*", "AlertRow", true, false)[0]
+	_click(_button(alert, "×"))
+	check.call(not list.showing().has("returned:N3-1") and list.showing().has("objective:Bridge"), "an alert can be put away: %s" % [list.showing()])
+
+	# More alerts than there is room for wait their turn.
+	var many: Array[Dictionary] = []
+	for i in SituationList.MOST_ALERTS + 2:
+		many.append({"key": "objective:%d" % i, "kind": "objective", "objective": str(i), "index": -1, "says": "So it is."})
+	list.show_situation(session.state, many)
+	var newest := "objective:%d" % (many.size() - 1)
+	check.call(list.showing().size() == SituationList.MOST_ALERTS + 3 and list.showing()[1] == newest, "the newest alerts show: %s" % [list.showing()])
+	var more := list.find_children("*", "Label", true, false).filter(func(label: Label) -> bool: return label.text.begins_with("and 2 more"))
+	check.call(more.size() == 1, "and the list says how many more there are")
+
+	# A contact that is over goes.
+	_update(session, {"units": [_fighting("N4", 2000.0, 0)], "contacts": contacts.slice(0, 2)})
+	check.call(not list.showing().has("contact:4") and list.card(4) == null, "a contact that is over leaves the list: %s" % [list.showing()])
+
+
+## At every size of screen and text, the panels keep to the screen, and
+## clear of each other.
+func _check_layouts(main: Node) -> void:
+	var display: DisplaySettings = main.call("display")
+	var list: SituationList = main.get_node("Screen/SituationList")
+	var panel: SidePanel = main.get_node("Screen/SidePanel")
+	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
+	var camera: MapCamera = main.get_node("MapCamera")
+	main.call("_select", "N1")
+	for case: Array in [[Vector2i(3840, 2160), 2.0], [Vector2i(1920, 1080), 1.0], [Vector2i(1920, 1080), 1.5], [Vector2i(1366, 705), 1.0], [Vector2i(1280, 720), 1.0]]:
+		await _use_window(case[0])
+		display.pick(case[1])
+		await _settle()
+		var where := "%s at %s" % [case[0], case[1]]
+		var screen := _tree.root.get_visible_rect()
+		var on_left := list.get_global_rect()
+		check.call(is_equal_approx(screen.size.x * case[1], case[0].x), "the text has the size asked for: %s, %s" % [where, screen])
+		for control: Control in [list, panel, orders]:
+			check.call(screen.grow(0.5).encloses(control.get_global_rect()), "%s keeps to the screen: %s, %s in %s" % [control.name, where, control.get_global_rect(), screen])
+		check.call(on_left.size.x >= SituationList.LEAST_WIDTH and on_left.size.y >= 100.0, "the contacts have room: %s, %s" % [where, on_left])
+		check.call(not on_left.intersects(orders.get_global_rect()), "the contacts keep clear of the orders: %s, %s and %s" % [where, on_left, orders.get_global_rect()])
+		check.call(camera.visible_rect().encloses(on_left), "and of the side panel: %s, %s" % [where, on_left])
+		check.call(camera.clear_rect().size.x >= 200.0 and camera.clear_rect().size.y >= 100.0, "some of the map shows beside them: %s, %s" % [where, camera.clear_rect()])
+	display.pick(0.0)
+
+
+## Sends the main screen an update of the made-up world.
+func _update(session: Session, parts: Dictionary) -> void:
+	var update := {"type": "update", "clock": {"now": int(session.state.clock.now) + 10}}
+	update.merge(parts)
+	session.changed.emit(session.state.take_update(update, Time.get_ticks_msec()))
+
+
+## A unit of the side's in a contact, or in none for 0, 5 km north of the
+## map's south edge.
+static func _fighting(id: String, x: float, contact: int, fields := {}) -> Dictionary:
+	var unit := Messages.unit(id, {"status": "on_map", "at": {"x": x, "y": 5000.0, "grid": "FE 0000 0500"}})
+	if contact > 0:
+		unit.contact = float(contact)
+	unit.merge(fields, true)
+	return unit
+
+
+## Waits until everything on the screen has its place.
+func _settle() -> void:
+	for i in 4:
+		await _tree.process_frame
+
+
+## A button that shows, by how its text begins.
+func _button(within: Control, begins: String) -> Button:
+	for button: Button in within.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree() and button.text.begins_with(begins):
+			return button
+	check.call(false, "there is a button that begins %s" % begins)
+	return Button.new()
+
+
+func _click(button: Button) -> void:
+	var at := button.get_global_rect().get_center()
+	_move_mouse(at)
+	_press(at, MOUSE_BUTTON_LEFT, true)
+	_press(at, MOUSE_BUTTON_LEFT, false)
+
+
+## Turns the wheel one step towards the player at a point, and waits for
+## what comes of it.
+func _turn_wheel(at: Vector2) -> void:
+	_move_mouse(at)
+	_press(at, MOUSE_BUTTON_WHEEL_DOWN, true)
+	_press(at, MOUSE_BUTTON_WHEEL_DOWN, false)
+	await _tree.create_timer(0.5).timeout
 
 
 ## Gives the checks' window a size, as headless ones start tiny.

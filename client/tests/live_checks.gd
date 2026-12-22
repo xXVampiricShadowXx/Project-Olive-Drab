@@ -6,11 +6,11 @@
 ## shows, and runs these against it.
 ##
 ## The client joins with the invite, gives an order the server takes and
-## one it refuses, and takes in every update until the world ends. Then it
-## takes the seat again with its token, from the start of the log: the
-## view it built up bit by bit must be the fresh snapshot's. Last, the
-## main screen takes the seat, shows the world, and gives an order from
-## its orders panel, which the ended world refuses.
+## one it refuses, and takes in every update until the world ends, looking
+## at the view each time. Then it takes the seat again with its token,
+## from the start of the log: the view it built up bit by bit must be the
+## fresh snapshot's. Last, the main screen takes the seat, shows the world,
+## and gives an order from its orders panel, which the ended world refuses.
 extends RefCounted
 
 const SERVER := "OLIVE_DRAB_TEST_SERVER"
@@ -40,7 +40,18 @@ func run(tree: SceneTree) -> void:
 	var heard := {"joined": false, "left": "", "updates": 0}
 	first.joined.connect(func() -> void: heard.joined = true)
 	first.left.connect(func(reason: String) -> void: heard.left = reason)
-	first.changed.connect(func(_what: Dictionary) -> void: heard.updates += 1)
+	# What was odd in the view after an update, and the contacts seen, with
+	# the exchanges in each.
+	var odd := {}
+	var fights := {}
+	first.changed.connect(
+		func(_what: Dictionary) -> void:
+			heard.updates += 1
+			for oddity in _oddities(first.state):
+				odd[oddity] = true
+			for contact: Dictionary in first.state.contacts:
+				fights[int(contact.id)] = int((contact.get("last", {}) as Dictionary).get("number", 0))
+	)
 	first.join_with_invite(address, OS.get_environment(INVITE), "Checks")
 	await _until(tree, func() -> bool: return heard.joined or heard.left != "", 30.0)
 	check.call(heard.joined, "the client joins the served world: %s" % heard.left)
@@ -52,6 +63,7 @@ func run(tree: SceneTree) -> void:
 	check.call(first.token != "", "the server gives a token for the seat")
 	check.call(not state.units.is_empty() and not state.objectives.is_empty(), "the snapshot holds units and objectives")
 	check.call(state.holds.size() == state.objectives.size(), "every objective has a holder")
+	check.call(state.rules.get("exchange_minutes", 0) > 0, "the snapshot gives the rules' numbers: %s" % state.rules)
 	await _check_orders(tree, first)
 
 	# The world runs to its end while the client takes in its updates.
@@ -60,6 +72,8 @@ func run(tree: SceneTree) -> void:
 	check.call(heard.updates > 10, "updates came: %d" % heard.updates)
 	check.call(state.lost_entries == 0, "no log entry is lost")
 	check.call(state.now(Time.get_ticks_msec()) == float(state.world.end), "the clock stops at the world's end")
+	check.call(odd.is_empty(), "the view held together after every update: %s" % [odd.keys().slice(0, 10)])
+	check.call(not fights.is_empty() and (fights.values().max() as int) > 0, "the side's units met the enemy, and had exchanges: %s" % fights)
 
 	# Taken again from the start of the log, the seat's snapshot is what the
 	# client built up.
@@ -138,12 +152,52 @@ func _check_orders(tree: SceneTree, session: Session) -> void:
 	check.call(Describe.on_contact(moved.get("on_contact", {})).begins_with("On contact: hold; withdraw when depleted"), "the order gives the unit its instruction for contact")
 
 
+## What does not hold together in the seat's view: a contact without units
+## or with its next exchange in the past, a unit in a contact that is not
+## open, a unit whose type the server left out, or something the client has
+## no good words for.
+func _oddities(state: WorldState) -> Array[String]:
+	var odd: Array[String] = []
+	var t := float(state.clock.now)
+	var said := PackedStringArray()
+	for contact: Dictionary in state.contacts:
+		var name := "contact %d" % int(contact.id)
+		var units := state.units_in(int(contact.id))
+		if units.is_empty():
+			odd.append("%s has no units" % name)
+		if float(contact.get("next_exchange", t)) < t:
+			odd.append("%s's next exchange is past" % name)
+		for own in units:
+			said.append(ContactWords.unit(state, contact, own))
+		for label: String in contact.enemies:
+			if state.enemy(label).is_empty():
+				odd.append("%s is with %s, which nobody reported" % [name, label])
+			said.append(ContactWords.enemy(state, contact, label, t))
+		said.append_array(ContactWords.results(contact))
+		said.append_array([ContactWords.next(state, contact, t), ContactWords.last(state, contact, t), ContactWords.near(contact)])
+	for own: Dictionary in state.units:
+		if own.has("contact") and state.contact(int(own.contact)).is_empty():
+			odd.append("%s is in contact %d, which is not open" % [own.id, int(own.contact)])
+		if state.kind_of(own).is_empty():
+			odd.append("the server left out the type of %s" % own.id)
+		said.append_array(Describe.unit(state, state.world.frame, own, t))
+		said.append(Describe.recovery(state, own, t))
+	for i in state.objectives.size():
+		said.append_array(Describe.objective(state, i))
+	for line in said:
+		if line.contains("<null>") or line.contains("_") or line.contains("{") or line.contains("%"):
+			odd.append("the client says: %s" % line)
+	return odd
+
+
 ## The view built from the snapshot and every update is the fresh
 ## snapshot's.
 func _compare(built: WorldState, fresh: WorldState) -> void:
 	check.call(built.units == fresh.units, "the units built up are the snapshot's")
 	check.call(_by_label(built.enemies) == _by_label(fresh.enemies), "the enemy reports built up are the snapshot's")
 	check.call(built.holds == fresh.holds, "who holds the objectives is the snapshot's")
+	check.call(built.contacts == fresh.contacts, "the contacts built up are the snapshot's")
+	check.call(built.kinds == fresh.kinds and built.rules == fresh.rules, "the types and the rules' numbers stay the same")
 	check.call(built.light == fresh.light and built.conditions == fresh.conditions, "the light and weather are the snapshot's")
 	check.call(built.clock == fresh.clock, "the clock is the snapshot's")
 	check.call(built.entries.size() == fresh.entries.size(), "the log has every entry: %d of %d" % [built.entries.size(), fresh.entries.size()])
@@ -222,18 +276,13 @@ func _check_ended_order(tree: SceneTree, main: Node, state: WorldState) -> void:
 	await _until(tree, func() -> bool: return orders.status_text().begins_with("Refused"), 30.0)
 	check.call(orders.status_text().contains("ended"), "the panel says the ended world refused the order: %s" % orders.status_text())
 	check.call(panel.log_text().contains("was refused"), "the log says the order was refused")
-	# Every alert left at the end is for a contact the seat's units still
-	# wait in.
-	var alerts: Alerts = main.call("alerts")
-	for alert: Dictionary in alerts.items:
-		if alert.kind != "contact":
-			continue
-		for id: String in alert.units:
-			var own := state.unit(id)
-			check.call(
-				state.commands(id) and int(own.get("contact", -1)) == int(alert.contact) and not own.has("on_contact"),
-				"a contact's alert is for a unit still waiting: %s" % id
-			)
+	# Every contact still open at the end has its card.
+	var list: SituationList = main.get_node("Screen/SituationList")
+	for contact: Dictionary in state.contacts:
+		var card := list.card(int(contact.id))
+		check.call(card != null and card.full_text().begins_with("Contact %d" % int(contact.id)), "contact %d has a card" % int(contact.id))
+	var cards := list.showing().filter(func(key: String) -> bool: return key.begins_with("contact:"))
+	check.call(cards.size() == state.contacts.size(), "and no other contact has one: %s" % [list.showing()])
 
 
 ## Waits for a condition, up to a time limit in seconds.

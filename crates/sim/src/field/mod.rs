@@ -63,6 +63,7 @@
 //! | Objectives, who holds them, the day's result, fire on protected sites (C1 to C5) | [`control`] |
 //! | Recovery out of contact: readiness and strength (S13) | [`recovery`] |
 //! | Scenario files on a terrain map, and each side's ways on and off it | [`scenario`] |
+//! | A side's open contacts, and what its units wait to do, as its commander may know them | [`situation`] |
 //! | Orders, moving units, coming onto the map and leaving it, looking about, how closely units watch (S12) | [`world`] |
 //! | The event log, and who may see each entry | [`log`] |
 //! | Saving a world as its orders, and playing it again | [`journal`] |
@@ -79,6 +80,7 @@ pub mod recovery;
 pub mod route;
 pub mod scenario;
 pub mod sight;
+pub mod situation;
 pub mod stats;
 pub mod stuck;
 pub mod world;

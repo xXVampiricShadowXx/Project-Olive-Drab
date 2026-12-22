@@ -15,7 +15,11 @@
 //! Everything a seat receives comes from its side's view of the world
 //! ([`crate::view`]): what that side may know, and nothing else.
 
-use olive_drab_sim::field::scenario::OrderText;
+use olive_drab_sim::field::control::CannotTake;
+use olive_drab_sim::field::recovery::HeldUp;
+use olive_drab_sim::field::scenario::{ActionKind, OrderText};
+use olive_drab_sim::field::situation::Apart;
+use olive_drab_sim::field::stats::{Moves, Water};
 use olive_drab_sim::judgment::Sight;
 use olive_drab_sim::orders::Response;
 use olive_drab_sim::rules::ConditionKind;
@@ -120,6 +124,13 @@ pub struct Snapshot {
     pub objectives: Vec<Site>,
     /// The map's protected sites, such as churches and schools.
     pub protected: Vec<Site>,
+    /// The types of the side's own units, and what each can do:
+    /// [`Unit::kind`] names one.
+    #[serde(default)]
+    pub kinds: Vec<Kind>,
+    /// The rules' numbers a player plans by.
+    #[serde(default)]
+    pub rules: Rules,
     pub view: View,
     /// The side's log entries after the client's `log_after`.
     pub log: Vec<LogEntry>,
@@ -200,6 +211,59 @@ pub struct Site {
     pub at: Spot,
 }
 
+/// A type of unit, and what it can do.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Kind {
+    /// Its key, such as `infantry`.
+    pub id: String,
+    /// What it is, such as `infantry platoon on foot`.
+    pub name: String,
+    pub moves: Moves,
+    /// The water it crosses away from bridges and fords.
+    pub water: Water,
+    /// How far it sees a vehicle platoon that moves in the open by day,
+    /// in clear weather, in metres.
+    pub sight_m: f64,
+    /// How far its weapons reach, in metres: 0 for a unit with none.
+    pub weapon_m: f64,
+    /// The width of ground it covers, in metres.
+    pub footprint_m: f64,
+    /// Whether it can take and hold an objective.
+    pub holds_ground: bool,
+}
+
+/// The rules' numbers a player plans by. Every one is a placeholder in
+/// the rules files, so a client should say what these say, not what it
+/// remembers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Rules {
+    /// How near an objective a unit takes or holds it, in metres.
+    pub hold_m: f64,
+    /// How far a unit falls back when it gives ground or withdraws, in
+    /// metres. A move that a contact paused doesn't go on either when the
+    /// rest of its route passes this near an enemy unit.
+    pub fall_back_m: f64,
+    /// Minutes from one exchange of a contact to the next, and the same
+    /// once units in it have come to close quarters.
+    pub exchange_minutes: u32,
+    pub close_exchange_minutes: u32,
+    /// How long a contact goes on with nobody in it engaged, in seconds.
+    pub lull_s: f64,
+    /// A report loses a step of confidence each time it gets this much
+    /// older, in minutes.
+    pub stale_after_minutes: u32,
+    /// A unit that observes sees this many times as far as one that
+    /// holds, and one that reorganizes this share of it.
+    pub observing: f64,
+    pub reorganizing: f64,
+    /// Minutes to a step of readiness for a unit that holds, and for one
+    /// that reorganizes; and to a step of strength for one that is steady
+    /// and reorganizes.
+    pub holding_minutes: u32,
+    pub reorganizing_minutes: u32,
+    pub strength_minutes: u32,
+}
+
 /// What a side knows that changes as the world runs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct View {
@@ -213,6 +277,9 @@ pub struct View {
     pub enemies: Vec<Enemy>,
     /// Who holds each objective, in the order of [`Snapshot::objectives`].
     pub holds: Vec<Hold>,
+    /// The open contacts the side's units are in, by number.
+    #[serde(default)]
+    pub contacts: Vec<Contact>,
 }
 
 pub use olive_drab_sim::field::light::Light;
@@ -260,6 +327,14 @@ pub struct Unit {
     /// When and by which way it left the map, once it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<Left>,
+    /// Its order that waits to start: for its contact to end, for it to
+    /// get where it is falling back to, or for the time the contact cost
+    /// it to pass.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<Waiting>,
+    /// What it can count on to recover, while it has something to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<Recovery>,
 }
 
 /// Whether a unit is on the map.
@@ -310,6 +385,53 @@ pub struct Instruction {
     pub withdraw_to: Option<Spot>,
 }
 
+/// A unit's order that waits to start.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Waiting {
+    /// The order's name.
+    pub order: String,
+    pub action: ActionKind,
+    /// Where a move goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Spot>,
+    /// The way off the map an order to leave takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// Whether it is a move the contact paused, rather than an order
+    /// given during the contact.
+    #[serde(default)]
+    pub paused: bool,
+    /// Seconds it starts late once nothing else holds it up: the time the
+    /// contact cost the unit so far.
+    #[serde(default)]
+    pub owes_s: u32,
+    /// When it starts, once only that time holds it up: seconds since
+    /// 00:00 on Day 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts: Option<u32>,
+}
+
+/// What a unit that is worn down can count on to recover.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Recovery {
+    /// Each step to come while nothing disturbs its rest, in order.
+    #[serde(default)]
+    pub steps: Vec<RecoveryStep>,
+    /// What keeps it from recovering or, after these steps, from
+    /// recovering the rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_up: Option<HeldUp>,
+}
+
+/// A step of recovery: how the unit stands from then on.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecoveryStep {
+    /// Seconds since 00:00 on Day 1.
+    pub at: u32,
+    pub readiness: Readiness,
+    pub strength: Strength,
+}
+
 /// A unit's departure from the map.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Left {
@@ -338,6 +460,10 @@ pub struct Enemy {
     pub sight: Sight,
     /// How sure it is now, allowing for its age.
     pub now: Sight,
+    /// Who saw it and how, such as `N1, 640 m to the south-east`, or
+    /// `contact 3` for a report from the fighting.
+    #[serde(default)]
+    pub source: String,
     /// When the report was made, in seconds since 00:00 on Day 1.
     pub reported: u32,
     pub moving: bool,
@@ -346,17 +472,95 @@ pub struct Enemy {
     pub in_view: bool,
 }
 
-/// Who holds an objective.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Who holds an objective, and which of the side's units stand on it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hold {
     pub holder: Side,
     /// Units of both sides stand on it.
     pub contested: bool,
+    /// The side's own units standing on it: near enough, and not moving.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub units: Vec<Standing>,
+}
+
+/// One of the side's units standing on an objective.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Standing {
+    pub unit: String,
+    /// Why it can't take the objective as it is, if it can't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cannot_take: Option<CannotTake>,
+}
+
+/// An open contact that units of the side's are in: those whose
+/// [`Unit::contact`] is its number.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Contact {
+    pub id: u32,
+    /// When it opened, in seconds since 00:00 on Day 1.
+    pub opened: u32,
+    /// When its next exchange resolves. Absent while an exchange that is
+    /// due waits for units in the contact to be within reach again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_exchange: Option<u32>,
+    /// The enemy units the side takes to be in it, by its own labels.
+    pub enemies: Vec<String>,
+    /// The last exchange, once there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<Exchange>,
+    /// The side's units near it that are not in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub near: Vec<Near>,
+}
+
+/// An exchange of a contact, as the side knows it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Exchange {
+    /// Its number in the contact, from 1.
+    pub number: u32,
+    /// Seconds since 00:00 on Day 1.
+    pub at: u32,
+    pub nato_roll: u8,
+    pub russia_roll: u8,
+    /// The side that had the edge. Absent when neither did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edge: Option<Edge>,
+    /// The side's units that were in it.
+    pub units: Vec<Fought>,
+}
+
+/// The edge a side had in an exchange: a clear one, or a narrow one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edge {
+    pub side: Side,
+    pub clear: bool,
+}
+
+/// What one of the side's units did in an exchange.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fought {
+    pub unit: String,
+    pub response: Response,
+    /// What came of it for the unit, in words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<String>,
+}
+
+/// One of the side's units near a contact it is not in.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Near {
+    pub unit: String,
+    /// The enemy unit in the contact that the side's reports put nearest
+    /// it, by its label.
+    pub enemy: String,
+    /// Why it isn't fighting that enemy.
+    pub apart: Apart,
 }
 
 /// What changed for a side since the last snapshot or update. Each list
 /// holds only what changed: a unit or an enemy report replaces the one
-/// with the same `id` or `label`, and a new one is added.
+/// with the same `id` or `label`, and a new one is added. `contacts`,
+/// once anything in it changed, is the whole new list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Update {
     pub clock: Clock,
@@ -370,14 +574,16 @@ pub struct Update {
     pub enemies: Vec<Enemy>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holds: Vec<HoldChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contacts: Option<Vec<Contact>>,
     /// New log entries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log: Vec<LogEntry>,
 }
 
-/// An objective that changed hands, or started or stopped being
-/// contested.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// An objective that changed hands, started or stopped being contested,
+/// or has other units of the side's on it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoldChange {
     /// Its place in [`Snapshot::objectives`].
     pub objective: usize,
@@ -431,8 +637,11 @@ impl View {
         }
         for change in &update.holds {
             if let Some(hold) = self.holds.get_mut(change.objective) {
-                *hold = change.hold;
+                *hold = change.hold.clone();
             }
+        }
+        if let Some(contacts) = &update.contacts {
+            self.contacts = contacts.clone();
         }
     }
 }

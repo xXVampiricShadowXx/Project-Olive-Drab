@@ -113,9 +113,9 @@ impl World {
                 stuck.push(format!("{id} is falling back, but not on the move"));
             }
             if let Some(waiting) = &u.waiting {
-                let starts = u.start_token.is_some_and(|token| {
+                let starts = u.start_due.is_some_and(|s| {
                     due(None, &|w| {
-                        matches!(w, Wake::Start { unit, token: t } if *unit == i && *t == token)
+                        matches!(w, Wake::Start { unit, token } if *unit == i && *token == s.token)
                     })
                 });
                 if u.contact.is_none() && !u.falling_back && !starts {

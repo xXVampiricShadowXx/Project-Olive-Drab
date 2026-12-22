@@ -47,11 +47,14 @@ var view_rect := Rect2():
 		view_rect = value
 		_on_resized()
 
-## A part of the screen that a panel covers, such as the orders panel's,
-## or empty. The view may go further past the map's edges while there is
-## one, so that whatever lies under it can be moved out from there.
-var covered := Rect2():
+## The parts of the screen that panels over the map cover, such as the
+## orders panel's. The view may go further past the map's edges while
+## there are any, so that whatever lies under them can be moved out from
+## there.
+var covered: Array[Rect2] = []:
 	set(value):
+		if value == covered:
+			return
 		covered = value
 		if is_inside_tree() and not _gliding:
 			_moved()
@@ -64,6 +67,10 @@ var _anchor_world := Vector2.ZERO
 var _anchor_at := Vector2.ZERO
 var _anchor_to := Vector2.ZERO
 var _gliding := false
+## The part of the view that no panel covers, and the view and panels it
+## was worked out for.
+var _clear := Rect2()
+var _clear_for := []
 ## The mouse button held down, where it went down, and whether it has
 ## moved far enough to be a drag.
 var _held := MOUSE_BUTTON_NONE
@@ -81,13 +88,17 @@ func frame_map(size_m: Vector2) -> void:
 	show_all()
 
 
-## Zooms out to show the whole map.
+## Zooms out to show the whole map, clear of the panels over it if it fits
+## beside them.
 func show_all() -> void:
 	_gliding = false
 	var z := least_zoom()
 	zoom = Vector2(z, z)
 	_target_zoom = z
-	position = map_size / 2.0 + _offset(visible_rect())
+	var part := clear_rect()
+	if part.size.x < map_size.x * z or part.size.y < map_size.y * z:
+		part = visible_rect()
+	position = map_size / 2.0 + _offset(part)
 	_moved()
 
 
@@ -106,23 +117,42 @@ func visible_rect() -> Rect2:
 	return view_rect.intersection(screen) if view_rect.has_area() else screen
 
 
-## The biggest part of the view that no panel covers: all of it, or what
-## is left beside the covered part, or above or below it.
+## The biggest part of the view that no panel covers.
 func clear_rect() -> Rect2:
 	var view := visible_rect()
-	var over := covered.intersection(view)
-	if not over.has_area():
-		return view
-	var best := Rect2()
-	for part: Rect2 in [
-		Rect2(view.position, Vector2(over.position.x - view.position.x, view.size.y)),
-		Rect2(over.end.x, view.position.y, view.end.x - over.end.x, view.size.y),
-		Rect2(view.position, Vector2(view.size.x, over.position.y - view.position.y)),
-		Rect2(view.position.x, over.end.y, view.size.x, view.end.y - over.end.y),
-	]:
-		if part.get_area() > best.get_area():
-			best = part
-	return best
+	if _clear_for != [view, covered]:
+		_clear_for = [view, covered.duplicate()]
+		_clear = Rect2()
+		for part in _clear_parts():
+			if part.get_area() > _clear.get_area():
+				_clear = part
+	return _clear
+
+
+## Parts of the view that no panel covers: each as big as the edges of the
+## view and the panels allow, among smaller ones.
+func _clear_parts() -> Array[Rect2]:
+	var view := visible_rect()
+	var over: Array[Rect2] = []
+	var xs: Array[float] = [view.position.x, view.end.x]
+	var ys: Array[float] = [view.position.y, view.end.y]
+	for panel in covered:
+		var part := panel.intersection(view)
+		if part.has_area():
+			over.append(part)
+			xs.append_array([part.position.x, part.end.x])
+			ys.append_array([part.position.y, part.end.y])
+	var parts: Array[Rect2] = []
+	for left in xs:
+		for right in xs:
+			for top in ys:
+				for bottom in ys:
+					if left >= right or top >= bottom:
+						continue
+					var part := Rect2(left, top, right - left, bottom - top)
+					if not over.any(part.intersects):
+						parts.append(part)
+	return parts
 
 
 ## How far the camera's point, at the middle of the screen, lies from the
@@ -167,11 +197,26 @@ func centre_on(world: Vector2, least_px_per_m := 0.0) -> void:
 	_moved()
 
 
+## Shows all of a part of the plane, in the part of the view that no panel
+## covers, no closer than `most_px_per_m` screen pixels to a metre.
+func frame_part(part: Rect2, most_px_per_m: float) -> void:
+	var room := clear_rect().grow(-2.0 * CLEAR_PX).size.max(Vector2(CLEAR_PX, CLEAR_PX))
+	var z := most_px_per_m
+	for axis in 2:
+		if part.size[axis] > 0.0:
+			z = minf(z, room[axis] / part.size[axis])
+	z = clampf(z, least_zoom(), MOST_PX_PER_M)
+	zoom = Vector2(z, z)
+	centre_on(part.get_center())
+
+
 ## Whether a point on the plane shows, clear of any panel, with room for
 ## a unit's symbol round it.
 func shows(world: Vector2) -> bool:
 	var at := world_to_screen(world)
-	return visible_rect().grow(-CLEAR_PX).has_point(at) and not covered.grow(CLEAR_PX).has_point(at)
+	if not visible_rect().grow(-CLEAR_PX).has_point(at):
+		return false
+	return not covered.any(func(panel: Rect2) -> bool: return panel.grow(CLEAR_PX).has_point(at))
 
 
 ## Glides just far enough to show a point on the plane, clear of any
@@ -179,11 +224,17 @@ func shows(world: Vector2) -> bool:
 func bring_clear(world: Vector2) -> void:
 	if shows(world):
 		return
-	var room := clear_rect().grow(-CLEAR_PX - 1.0)
 	_target_zoom = zoom.x
 	_anchor_world = world
 	_anchor_at = world_to_screen(world)
-	_anchor_to = _anchor_at.clamp(room.position, room.end)
+	_anchor_to = clear_rect().get_center()
+	for part in _clear_parts():
+		var room := part.grow(-CLEAR_PX - 1.0)
+		if room.size.x <= 0.0 or room.size.y <= 0.0:
+			continue
+		var to := _anchor_at.clamp(room.position, room.end)
+		if to.distance_to(_anchor_at) < _anchor_to.distance_to(_anchor_at):
+			_anchor_to = to
 	_gliding = true
 
 
@@ -217,7 +268,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var button := event as InputEventMouseButton
 		match button.button_index:
 			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
-				if button.pressed:
+				if button.pressed and not _over_panel():
 					# A wheel gives no factor; a touchpad gives part of a step.
 					var steps := button.factor if button.factor > 0.0 else 1.0
 					if button.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -239,6 +290,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			position -= motion.relative / zoom.x
 			_moved()
 			get_viewport().set_input_as_handled()
+	elif event is InputEventGesture and _over_panel():
+		return
 	elif event is InputEventMagnifyGesture:
 		var magnify := event as InputEventMagnifyGesture
 		zoom_at(magnify.position, magnify.factor)
@@ -262,6 +315,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_MINUS, KEY_KP_SUBTRACT:
 				zoom_at(centre, 1.0 / (WHEEL_STEP * WHEEL_STEP))
 				get_viewport().set_input_as_handled()
+
+
+## Whether the pointer is over a panel. Godot passes on the wheel's turns
+## that a panel makes no use of, such as at the end of a list, and those
+## must not zoom the map.
+func _over_panel() -> bool:
+	return get_viewport().gui_get_hovered_control() != null
 
 
 func _press(button: InputEventMouseButton) -> void:

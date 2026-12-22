@@ -26,6 +26,10 @@ const ERROR := Color("#ff8a75")
 ## Log entries: a contact report, and what both sides read.
 const CONTACT := Color("#ffb070")
 const PUBLIC := Color(0.76, 0.82, 0.92)
+## The edge of a contact's card while nothing in it waits on the player,
+## and what is known of the enemy.
+const CALM := Color("#8a6a4a")
+const HOSTILE := Color("#ffa3a3")
 
 ## A button's colours: at rest, under the pointer, and pressed or chosen.
 const BUTTON := Color(0.21, 0.23, 0.2)
@@ -33,6 +37,7 @@ const BUTTON_HOVER := Color(0.28, 0.31, 0.26)
 const BUTTON_CHOSEN := Color(0.33, 0.42, 0.22)
 
 static var _theme: Theme
+static var _breaks: RegEx
 
 
 ## A panel's background, with room round what it holds.
@@ -40,6 +45,15 @@ static func panel(margin := 10.0) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = BACKGROUND
 	box.set_content_margin_all(margin)
+	return box
+
+
+## A card's background: a panel with an edge down its left, in a colour
+## that says what kind of card it is.
+static func card(colour: Color) -> StyleBoxFlat:
+	var box := panel(8.0)
+	box.border_width_left = 4
+	box.border_color = colour
 	return box
 
 
@@ -66,6 +80,15 @@ static func paragraph(text := "", font_size := BODY, colour := TEXT) -> Label:
 	var made := label(text, font_size, colour)
 	made.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return made
+
+
+## Text whose times, distances and grid references stay on one line each,
+## for a paragraph that runs over several: `6 min 20 s` or `FE 5372 9802`
+## is not broken in the middle.
+static func unbroken(text: String) -> String:
+	if _breaks == null:
+		_breaks = RegEx.create_from_string("(?<=\\d) (?=(?:h|min|s|m|km)\\b)|(?<=\\bmin|\\bh) (?=\\d)|(?<=\\b[A-Z]{2}) (?=\\d{3,4}\\b)|(?<=\\b\\d{4}|\\b\\d{3}) (?=\\d{3,4}\\b)|(?<=\\bD\\d) (?=\\d\\d:)")
+	return _breaks.sub(text, "\u00a0", true)
 
 
 ## A button that leaves the keyboard's focus alone, so that keys still

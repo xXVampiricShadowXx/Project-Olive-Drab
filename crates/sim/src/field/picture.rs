@@ -56,6 +56,9 @@ pub struct Sighting {
     /// The report's grid reference, such as `FE 537 952`.
     pub grid: String,
     pub sight: Sight,
+    /// Who saw it and how, such as `N1, 640 m to the south-east`, or
+    /// `contact 3` for a report from a contact.
+    pub source: String,
     /// When the report was made.
     pub reported_at: Time,
     pub moving: bool,
@@ -275,6 +278,7 @@ impl World {
             square_m,
             grid: grid.clone(),
             sight,
+            source: source.to_string(),
             reported_at: now,
             moving,
             last_seen,

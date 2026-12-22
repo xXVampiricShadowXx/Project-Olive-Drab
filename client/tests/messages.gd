@@ -9,6 +9,36 @@ extends RefCounted
 const FRAME := {"west_m": 600000, "south_m": 5900000, "squares": [{"letters": "FE", "e0": 600000, "n0": 5900000}]}
 
 
+## The types of the units made up here, and the numbers in the rules.
+const KINDS := [
+	{
+		"id": "infantry", "name": "infantry platoon on foot", "moves": "foot", "water": "none", "sight_m": 1500.0,
+		"weapon_m": 600.0, "footprint_m": 100.0, "holds_ground": true,
+	},
+	{
+		"id": "tank", "name": "tank platoon", "moves": "tracked", "water": "none", "sight_m": 3000.0, "weapon_m": 2000.0,
+		"footprint_m": 200.0, "holds_ground": false,
+	},
+	{
+		"id": "truck", "name": "truck column", "moves": "wheeled", "water": "none", "sight_m": 1000.0, "weapon_m": 0.0,
+		"footprint_m": 150.0, "holds_ground": false,
+	},
+]
+const RULES := {
+	"hold_m": 100.0,
+	"fall_back_m": 500.0,
+	"exchange_minutes": 30,
+	"close_exchange_minutes": 15,
+	"lull_s": 60.0,
+	"stale_after_minutes": 30,
+	"observing": 1.5,
+	"reorganizing": 0.5,
+	"holding_minutes": 60,
+	"reorganizing_minutes": 30,
+	"strength_minutes": 120,
+}
+
+
 ## A world at a minute each second, at 08:20 on its first day: N1 is on
 ## the map, N2 comes at 09:30, and NATO has one report of the enemy.
 static func snapshot() -> Dictionary:
@@ -31,7 +61,10 @@ static func snapshot() -> Dictionary:
 			],
 			"enemies": [enemy("enemy 1", 500.0, 600.0, 28850)],
 			"holds": [{"holder": "nato", "contested": false}, {"holder": "russia", "contested": true}],
+			"contacts": [],
 		},
+		"kinds": KINDS,
+		"rules": RULES,
 		"log": [entry(1, "public", "The world begins."), entry(2, "nato", "Our units stand ready.")],
 	}
 
@@ -51,6 +84,13 @@ static func unit(id: String, fields: Dictionary) -> Dictionary:
 	return made
 
 
+## An open contact with enemy 1, before its first exchange at 08:25.
+static func contact(id: int, fields := {}) -> Dictionary:
+	var made := {"id": id, "opened": 29700, "next_exchange": 30300, "enemies": ["enemy 1"]}
+	made.merge(fields, true)
+	return made
+
+
 static func enemy(label: String, x: float, y: float, reported: int) -> Dictionary:
 	return {
 		"label": label,
@@ -63,6 +103,7 @@ static func enemy(label: String, x: float, y: float, reported: int) -> Dictionar
 		"reported": reported,
 		"moving": false,
 		"in_view": true,
+		"source": "N1, 570 m to the north-east",
 	}
 
 

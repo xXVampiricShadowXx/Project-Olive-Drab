@@ -20,6 +20,9 @@ const HOVER_PX := 10.0
 ## The height of the bottom corners, which hold the scale bar and the
 ## map's credit.
 const CORNER_PX := 56.0
+## The height of the scale bar and what is under it, at the foot of the
+## view, which panels keep clear of.
+const SCALE_PX := 64.0
 ## The size of the credit's text.
 const CREDIT_SIZE := 10
 
@@ -290,17 +293,12 @@ func _credit_lines() -> PackedStringArray:
 	return ("Map: %s" % map.credit).split("; ")
 
 
-## What a site is, in a few lines: in a world, with who holds it.
+## What a site is, in a few lines: in a world, with who holds it, and what
+## the side's own units on it are doing there.
 func describe(site: Dictionary) -> PackedStringArray:
 	var tier: String = site.tier
 	var what := "protected site" if tier == "protected" else "%s objective" % tier
 	var lines := PackedStringArray([site.name, "%s, %s" % [site.kind, what], site.grid])
 	if world != null and int(site.get("objective", -1)) >= 0:
-		var hold: Dictionary = world.holds[int(site.objective)] if int(site.objective) < world.holds.size() else {}
-		var holder := str(hold.get("holder", ""))
-		if holder != "":
-			var held := "Held by %s" % MapStyle.side_name(holder)
-			if hold.get("contested", false):
-				held += ", contested"
-			lines.append(held)
+		lines.append_array(Describe.objective(world, int(site.objective)))
 	return lines

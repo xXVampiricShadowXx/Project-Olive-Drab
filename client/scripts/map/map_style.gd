@@ -105,8 +105,13 @@ const STRENGTH := {
 ## A selected unit's ring, and a unit in contact's.
 const SELECTED := Color("#ffd400")
 const IN_CONTACT := Color("#ff5a1f")
-## Routes of moving units.
+## The lines between the units in a contact and the enemy they fight.
+const FIGHTING := Color("#c01530")
+## Routes of moving units, and the ring of how far one's weapons reach.
 const ROUTE := Color(0.08, 0.2, 0.45, 0.85)
+const REACH := Color("#5a2a8a")
+## The age of a report of the enemy, beside it.
+const REPORT_AGE := Color("#8a1f1f")
 
 ## Names on the map: font size in pixels, colour, and how close in the
 ## map must be, in screen pixels to a kilometre, before the name shows.

@@ -10,7 +10,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use common::{SEED, rename, scenario};
 use olive_drab_server::protocol::{Status, ToClient, Update, View};
@@ -157,6 +157,48 @@ fn a_seat_gets_the_same_messages_whatever_the_enemy_is_called() {
             "\"id\":\"R1\""
         };
         assert!(all.contains(own), "{seat} got no {own}");
+        // The day had a side's contacts in it, with an exchange fought
+        // and a unit near one, orders that waited, units that recovered
+        // and units on objectives: none of it told the seat a name.
+        for part in [
+            "\"contacts\":[{",
+            "\"next_exchange\":",
+            "\"last\":{",
+            "\"near\":[{",
+            "\"waiting\":{",
+            "\"recovery\":{\"steps\":[{",
+            "\"units\":[{\"unit\":",
+            "\"source\":\"contact ",
+        ] {
+            assert!(all.contains(part), "{seat}'s day had no {part}");
+        }
+    }
+}
+
+#[test]
+fn a_seat_gets_the_types_of_its_own_units_alone() {
+    let world = World::from_scenario(scenario("sejny-day.toml"));
+    for side in Side::BOTH {
+        let snapshot = Feed::new(side).snapshot(&world, 1, 0);
+        let own: BTreeSet<&str> = world
+            .units()
+            .filter(|u| u.side == side)
+            .map(|u| u.kind.as_str())
+            .collect();
+        let told: Vec<&str> = snapshot.kinds.iter().map(|k| k.id.as_str()).collect();
+        assert_eq!(told, own.into_iter().collect::<Vec<_>>());
+        // Each unit's type is among them, with the numbers of the rules.
+        for unit in &snapshot.view.units {
+            let kind = snapshot.kinds.iter().find(|k| k.id == unit.kind);
+            let kind = kind.unwrap_or_else(|| panic!("{} has no type", unit.id));
+            let stats = &world.scenario().stats.types[&unit.kind];
+            assert_eq!(
+                (kind.weapon_m, kind.sight_m, kind.holds_ground),
+                (stats.weapon_m, stats.sight_m, stats.holds_ground)
+            );
+        }
+        assert_eq!(snapshot.rules.hold_m, world.scenario().stats.control.hold_m);
+        assert!(snapshot.rules.exchange_minutes > snapshot.rules.close_exchange_minutes);
     }
 }
 
@@ -308,6 +350,7 @@ fn a_fresh_snapshot_agrees_with_the_updates_before_it() {
     let mut log = first.log.clone();
     let mut t = world.start();
     let mut updates: Vec<Update> = Vec::new();
+    let (mut opened, mut ended) = (false, false);
     for minutes in [10, 25, 47, 60, 75, 90, 120, 150] {
         let next = world.start().plus_minutes(minutes);
         while t < next {
@@ -322,6 +365,8 @@ fn a_fresh_snapshot_agrees_with_the_updates_before_it() {
         for u in updates.drain(..) {
             view.apply(&u);
             log.extend(u.log);
+            opened |= !view.contacts.is_empty();
+            ended |= opened && view.contacts.is_empty();
         }
         let late = Feed::new(Side::Russia).snapshot(&world, 1, 0);
         assert_eq!(view, late.view, "at {}", clock::format(t));
@@ -334,4 +379,5 @@ fn a_fresh_snapshot_agrees_with_the_updates_before_it() {
     // Units moved and fought on the way: the updates had things to say.
     assert!(view.enemies.len() >= 2, "{:?}", view.enemies);
     assert!(view.units.iter().all(|u| u.status == Status::OnMap));
+    assert!(opened && ended, "contacts came and went");
 }

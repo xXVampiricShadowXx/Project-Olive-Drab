@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-## The panel down the right of the screen: the side's own units, what the
-## picked one is doing, and the side's log as it comes, all of it or the
-## part the player picks ([LogFilter]).
+## The panel down the right of the screen: the side's own units, how the
+## picked one stands ([UnitCard]), and the side's log as it comes, all of
+## it or the part the player picks ([LogFilter]).
 class_name SidePanel
 extends PanelContainer
 
@@ -11,9 +11,14 @@ signal unit_picked(id: String)
 signal unit_shown(id: String)
 
 const WIDTH := 400.0
-## The list grows with the units in it, up to this many; more than that
-## scroll.
+## The list grows with the units in it, up to this many, or as many as a
+## small screen leaves room for; more than that scroll.
 const LONGEST_LIST := 11
+const SHORTEST_LIST := 4
+## The height of a row in the list, and of everything in the panel but the
+## list, with some of the log.
+const ROW_PX := 27.0
+const REST_PX := 540.0
 ## The most log entries on show; older ones make room for new.
 const LOG_LINES := 1000
 ## How often the picked unit's lines are written again, in seconds: it
@@ -27,7 +32,7 @@ var selected := ""
 ## The id of the unit whose row is under the pointer, or empty.
 var pointed := ""
 var _units: ItemList
-var _details: Label
+var _card: UnitCard
 var _log: RichTextLabel
 var _filters := {}
 var _filter := LogFilter.new()
@@ -64,11 +69,8 @@ func _ready() -> void:
 	_units.mouse_exited.connect(func() -> void: pointed = "")
 	_units.gui_input.connect(_on_units_input)
 	column.add_child(_units)
-	_details = Look.paragraph("", Look.BODY)
-	# Room for a unit in contact with an instruction, so that the log below
-	# keeps still as the picked unit's lines come and go.
-	_details.custom_minimum_size.y = 160.0
-	column.add_child(_details)
+	_card = UnitCard.new()
+	column.add_child(_card)
 	column.add_child(Look.heading("Log"))
 	var choices := HFlowContainer.new()
 	choices.add_theme_constant_override("h_separation", 3)
@@ -93,6 +95,7 @@ func _ready() -> void:
 	_log.add_theme_font_size_override("normal_font_size", Look.BODY - 1)
 	_log.add_theme_color_override("default_color", Look.TEXT)
 	column.add_child(_log)
+	resized.connect(_fit_list)
 
 
 ## Shows a world's units and log.
@@ -173,6 +176,11 @@ func note(text: String, colour := Look.TEXT) -> void:
 	_add_line(line)
 
 
+## What the picked unit's card says, for checks.
+func card_text() -> String:
+	return _card.full_text()
+
+
 ## The log as it is shown, for checks.
 func log_text() -> String:
 	return _log.get_parsed_text()
@@ -207,8 +215,15 @@ func _add_unit(id: String) -> void:
 	# for one on the map, and keeps it up to date.
 	_units.set_item_tooltip_enabled(_ids.size() - 1, false)
 	_show_unit(_ids.size() - 1)
-	_units.auto_height = _ids.size() <= LONGEST_LIST
-	_units.custom_minimum_size.y = 0.0 if _units.auto_height else 27.0 * LONGEST_LIST
+	_fit_list()
+
+
+## Gives the list room for its units, as far as the screen has it.
+func _fit_list() -> void:
+	var room := floori((size.y - REST_PX) / ROW_PX)
+	var rows := clampi(room, SHORTEST_LIST, LONGEST_LIST)
+	_units.auto_height = _ids.size() <= rows
+	_units.custom_minimum_size.y = 0.0 if _units.auto_height else ROW_PX * rows
 
 
 ## A unit's row: its id and name, and what it is doing.
@@ -234,13 +249,10 @@ func _show_unit(row: int) -> void:
 
 func _show_details() -> void:
 	_since_details = 0.0
-	if state == null:
-		_details.text = ""
-		return
-	if selected == "":
-		_details.text = "Pick a unit in the list or on the map to see what it is doing, and to give it orders."
-		return
-	_details.text = "\n".join(Describe.unit(state, map.frame, state.unit(selected), state.now(Time.get_ticks_msec())))
+	if state == null or selected == "":
+		_card.show_none()
+	else:
+		_card.show_unit(state, map.frame, state.unit(selected), state.now(Time.get_ticks_msec()))
 
 
 ## Adds a line at the foot of the log with its time, if the log shows

@@ -110,8 +110,8 @@ func check_main_screen(tree: SceneTree) -> void:
 	var bar: TopBar = main.get_node("Screen/TopBar")
 	check.call(join.visible and not bar.visible, "the screen opens on the join screen, over the map")
 	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
-	var alerts: AlertList = main.get_node("Screen/AlertList")
-	check.call(not orders.visible and not alerts.visible, "out of a world, there are no orders or alerts")
+	var situation: SituationList = main.get_node("Screen/SituationList")
+	check.call(not orders.visible and not situation.visible, "out of a world, there are no orders, contacts or alerts")
 	join.look_requested.emit()
 	await tree.process_frame
 	check.call(not join.visible and bar.visible, "the map can be looked at alone")

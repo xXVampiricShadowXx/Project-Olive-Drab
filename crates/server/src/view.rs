@@ -12,7 +12,12 @@
 //! - its picture of the enemy: the latest report of each enemy unit it
 //!   has seen, under its own label for that unit, never the unit's name,
 //!   and only as precise and as fresh as the report;
-//! - who holds each objective, which the rules make public;
+//! - who holds each objective, which the rules make public, and which of
+//!   its own units stand on it;
+//! - the open contacts its units are in, as it was told of them
+//!   ([`olive_drab_sim::field::situation`]): the enemy units in them by
+//!   its own labels, when the next exchange comes, and what the last one
+//!   did to its own units;
 //! - the log entries for it and the public ones, numbered in its own
 //!   log, so that the numbers say nothing of the entries it doesn't see.
 //!
@@ -26,16 +31,22 @@
 //! enemy's units, names and orders changed, and check that the seat
 //! gets the same messages, byte for byte.
 
+use std::collections::BTreeSet;
+
 use olive_drab_sim::clock;
+use olive_drab_sim::dice::Relationship;
 use olive_drab_sim::field::World;
 use olive_drab_sim::field::picture::Sighting;
+use olive_drab_sim::field::recovery::Recovery as Outlook;
+use olive_drab_sim::field::situation::{SideContact, SideExchange, WaitingOrder};
 use olive_drab_sim::field::world::{Entry, Stance as UnitStance, Unit as WorldUnit};
 use olive_drab_sim::units::Side;
 use olive_drab_terrain::{DM_PER_M, Point, Tier};
 
 use crate::protocol::{
-    Clock, Enemy, Frame, Hold, HoldChange, Instruction, Left, LogEntry, Route, SideInfo, Site,
-    Snapshot, Spot, Square, Stance, Status, Unit, Update, View, Way, WorldInfo,
+    Clock, Contact, Edge, Enemy, Exchange, Fought, Frame, Hold, HoldChange, Instruction, Kind,
+    Left, LogEntry, Near, Recovery, RecoveryStep, Route, Rules, SideInfo, Site, Snapshot, Spot,
+    Square, Stance, Standing, Status, Unit, Update, View, Waiting, Way, WorldInfo,
 };
 
 /// Metres east and north of the map's south-west corner, to the
@@ -92,11 +103,21 @@ impl View {
                 .control()
                 .holds
                 .iter()
-                .map(|h| Hold {
+                .enumerate()
+                .map(|(i, h)| Hold {
                     holder: h.holder,
                     contested: h.contested,
+                    units: world
+                        .standing_on(i, side)
+                        .into_iter()
+                        .map(|s| Standing {
+                            unit: s.unit,
+                            cannot_take: s.cannot_take,
+                        })
+                        .collect(),
                 })
                 .collect(),
+            contacts: world.contacts_of(side).into_iter().map(contact).collect(),
         }
     }
 }
@@ -167,6 +188,81 @@ fn unit(world: &World, u: &WorldUnit) -> Unit {
             at: d.at.seconds(),
             way: d.way.clone(),
         }),
+        waiting: u.waiting_order().map(|w| waiting(world, w)),
+        recovery: world.recovery(u).map(recovery),
+    }
+}
+
+/// A unit's order that waits to start.
+fn waiting(world: &World, w: WaitingOrder) -> Waiting {
+    Waiting {
+        order: w.order,
+        action: w.action,
+        to: w.to.map(|p| spot(world, p)),
+        by: w.by,
+        paused: w.paused,
+        owes_s: w.owes_s,
+        starts: w.starts.map(|t| t.seconds()),
+    }
+}
+
+/// What a unit can count on to recover.
+fn recovery(r: Outlook) -> Recovery {
+    Recovery {
+        steps: r
+            .steps
+            .into_iter()
+            .map(|s| RecoveryStep {
+                at: s.at.seconds(),
+                readiness: s.readiness,
+                strength: s.strength,
+            })
+            .collect(),
+        held_up: r.held_up,
+    }
+}
+
+/// An open contact, as the side knows it.
+fn contact(c: SideContact) -> Contact {
+    Contact {
+        id: c.id,
+        opened: c.opened_at.seconds(),
+        next_exchange: c.next_exchange.map(|t| t.seconds()),
+        enemies: c.enemies,
+        last: c.last.map(exchange),
+        near: c
+            .near
+            .into_iter()
+            .map(|n| Near {
+                unit: n.unit,
+                enemy: n.enemy,
+                apart: n.apart,
+            })
+            .collect(),
+    }
+}
+
+/// An exchange, as the side knows it.
+fn exchange(x: SideExchange) -> Exchange {
+    Exchange {
+        number: x.number,
+        at: x.at.seconds(),
+        nato_roll: x.nato_roll,
+        russia_roll: x.russia_roll,
+        edge: match x.relationship {
+            Relationship::ClearEdge(side) => Some(Edge { side, clear: true }),
+            Relationship::NarrowEdge(side) => Some(Edge { side, clear: false }),
+            Relationship::Equal => None,
+        },
+        units: x
+            .units
+            .into_iter()
+            .map(|u| Fought {
+                unit: u.unit,
+                response: u.response,
+                effects: u.effects,
+            })
+            .collect(),
     }
 }
 
@@ -187,9 +283,56 @@ fn enemy(world: &World, s: &Sighting) -> Enemy {
         grid: s.grid.clone(),
         sight: s.sight,
         now,
+        source: s.source.clone(),
         reported: s.reported_at.seconds(),
         moving: s.moving,
         in_view: s.in_view,
+    }
+}
+
+/// The types of a side's own units, in the order of their keys. The
+/// enemy's types stay out: a report never says what kind of unit it saw.
+fn kinds(world: &World, side: Side) -> Vec<Kind> {
+    let used: BTreeSet<&str> = world
+        .units()
+        .filter(|u| u.side == side)
+        .map(|u| u.kind.as_str())
+        .collect();
+    let types = &world.scenario().stats.types;
+    used.into_iter()
+        .filter_map(|id| types.get(id))
+        .map(|t| Kind {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            moves: t.moves,
+            water: t.water,
+            sight_m: t.sight_m,
+            weapon_m: t.weapon_m,
+            footprint_m: t.footprint_m,
+            holds_ground: t.holds_ground,
+        })
+        .collect()
+}
+
+/// The rules' numbers a player plans by. In a scenario without contact,
+/// those of contacts and reports stay at 0.
+fn rules(world: &World) -> Rules {
+    let scenario = world.scenario();
+    let stats = &scenario.stats;
+    let contact = scenario.contact.as_ref();
+    let windows = contact.map(|c| &c.timing.contact);
+    Rules {
+        hold_m: stats.control.hold_m,
+        fall_back_m: stats.contact.fall_back_m,
+        exchange_minutes: windows.map_or(0, |w| w.routine_window),
+        close_exchange_minutes: windows.map_or(0, |w| w.close_contact_window),
+        lull_s: stats.contact.ends_after_s,
+        stale_after_minutes: contact.map_or(0, |c| c.judgment.observation.stale_after_minutes),
+        observing: stats.watch.observing,
+        reorganizing: stats.watch.reorganizing,
+        holding_minutes: stats.recovery.holding_minutes,
+        reorganizing_minutes: stats.recovery.reorganizing_minutes,
+        strength_minutes: stats.recovery.strength_minutes,
     }
 }
 
@@ -328,6 +471,8 @@ impl Feed {
                     at: spot(world, p.at),
                 })
                 .collect(),
+            kinds: kinds(world, side),
+            rules: rules(world),
             view,
             log,
         }
@@ -377,15 +522,17 @@ impl Feed {
                 .filter(|(i, h)| old.holds.get(*i) != Some(h))
                 .map(|(objective, hold)| HoldChange {
                     objective,
-                    hold: *hold,
+                    hold: hold.clone(),
                 })
                 .collect(),
+            contacts: (new.contacts != old.contacts).then(|| new.contacts.clone()),
             log,
         };
         let news = !(update.log.is_empty()
             && update.units.is_empty()
             && update.enemies.is_empty()
             && update.holds.is_empty()
+            && update.contacts.is_none()
             && update.light.is_none()
             && update.conditions.is_none()
             && new.clock.ended == old.clock.ended);

@@ -115,7 +115,8 @@ of them contested, wins.
   turn the mouse wheel to zoom. `Home` shows the whole map. Point at
   anything to see what it is.
 - **Your units** are the blue symbols. Click one, on the map or in the
-  list on the right, to pick it and open the orders panel.
+  list on the right, to pick it and open the orders panel. The card under
+  the list says how it stands, what it is doing, and when it recovers.
 - **Move** a unit: right-click where it should go. Shift + right-click
   adds a place to pass on the way. Then press Enter, or **Send order**.
   The panel also makes it **Hold**, **Observe** or **Reorganize** where
@@ -123,14 +124,18 @@ of them contested, wins.
 - **Say what it does on contact**, in the panel, before it meets the
   enemy: hold, probe, attack, prepare, stay in reserve, commit or
   withdraw. The panel says what the one you choose means.
-- **Answer contacts.** When your units meet the enemy without an
-  instruction for it, an alert at the top left says which units need one,
-  and counts down to when. Press **Show**, pick a response in the orders
-  panel, and send it. A unit without one fights on the default response.
+- **Answer contacts.** Each contact your units are in has a card at the
+  top left: who is in it, what each of your units is told to do, what the
+  last exchange did, and how long until the next. An orange edge means one
+  of your units needs an instruction before then. Click the unit, pick a
+  response in the orders panel, and send it. A unit without one fights on
+  the default response.
 - **The enemy** is the red diamonds: your side's reports of what it has
   seen, which fade as they get old.
 - **Objectives** are blue where you hold them and red where the enemy
-  does. Alerts tell you when one is lost, taken or contested.
+  does. Alerts tell you when one is lost, taken or contested. Point at one
+  to see who holds it, and why your units on it don't take it if they
+  don't: tanks, for one, can't.
 - **The log**, down the right, has everything your side has to say. The
   buttons over it show part of it, such as the contacts, or what it says
   of the unit you picked.

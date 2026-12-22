@@ -8,12 +8,13 @@ the Rust crates and the world server, which the
 means another one could replace it without touching the game.
 
 It joins a world that a world server serves, and shows it as your side
-knows it: your units and your reports of the enemy on the Sejny map, who
-holds each objective, the world's clock, and your side's log. From it you
-give your units orders, and alerts point out what needs you, such as a
-contact in which your units wait for an instruction. CI builds it for
-Windows, macOS and Linux, with the program that serves worlds: [Play a
-Sejny day](../docs/play.md) says how to get a build and play.
+knows it: your units and your reports of the enemy on the Sejny map, the
+contacts your units are in, who holds each objective, the world's clock,
+and your side's log. From it you give your units orders, and what needs
+you comes first, such as a contact in which your units wait for an
+instruction. CI builds it for Windows, macOS and Linux, with the program
+that serves worlds: [Play a Sejny day](../docs/play.md) says how to get a
+build and play.
 
 ![The client in a Sejny day, mid-morning: NATO's units on the map as blue symbols, three of them in contact with orange frames, objectives in blue where NATO holds them and red where Russia does, the clock, light and weather across the top, and NATO's units and log down the right](../docs/images/client-world.jpg)
 
@@ -109,22 +110,41 @@ counts from the next exchange too.
 
 ![The orders panel at the foot of the map, writing an order for NATO's 1st platoon: a yellow dashed line from the platoon through a place to pass to where it goes, an orange ring where it would withdraw to, and alerts down the top left for a contact, objectives the enemy took, and one more](../docs/images/client-orders.jpg)
 
-## Alerts
+## Contacts and alerts
 
-Alerts down the top left of the map point out what needs you:
+Down the top left of the map is a card for each contact your side's units
+are in, for as long as it lasts. It says:
 
-- **Contact**: your units in a contact with no instruction for it. Each
-  needs one by the time the alert gives, when the next exchange comes, and
-  the alert counts down to it; without one, it gets the default response
-  at each exchange. The alert lasts until every unit in it has an
-  instruction or is out of the contact.
+- when the next exchange comes, and counts down to it;
+- each of your units in it, how worn it is, and its instruction. One
+  without an instruction needs it by the next exchange: without one, it
+  gets the default response, and the card says what it did last time;
+- the enemy units you know to be in it: how old each report is, how far to
+  trust it now, and where it puts the enemy;
+- the last exchange: which side had the edge, and what it did to each of
+  your units. Point at it to see the dice;
+- your units near the contact that are not in it, and why. Point at them
+  to read what brings a unit into a contact.
+
+A card has an orange edge while one of your units in the contact waits for
+an instruction, and a quiet one otherwise. Click a unit on it to pick that
+unit. **Show** picks one that needs you, and shows the whole contact on
+the map. **–** folds the card to its first lines.
+
+Alerts are in the same list:
+
 - **Order came back**: an order the unit could not carry out, such as a
   move to a place it cannot reach.
-- **Objective lost**, **taken** or **contested**.
+- **Objective lost**, **taken** or **contested**. A contested one says
+  what your units on it are doing, and why they don't take it.
 
-Contacts come first. **Show** picks the unit, or shows the objective, on
-the map, and **×** puts the alert away. When a contact's alert comes
-while the client's window is not in front, the taskbar or dock flashes.
+**Show** picks the unit, or shows the objective, on the map, and **×**
+puts the alert away.
+
+What needs you comes first: the contacts that wait for an instruction, the
+soonest at the top; then the alerts; then the other contacts. When your
+units meet the enemy without an instruction while the client's window is
+not in front, the taskbar or dock flashes.
 
 ## Controls
 
@@ -165,7 +185,8 @@ client keeps both choices on your computer.
   between the server's messages. A faded one has not come onto the map
   yet. A pulsing orange frame means the unit is in contact; a small
   square in its corner shows its strength once it is no longer fresh,
-  from yellow to red.
+  from yellow to red. A ring round the picked one shows how far its
+  weapons reach.
 - A moving unit's route is a dashed line, from where it is to where it
   goes. The order you are writing is a yellow dashed line, and where the
   unit would withdraw to is an orange ring.
@@ -173,21 +194,31 @@ client keeps both choices on your computer.
   numbers them, such as `enemy 3`. A side never learns which unit it saw.
   Around each, close enough in, is the square the report puts it in: 10 m
   when confirmed, 100 m when reported, 1 km when only suspected. A report
-  fades as it gets old.
+  fades as it gets old, and says how old it is beside it, close enough in
+  or while the enemy unit is in a contact.
+- Red dashed lines join the units in a contact to the enemy they fight,
+  with the contact's number over them.
 - Objectives are blue where your side holds them, red where the enemy
   does, and grey where nobody does. A ring half blue and half red means
-  units of both sides stand on it.
+  it is contested: units of both sides stand on it. Point at one to see
+  who holds it, whether it is contested, and why your units on it don't
+  take it, if they don't: tanks can't, nor can a unit still in a contact.
 - Across the top: the world and your seat, the world's clock, the light
   and the weather, and how the connection stands. In a world that runs
   faster than real time, the clock says how fast, and a time still to come
   also says how long that is for you.
-- Down the right: your side's units, what the picked one is doing, and
-  your side's log as it comes. Contact reports are orange; what both
-  sides read is grey-blue. The buttons over the log show part of it: what
-  it says of the picked unit, contacts, objectives, orders, or sightings
-  of the enemy.
-- Down the top left: the alerts. At the foot of the map, beside the
-  list: the orders panel, while one of your units is picked.
+- Down the right: your side's units, a card for the picked one, and your
+  side's log as it comes. The card shows the steps of strength, readiness
+  and position the unit has left, what it is doing, its instruction for
+  contact, an order of its that waits to start, when it recovers or what
+  keeps it from recovering, and the nearest report of the enemy beside how
+  far its own weapons reach. In the log, contact reports are orange; what
+  both sides read is grey-blue. The buttons over the log show part of it:
+  what it says of the picked unit, contacts, objectives, orders, or
+  sightings of the enemy.
+- Down the top left: [the contacts and the alerts](#contacts-and-alerts).
+  At the foot of the map, beside the list: the orders panel, while one of
+  your units is picked.
 
 ![Close in on Sejny in a world: NATO's 1st platoon picked, with what it is doing by the pointer and in the panel, the supply column's truck symbol to the north, and the diamond of enemy 4 just south of the platoon](../docs/images/client-world-town.jpg)
 
@@ -224,7 +255,7 @@ scripts/
     map_style.gd           colours and widths
     map_camera.gd          panning and zooming
     map_overlay.gd         names, markers and who holds them, grid labels, the scale bar, the credit
-    world_overlay.gd       units, routes and enemy reports, and what is under the pointer
+    world_overlay.gd       units, routes, enemy reports and contacts, and what is under the pointer
     unit_symbol.gd         how units and enemy reports are drawn
     grid_ref.gd            grid references, from the map's frame
   net/
@@ -234,15 +265,20 @@ scripts/
     session.gd             taking a seat, keeping it, and taking it again when the connection drops
     world_state.gd         what the side knows, from the snapshot and each update; the clock and routes between them
     describe.gd            what the side knows, in words
+    contact_words.gd       what it knows of a contact, in words
     order_draft.gd         the order the player is writing, put into the protocol's form
     alerts.gd              what the player should not miss, picked from the log
     log_filter.gd          the parts of the log the player can ask for
   ui/
     join_screen.gd         the join screen
     top_bar.gd             the bar across the top
-    side_panel.gd          the units, the picked unit and the log, down the right
+    side_panel.gd          the units, the picked unit's card and the log, down the right
+    unit_card.gd           how the picked unit stands
+    step_marks.gd          the squares that show a unit's steps of strength and such
+    situation_list.gd      the contacts and the alerts, down the top left
+    contact_card.gd        a contact's card there
+    alert_row.gd           an alert there
     orders_panel.gd        the orders panel
-    alert_list.gd          the alerts down the top left
     display_settings.gd    the text's size and full screen, kept on this computer
     display_menu.gd        the button and menu that set them
     tip.gd                 the panel by the pointer that says what is under it
@@ -293,12 +329,14 @@ The third also joins a served world when two environment variables name
 one: `OLIVE_DRAB_TEST_SERVER`, its address, and `OLIVE_DRAB_TEST_INVITE`,
 an invite code for a seat. It gives an order the server takes, and checks
 that the unit goes where the client said, and one the server refuses.
-It takes in every update until the world ends, takes the seat again from
-the start of the log to check that what it built up is what a fresh
-snapshot gives, then joins with the main screen and gives an order from
-its orders panel, which the ended world refuses. CI serves a Sejny day
-for it, at an hour of world time each second; to do the same, see the
-last step of [the client's workflow](../.github/workflows/client.yml).
+It takes in every update until the world ends, and checks after each that
+what it holds hangs together, such as that every unit in a contact has
+that contact. Then it takes the seat again from the start of the log to
+check that what it built up is what a fresh snapshot gives, then joins
+with the main screen and gives an order from its orders panel, which the
+ended world refuses. CI serves a Sejny day for it, at an hour of world
+time each second; to do the same, see the last step of
+[the client's workflow](../.github/workflows/client.yml).
 
 ## Desktop builds
 

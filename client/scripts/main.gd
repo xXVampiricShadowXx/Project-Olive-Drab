@@ -5,7 +5,8 @@
 ## It opens on the join screen, over the map. Joined, it shows the side's
 ## units and its reports of the enemy on the map, who holds each
 ## objective, the world's clock, light and weather across the top, the
-## side's units and log down the right, and alerts down the top left.
+## side's units and log down the right, and the contacts its units are in
+## and the alerts down the left.
 ## Drag to pan; zoom with the mouse wheel, a touchpad's pinch, or + and
 ## -; Home shows the whole map again. Pointing at anything says what it
 ## is, and clicking a unit picks it. The orders panel gives the picked
@@ -16,6 +17,11 @@
 ## Started with `-- --server ADDRESS --invite CODE`, and `--name NAME`
 ## if wanted, it joins that world at once.
 extends Node2D
+
+## How close the map comes to show a contact, in screen pixels to a metre.
+const CONTACT_PX_PER_M := 0.5
+## Room between the panels that stand on the map and what is beside them.
+const GAP := 10.0
 
 ## Where the seats this player took are kept, and the display's settings.
 ## Checks keep theirs apart.
@@ -35,7 +41,7 @@ var _alerts := Alerts.new()
 @onready var _world_overlay: WorldOverlay = $Screen/WorldOverlay
 @onready var _top_bar: TopBar = $Screen/TopBar
 @onready var _side_panel: SidePanel = $Screen/SidePanel
-@onready var _alert_list: AlertList = $Screen/AlertList
+@onready var _situation: SituationList = $Screen/SituationList
 @onready var _orders: OrdersPanel = $Screen/OrdersPanel
 @onready var _join_screen: JoinScreen = $Screen/JoinScreen
 @onready var _message: Label = $Screen/Message
@@ -50,7 +56,7 @@ func _ready() -> void:
 	if _map.error != "":
 		_top_bar.hide()
 		_side_panel.hide()
-		_alert_list.hide()
+		_situation.hide()
 		_orders.hide()
 		_join_screen.hide()
 		_show_message(_map.error)
@@ -65,6 +71,8 @@ func _ready() -> void:
 	_orders.keep_clear_of(_overlay.corner_height() + 6.0)
 	_orders.resized.connect(_on_orders_moved)
 	_orders.visibility_changed.connect(_on_orders_moved)
+	_situation.resized.connect(_on_panels_moved)
+	_situation.visibility_changed.connect(_on_panels_moved)
 	_camera.view_changed.connect(_on_view_changed)
 	_camera.clicked.connect(_on_map_clicked)
 	get_viewport().size_changed.connect(_on_screen_resized)
@@ -83,8 +91,10 @@ func _ready() -> void:
 	_side_panel.unit_picked.connect(_on_unit_picked)
 	_side_panel.unit_shown.connect(_on_unit_shown)
 	_orders.send_requested.connect(_on_send_requested)
-	_alert_list.shown.connect(_on_alert_shown)
-	_alert_list.dismissed.connect(_on_alert_dismissed)
+	_situation.contact_shown.connect(_on_contact_shown)
+	_situation.unit_picked.connect(_on_unit_picked)
+	_situation.alert_shown.connect(_on_alert_shown)
+	_situation.alert_dismissed.connect(_on_alert_dismissed)
 	_show_join_screen("")
 	_on_view_changed()
 	_join_from_command_line()
@@ -169,8 +179,8 @@ func _show_join_screen(status: String, is_error := true) -> void:
 	_side_panel.hide()
 	_orders.show_unit(null, {}, "")
 	_alerts = Alerts.new()
-	_show_alerts()
-	_alert_list.hide()
+	_situation.clear()
+	_situation.hide()
 	_top_bar.hide()
 	_join_screen.show()
 	_join_screen.set_busy(false)
@@ -203,9 +213,9 @@ func _on_joined() -> void:
 	_side_panel.show()
 	_orders.show_unit(state, _map.frame, "")
 	_alerts = Alerts.new()
-	_alerts.take_entries(state, state.entries, false)
-	_show_alerts()
-	_alert_list.show()
+	_situation.clear()
+	_show_situation()
+	_situation.show()
 	get_window().title = "Olive Drab: %s, %s" % [_session.world_name, state.seat.get("name", "")]
 	_fit_view()
 	_camera.show_all()
@@ -220,7 +230,7 @@ func _on_changed(what: Dictionary) -> void:
 		_orders.refresh()
 	if _alerts.take_entries(state, what.get("entries", []), true):
 		_ask_attention()
-	_show_alerts()
+	_show_situation()
 	if what.get("all", false) or not (what.get("holds", []) as Array).is_empty():
 		_overlay.queue_redraw()
 	if what.get("all", false) or what.get("light", false) or what.get("conditions", false):
@@ -288,13 +298,30 @@ func _on_order_answered(reference: int, taken: bool, text: String) -> void:
 		return
 	if taken:
 		_alerts.order_taken(unit)
-		_show_alerts()
+		_show_situation()
 	else:
 		_side_panel.note("Your order for %s was refused: %s." % [unit, text], Look.ERROR)
 
 
-func _show_alerts() -> void:
-	_alert_list.show_alerts(_session.state, _alerts.items)
+func _show_situation() -> void:
+	_situation.show_situation(_session.state, _alerts.items)
+
+
+## Picks a unit in a contact, one that waits for an instruction if there
+## is one, and shows the whole contact on the map.
+func _on_contact_shown(number: int) -> void:
+	var state := _session.state
+	var choices := state.awaiting(number)
+	if choices.is_empty():
+		for own in state.units_in(number):
+			if state.commands(str(own.get("id", ""))):
+				choices.append(str(own.id))
+	if not choices.is_empty() and not choices.has(_side_panel.selected):
+		_select(choices[0])
+	# The orders panel takes its size in the frame after it opens.
+	await get_tree().process_frame
+	if _playing:
+		_camera.frame_part(_world_overlay.contact_rect(number), CONTACT_PX_PER_M)
 
 
 func _on_alert_shown(alert: Dictionary) -> void:
@@ -309,7 +336,7 @@ func _on_alert_shown(alert: Dictionary) -> void:
 
 func _on_alert_dismissed(key: String) -> void:
 	_alerts.dismiss(key)
-	_show_alerts()
+	_show_situation()
 
 
 ## Asks for the player's attention, where the window has not got it: the
@@ -361,10 +388,36 @@ func _on_screen_resized() -> void:
 	_on_orders_moved()
 
 
-## The orders panel came, went or changed its size: the map can be moved
-## out from under it.
+## The orders panel came, went or changed its size: what stands beside it
+## moves over.
 func _on_orders_moved() -> void:
-	_camera.covered = _orders.get_global_rect() if _orders.visible else Rect2()
+	_fit_situation()
+	_on_panels_moved()
+
+
+## A panel on the map came, went or changed its size: the map can be moved
+## out from under it.
+func _on_panels_moved() -> void:
+	var over: Array[Rect2] = []
+	for panel: Control in [_orders, _situation]:
+		if panel.visible and panel.size.x > 0.0 and panel.size.y > 0.0:
+			over.append(panel.get_global_rect())
+	_camera.covered = over
+
+
+## Gives the contacts and alerts the strip of the map left of the orders
+## panel, or the part above it where that strip is too narrow, and keeps
+## them off the scale bar.
+func _fit_situation() -> void:
+	var view := _camera.visible_rect()
+	var room := Rect2(view.position + Vector2(GAP, GAP), Vector2(view.size.x - 2.0 * GAP, view.size.y - GAP - MapOverlay.SCALE_PX))
+	if _orders.visible:
+		var strip := _orders.position.x - GAP - room.position.x
+		if strip >= SituationList.LEAST_WIDTH:
+			room.size.x = strip
+		else:
+			room.size.y = minf(room.size.y, _orders.position.y - GAP - room.position.y)
+	_situation.fit(room)
 
 
 ## Keeps the map's middle in the part of the screen the panels leave.
@@ -373,6 +426,7 @@ func _fit_view() -> void:
 	var top := TopBar.HEIGHT if _top_bar.visible else 0.0
 	var right := SidePanel.WIDTH if _side_panel.visible else 0.0
 	_camera.view_rect = Rect2(0.0, top, screen.x - right, screen.y - top)
+	_fit_situation()
 
 
 func _on_view_changed() -> void:

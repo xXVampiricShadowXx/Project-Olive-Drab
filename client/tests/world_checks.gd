@@ -27,6 +27,9 @@ func run() -> void:
 	_check_addresses()
 	_check_seat_store()
 	_check_words()
+	_check_card_words()
+	_check_contacts()
+	_check_objective_words()
 	_check_drafts()
 	_check_alerts()
 	_check_log_filter()
@@ -118,9 +121,12 @@ func _check_snapshot() -> void:
 	check.call(state.unit("N9").is_empty(), "a unit the side lacks is empty")
 	check.call(state.enemy("enemy 1").get("x") == 500.0, "the snapshot gives the enemy reports")
 	check.call(state.last_seq == 2 and state.entries.size() == 2, "the snapshot gives the log")
-	check.call(state.hold_of(0) == {"holder": "own", "contested": false}, "the side holds the first objective")
-	check.call(state.hold_of(1) == {"holder": "enemy", "contested": true}, "the enemy holds the second, contested")
-	check.call(state.hold_of(7) == {"holder": "", "contested": false}, "an objective out of the list has no holder")
+	check.call(state.hold_of(0) == {"holder": "own", "contested": false, "units": []}, "the side holds the first objective")
+	check.call(state.hold_of(1) == {"holder": "enemy", "contested": true, "units": []}, "the enemy holds the second, contested")
+	check.call(state.hold_of(7) == {"holder": "", "contested": false, "units": []}, "an objective out of the list has no holder")
+	check.call(state.contacts.is_empty(), "no contacts are open")
+	check.call(state.kind_of(state.unit("N1")).get("weapon_m") == 600.0, "the snapshot says what the side's types can do")
+	check.call(state.rules.get("fall_back_m") == 500.0, "the snapshot gives the rules' numbers")
 
 
 func _check_update() -> void:
@@ -148,6 +154,22 @@ func _check_update() -> void:
 	check.call(changed.light and not changed.conditions and state.light == "twilight", "an update changes the light")
 	check.call(changed.entries.size() == 2 and state.last_seq == 5, "an update adds to the log")
 	check.call(state.lost_entries == 1, "a gap in the log's numbers counts as a lost entry")
+	check.call(not changed.contacts, "an update without contacts leaves them be")
+	var standing := [{"unit": "N1", "cannot_take": "fighting"}]
+	changed = state.take_update(
+		{
+			"type": "update",
+			"clock": {"now": 30065},
+			"holds": [{"objective": 0, "holder": "nato", "contested": true, "units": standing}],
+			"contacts": [Messages.contact(3), Messages.contact(4)],
+		},
+		2200
+	)
+	check.call(changed.contacts and state.contacts.size() == 2 and state.contact(4).get("id") == 4, "an update replaces the contacts")
+	check.call(state.contact(5).is_empty(), "a contact that isn't open is empty")
+	check.call(state.holds[0] == {"holder": "nato", "contested": true, "units": standing}, "an update says which units stand on an objective: %s" % state.holds[0])
+	state.take_update({"type": "update", "clock": {"now": 30068}, "contacts": []}, 2300)
+	check.call(state.contacts.is_empty(), "a contact that is over goes")
 	var again := state.take_update({"type": "update", "clock": {"now": 30070}, "log": [Messages.entry(5, "nato", "N1 arrives.")]}, 2500)
 	check.call(again.entries.is_empty() and state.entries.size() == 4, "an entry already held is not added again")
 	check.call(again.units.is_empty() and not again.light, "an update with only the clock changes nothing else")
@@ -274,7 +296,7 @@ func _check_words() -> void:
 	check.call(lines[0] == "N1, N1 platoon", "a unit's lines start with its id and name")
 	check.call(lines[1].begins_with("Tracked carrier: fresh"), "a unit's kind reads as words: %s" % lines[1])
 	check.call(lines[2] == "Holding at FE 0010 0020", "a unit's lines say where it is: %s" % lines[2])
-	check.call("In contact (contact 3)" in lines, "a unit's lines say it is in contact")
+	check.call("In contact 3" in lines, "a unit's lines say it is in contact")
 	unit.route = {"points": [[29000.0, 0.0, 0.0], [30600.0, 100.0, 200.0]], "to": {"grid": "FE 0010 0020"}, "arrives": 30600}
 	lines = Describe.unit(state, FRAME, unit, 30000.0)
 	check.call(lines[3] == "Going to FE 0010 0020", "a moving unit's lines say where it goes: %s" % lines[3])
@@ -285,15 +307,185 @@ func _check_words() -> void:
 	)
 	var report := Describe.enemy(state.enemy("enemy 1"), 30000.0)
 	check.call(report[0] == "Enemy 1" and report[1] == "Reported at 08:00:50, not moving", "a report reads as words: %s" % [report])
-	check.call(report[2] == "In view now", "a report says when the enemy is in view: %s" % report[2])
+	check.call(report[2] == "From N1, 570 m to the north-east", "a report says who made it: %s" % report[2])
+	check.call(report[3] == "In view now", "a report says when the enemy is in view: %s" % report[3])
 	var old := Messages.enemy("enemy 2", 500.0, 600.0, 28850)
 	old.merge({"in_view": false, "now": "suspected"}, true)
 	report = Describe.enemy(old, 30000.0)
-	check.call(report[2] == "19 min old: now suspected", "a report says how old it is, and how far to trust it: %s" % report[2])
+	check.call(report[3] == "19 min old: now suspected", "a report says how old it is, and how far to trust it: %s" % report[3])
 	old.now = "none"
 	report = Describe.enemy(old, 100000.0)
 	check.call(report[1] == "Reported at D1 08:00:50, not moving", "a report from another day says which: %s" % report[1])
-	check.call(report[2] == "19 h 45 min old: now too old to go by", "a report can be too old: %s" % report[2])
+	check.call(report[3] == "19 h 45 min old: now too old to go by", "a report can be too old: %s" % report[3])
+
+
+## Distances and directions, and what a unit's card says of its recovery
+## and the order that waits.
+func _check_card_words() -> void:
+	var distances := {
+		[4.0, 10.0]: "0 m", [644.0, 10.0]: "640 m", [996.0, 10.0]: "1 km", [1940.0, 10.0]: "1.9 km", [2000.0, 10.0]: "2 km",
+		[640.0, 100.0]: "about 600 m", [60.0, 100.0]: "less than 100 m", [1260.0, 1000.0]: "about 1.5 km", [700.0, 1000.0]: "less than 1 km",
+	}
+	for case: Array in distances:
+		var said := Describe.distance(case[0], case[1])
+		check.call(said == distances[case], "%s m known to %s m is %s, not %s" % [case[0], case[1], distances[case], said])
+	var ways := {
+		Vector2(0, 5): "north", Vector2(5, 5): "north-east", Vector2(5, 0): "east", Vector2(3, -9): "south", Vector2(-5, -5): "south-west",
+		Vector2(-9, 1): "west", Vector2(-4, 5): "north-west",
+	}
+	for way: Vector2 in ways:
+		check.call(Describe.direction(Vector2.ZERO, way) == ways[way], "%s lies to the %s, not %s" % [way, ways[way], Describe.direction(Vector2.ZERO, way)])
+	check.call(
+		Look.unbroken("in 6 min 20 s, at FE 5372 9802, 1.9 km away on D1 08:30") == "in 6\u00a0min\u00a020\u00a0s, at FE\u00a05372\u00a09802, 1.9\u00a0km away on D1\u00a008:30",
+		"times, places and distances stay on one line: %s" % Look.unbroken("in 6 min 20 s, at FE 5372 9802, 1.9 km away on D1 08:30")
+	)
+	var state := WorldState.new()
+	state.take_snapshot(Messages.snapshot(), 1000)
+	var worn := Messages.unit("N1", {"status": "on_map", "at": {"x": 100.0, "y": 200.0}, "strength": "pressured", "readiness": "shaken"})
+	check.call(Describe.recovery(state, worn, 30000.0) == "", "a unit with no outlook says nothing of recovery")
+	worn.recovery = {
+		"steps": [
+			{"at": 31800, "readiness": "recovering", "strength": "pressured"},
+			{"at": 33600, "readiness": "steady", "strength": "pressured"},
+			{"at": 40800, "readiness": "steady", "strength": "fresh"},
+		]
+	}
+	check.call(
+		Describe.recovery(state, worn, 30000.0) == "Recovers undisturbed: recovering at 08:50, in 30 min (30 s for you); steady at 09:20; fresh at 11:20",
+		"a unit's recovery says what comes back, and when: %s" % Describe.recovery(state, worn, 30000.0)
+	)
+	worn.recovery = {"steps": [{"at": 33600, "readiness": "recovering", "strength": "pressured"}], "held_up": "holding"}
+	check.call(
+		Describe.recovery(state, worn, 30000.0).ends_with("Its strength comes back only while it reorganizes"),
+		"and what won't come back by holding: %s" % Describe.recovery(state, worn, 30000.0)
+	)
+	worn.recovery = {"steps": [], "held_up": "contact"}
+	check.call(Describe.recovery(state, worn, 30000.0) == "It doesn't recover while in contact", "and what keeps it from recovering")
+	check.call(Describe.waiting(state, worn, 30000.0) == "", "a unit with no order waiting says nothing of one")
+	worn.contact = 3
+	worn.waiting = {"order": "N1-2", "action": "move", "to": {"grid": "FE 0100 0200"}, "paused": true, "owes_s": 900}
+	check.call(
+		Describe.waiting(state, worn, 30000.0)
+		== "Waits to go on: move to FE 0100 0200, once its contact is over and 15 min more have passed, the time the contact cost it",
+		"a paused move says what it waits for: %s" % Describe.waiting(state, worn, 30000.0)
+	)
+	worn.erase("contact")
+	worn.waiting = {"order": "N1-3", "action": "leave", "by": "Polna east", "paused": false, "owes_s": 900, "starts": 30900}
+	check.call(
+		Describe.waiting(state, worn, 30000.0)
+		== "Waits to carry out its order: leave the map by Polna east, at 08:35:00, in 15 min (15 s for you): the contact cost it time",
+		"an order that waits says when it starts: %s" % Describe.waiting(state, worn, 30000.0)
+	)
+	check.call(
+		Describe.nearest(state, worn, 30000.0) == "Nearest report: enemy 1, about 600 m north-east, in view now",
+		"a unit's nearest report of the enemy: %s" % Describe.nearest(state, worn, 30000.0)
+	)
+	(state.enemies[0] as Dictionary).now = "none"
+	check.call(Describe.nearest(state, worn, 30000.0).begins_with("No report"), "a report too old to go by isn't one")
+
+
+## What a contact's card says.
+func _check_contacts() -> void:
+	var state := WorldState.new()
+	state.take_snapshot(Messages.snapshot(), 1000)
+	state.seat = {"name": "1st platoon", "side": "nato", "units": ["N1"]}
+	var first := Messages.unit("N1", {"status": "on_map", "at": {"x": 100.0, "y": 200.0}, "contact": 3.0, "strength": "pressured", "readiness": "shaken"})
+	var third := Messages.unit("N3", {"status": "on_map", "at": {"x": 0.0, "y": 0.0}, "contact": 3.0})
+	var contact := Messages.contact(3, {"enemies": ["enemy 1", "enemy 2", "enemy 7"]})
+	var old := Messages.enemy("enemy 2", 100.0, -1300.0, 28850)
+	old.merge({"in_view": false, "now": "suspected", "square_m": 1000}, true)
+	state.take_update({"type": "update", "clock": {"now": 30060}, "units": [first, third], "enemies": [old], "contacts": [contact]}, 2000)
+	check.call(state.awaiting(3) == (["N1"] as Array[String]), "a contact waits on the seat's own units: %s" % [state.awaiting(3)])
+	check.call(state.units_in(3).size() == 2 and state.units_in(4).is_empty(), "a contact has the units whose contact it is")
+	check.call(
+		ContactWords.next(state, contact, 30060.0) == "Next exchange in 4 min (4 s for you), at 08:25:00",
+		"a contact counts down to its next exchange: %s" % ContactWords.next(state, contact, 30060.0)
+	)
+	check.call(ContactWords.needs(state, contact) == "N1 needs an instruction", "and says who needs an instruction")
+	check.call(
+		ContactWords.unit(state, contact, first) == "N1 (pressured, shaken) needs an instruction",
+		"a unit in contact says how worn it is, and what it needs: %s" % ContactWords.unit(state, contact, first)
+	)
+	check.call(ContactWords.unit(state, contact, third) == "N3 has no instruction", "another seat's unit is that seat's to instruct")
+	check.call(
+		ContactWords.enemy(state, contact, "enemy 1", 30060.0) == "Enemy 1: in view now, about 600 m north-east of N1",
+		"the enemy in view, from the nearest unit: %s" % ContactWords.enemy(state, contact, "enemy 1", 30060.0)
+	)
+	check.call(
+		ContactWords.enemy(state, contact, "enemy 2", 30060.0) == "Enemy 2: 20 min old, now suspected, about 1.5 km south of N3",
+		"the enemy as last reported: %s" % ContactWords.enemy(state, contact, "enemy 2", 30060.0)
+	)
+	check.call(ContactWords.enemy(state, contact, "enemy 7", 30060.0) == "Enemy 7", "the enemy without a report")
+	check.call(ContactWords.last(state, contact, 30060.0) == "" and ContactWords.results(contact).is_empty(), "before its first exchange, a contact has no result")
+	contact.last = {
+		"number": 2,
+		"at": 30300,
+		"nato_roll": 2,
+		"russia_roll": 5,
+		"edge": {"side": "russia", "clear": true},
+		"units": [
+			{"unit": "N1", "response": "withdraw", "effects": ["fails to withdraw and stays engaged: now depleted", "loses readiness: now shaken"]},
+			{"unit": "N3", "response": "hold"},
+		],
+	}
+	contact.erase("next_exchange")
+	contact.near = [
+		{"unit": "N4", "enemy": "enemy 1", "apart": "out_of_reach"},
+		{"unit": "N6", "enemy": "enemy 1", "apart": "unarmed"},
+		{"unit": "N5", "enemy": "enemy 2", "apart": "out_of_reach"},
+	]
+	check.call(ContactWords.last(state, contact, 30400.0) == "Exchange 2, 08:25:00: the enemy had a clear edge", "the last exchange says who had the edge: %s" % ContactWords.last(state, contact, 30400.0))
+	check.call(ContactWords.dice(contact) == "The dice: NATO 2, Russia 5.", "and the dice, for those who ask")
+	check.call(
+		ContactWords.results(contact)
+		== PackedStringArray(["N1 tried to withdraw: fails to withdraw and stays engaged, now depleted; loses readiness, now shaken", "N3 held: nothing changed for it"]),
+		"and what came of it for each unit: %s" % [ContactWords.results(contact)]
+	)
+	check.call(
+		ContactWords.unit(state, contact, first) == "N1 (pressured, shaken) needs an instruction; last time it tried to withdraw",
+		"a unit without an instruction says what it did last time: %s" % ContactWords.unit(state, contact, first)
+	)
+	check.call(
+		ContactWords.next(state, contact, 30400.0) == "Next exchange once units are within reach of each other again",
+		"an exchange that waits says what for: %s" % ContactWords.next(state, contact, 30400.0)
+	)
+	check.call(
+		ContactWords.near(contact) == "Near, not in it: N4 and N5 (the enemy is out of their reach), N6 (no weapons)",
+		"units near a contact say why they aren't in it: %s" % ContactWords.near(contact)
+	)
+	first.on_contact = {"response": "hold", "withdraw_at": "depleted"}
+	check.call(ContactWords.unit(state, contact, first) == "N1 (pressured, shaken): hold; withdraw when depleted", "an instruction shows on the card: %s" % ContactWords.unit(state, contact, first))
+	check.call(state.awaiting(3).is_empty() and ContactWords.needs(state, contact) == "", "and the contact no longer waits")
+
+
+## Who holds an objective, apart from the contest, and why the side's
+## units on it don't take it.
+func _check_objective_words() -> void:
+	var state := WorldState.new()
+	state.take_snapshot(Messages.snapshot(), 1000)
+	check.call(Describe.objective(state, 0) == PackedStringArray(["Held by your side"]), "an objective says who holds it: %s" % [Describe.objective(state, 0)])
+	check.call(
+		Describe.objective(state, 1) == PackedStringArray(["Held by the enemy", "Contested: units of both sides are on it"]),
+		"and apart from that, whether it is contested: %s" % [Describe.objective(state, 1)]
+	)
+	state.take_update({"type": "update", "units": [Messages.unit("N1", {"status": "on_map", "contact": 3.0})]}, 2000)
+	# Who holds it, whether it is contested, what keeps N1 from taking it,
+	# and what that says.
+	var cases := [
+		["russia", false, "holds_no_ground", "N1 is on it, but its kind can't take or hold objectives"],
+		["russia", false, "broken", "N1 is on it, but broken: it can't take or hold it"],
+		["russia", true, "fighting", "N1 is on it, but can't take it before contact 3 is over"],
+		["nato", true, "fighting", "N1 is on it, in contact 3"],
+		["russia", true, "", "N1 is on it, but can't take it while the enemy is too"],
+		["nato", false, "", "N1 is on it"],
+	]
+	for case: Array in cases:
+		var on_it := {"unit": "N1"}
+		if case[2] != "":
+			on_it.cannot_take = case[2]
+		state.take_update({"type": "update", "holds": [{"objective": 1, "holder": case[0], "contested": case[1], "units": [on_it]}]}, 2100)
+		var said := Describe.standing(state, 1)
+		check.call(said == PackedStringArray([case[3]]), "a unit on an objective: %s, not %s" % [case[3], said])
 
 
 func _check_drafts() -> void:
@@ -348,6 +540,17 @@ func _check_drafts() -> void:
 		}
 	)
 	draft = OrderDraft.for_unit(instructed)
+	var help := OrderDraft.action_help("reorganize", Messages.RULES)
+	check.call(
+		help.contains("readiness takes 30 min, and a step of strength 2 h.") and help.contains("sees only half as far as a unit that holds"),
+		"an order's help has the rules' numbers: %s" % help
+	)
+	check.call(OrderDraft.action_help("observe", Messages.RULES).ends_with("It sees 1.5 times as far as a unit that holds."), "and says how much farther a unit sees while it observes")
+	check.call(OrderDraft.action_help("observe", {}) == OrderDraft.ACTION_HELP.observe, "it does without them when the server gives none")
+	check.call(
+		OrderDraft.exchange_help(Messages.RULES) == "An exchange comes every 30 min of a contact, or every 15 min at close quarters.",
+		"the help says how often exchanges come: %s" % OrderDraft.exchange_help(Messages.RULES)
+	)
 	check.call(draft.action == "hold", "a unit in contact is ordered to hold, the usual answer")
 	check.call(
 		draft.to_order(FRAME).on_contact == {"response": "reserve", "withdraw_to": "FE 5372 9802"},
@@ -360,46 +563,20 @@ func _check_alerts() -> void:
 	var state := WorldState.new()
 	state.take_snapshot(Messages.snapshot(), 1000)
 	state.seat = {"name": "1st platoon", "side": "nato", "units": ["N1"]}
-	var in_contact := Messages.unit("N1", {"status": "on_map", "at": {"x": 100.0, "y": 200.0}, "contact": 3.0})
-	state.take_update({"type": "update", "clock": {"now": 30060}, "units": [in_contact]}, 2000)
 	var alerts := Alerts.new()
-	var report := {
-		"type": "contact_report",
-		"contact": 3,
-		"own_units": ["N1 at FE 0010 0020"],
-		"observed": ["enemy 1 at FE 005 006 (reported)"],
-		"next_exchange": "D1 08:25:00",
-		"immediate": false,
-		"awaiting": ["N1", "N3"],
-	}
+	var report := {"type": "contact_report", "contact": 3, "next_exchange": "D1 08:25:00", "awaiting": ["N1", "N3"]}
 	check.call(alerts.take_entries(state, [Messages.event_entry(3, report)], true), "a contact that waits on the player calls for attention")
-	check.call(alerts.items.size() == 1, "a contact that waits on the player is an alert")
-	var alert := alerts.items[0]
-	check.call(Alerts.title(alert) == "Contact 3", "a contact's alert names it")
-	var words := Alerts.text(alert, state, 30060.0)
-	check.call(words == "N1 needs an instruction by 08:25:00, in 4 min (4 s for you).", "a contact's alert names only the seat's units: %s" % words)
-	words = Alerts.text(alert, state, 30180.0)
-	check.call(words == "N1 needs an instruction by 08:25:00, in 2 min (2 s for you).", "and counts down to its deadline: %s" % words)
-	var chosen := {"type": "response_chosen", "contact": 3, "unit": "N1", "response": "hold", "source": "no instruction by the deadline"}
-	alerts.take_entries(state, [Messages.event_entry(4, chosen)], true)
-	check.call(
-		Alerts.text(alerts.items[0], state, 30060.0) == "N1 has no instruction, and fights on the default response.",
-		"after the deadline, the alert says the unit fights on the default: %s" % Alerts.text(alerts.items[0], state, 30060.0)
-	)
-	var answered := in_contact.duplicate(true)
-	answered["on_contact"] = {"response": "withdraw"}
-	state.take_update({"type": "update", "clock": {"now": 30070}, "units": [answered]}, 2500)
-	alerts.refresh(state)
-	check.call(alerts.items.is_empty(), "a contact's alert goes once its units have an instruction")
-	check.call(not alerts.take_entries(state, [Messages.event_entry(5, report)], false), "the backlog a seat brings calls for no attention")
-	check.call(alerts.items.is_empty(), "a contact whose units have an instruction raises no alert")
+	check.call(alerts.items.is_empty(), "and leaves the rest to its card")
+	check.call(not alerts.take_entries(state, [Messages.event_entry(4, report)], false), "the backlog a seat brings calls for no attention")
+	report.awaiting = ["N3"]
+	check.call(not alerts.take_entries(state, [Messages.event_entry(5, report)], true), "nor does a contact that waits on another seat")
 	var returned := {"type": "order_returned", "order": "N1-2", "unit": "N1", "reason": "it cannot get there"}
 	alerts.take_entries(state, [Messages.event_entry(6, returned)], false)
 	check.call(alerts.items.is_empty(), "an order that came back long ago is no alert")
 	alerts.take_entries(state, [Messages.event_entry(7, returned)], true)
 	check.call(
-		alerts.items.size() == 1 and Alerts.title(alerts.items[0]) == "Order N1-2 came back" and Alerts.text(alerts.items[0], state, 30060.0) == "N1: It cannot get there.",
-		"an order that came back is an alert: %s" % Alerts.text(alerts.items[0], state, 30060.0)
+		alerts.items.size() == 1 and Alerts.title(alerts.items[0]) == "Order N1-2 came back" and Alerts.text(alerts.items[0], state) == "N1: It cannot get there.",
+		"an order that came back is an alert: %s" % Alerts.text(alerts.items[0], state)
 	)
 	var theirs := {"type": "order_returned", "order": "N2-1", "unit": "N2", "reason": "it cannot get there"}
 	alerts.take_entries(state, [Messages.event_entry(8, theirs)], true)
@@ -417,8 +594,8 @@ func _check_alerts() -> void:
 		"taken_from": "nato",
 	}
 	alerts.take_entries(state, [Messages.event_entry(9, lost)], true)
-	alert = alerts.find("objective:Bridge")
-	check.call(Alerts.title(alert) == "Objective lost" and Alerts.text(alert, state, 30060.0) == "The enemy took Bridge (bridge, secondary).", "a lost objective is an alert")
+	var alert := alerts.find("objective:Bridge")
+	check.call(Alerts.title(alert) == "Objective lost" and Alerts.text(alert, state) == "The enemy took Bridge (bridge, secondary).", "a lost objective is an alert")
 	check.call(alert.place.get("x") == 30.0, "an objective's alert knows where it is")
 	var contested := lost.duplicate()
 	contested.contested = true
@@ -426,8 +603,13 @@ func _check_alerts() -> void:
 	alerts.take_entries(state, [Messages.event_entry(10, contested)], true)
 	alert = alerts.find("objective:Bridge")
 	check.call(
-		alerts.items.size() == 1 and Alerts.text(alert, state, 30060.0) == "Your units stand on Bridge (bridge, secondary), which the enemy still holds.",
-		"an objective's alert says what happened last: %s" % Alerts.text(alert, state, 30060.0)
+		alerts.items.size() == 1 and Alerts.text(alert, state) == "Your units are on Bridge (bridge, secondary), but the enemy still holds it.",
+		"an objective's alert says what happened last: %s" % Alerts.text(alert, state)
+	)
+	state.take_update({"type": "update", "holds": [{"objective": 1, "holder": "russia", "contested": true, "units": [{"unit": "N1", "cannot_take": "holds_no_ground"}]}]}, 2000)
+	check.call(
+		Alerts.text(alert, state).ends_with("still holds it. N1 is on it, but its kind can't take or hold objectives."),
+		"and why the units on it don't take it: %s" % Alerts.text(alert, state)
 	)
 	var quiet := contested.duplicate()
 	quiet.contested = false
@@ -436,8 +618,6 @@ func _check_alerts() -> void:
 	alerts.take_entries(state, [Messages.event_entry(12, lost)], true)
 	alerts.dismiss("objective:Bridge")
 	check.call(alerts.items.is_empty(), "an alert can be put away")
-	var three: Array[String] = ["N1", "N2", "N3"]
-	check.call(Alerts.listed(three) == "N1, N2 and N3", "ids are listed as people write them")
 
 
 ## What each of the log's filters shows, of a contact's course.
