@@ -1,5 +1,5 @@
 name: Playtest finding
-description: Record an observation or problem from a supervised playtest
+description: Discuss a playtest problem publicly. In-game Feedback goes to the team privately.
 title: "[Playtest finding]: "
 labels:
   - playtesting
@@ -8,31 +8,32 @@ body:
   - type: markdown
     attributes:
       value: |
-        Record observations separately from interpretations or proposed rule changes.
+        This issue is public. For a private report, choose **Feedback** on the game map.
+        Keep names, addresses, invite codes, tokens, raw saves and logs out of this form.
   - type: input
     id: report
     attributes:
-      label: Playtest report
-      description: Link the report or identify the session date and rules version.
+      label: Build and operating system
+      description: Copy the first line of SOURCE.txt or give the release name, and say which system you use.
     validations:
       required: true
   - type: input
     id: scenario_version
     attributes:
-      label: Scenario and rules version
-      description: Record the scenario/version used for this finding.
+      label: Scenario, side and game mode
+      description: Which scenario, which side, and were you playing solo or with someone?
     validations:
       required: true
   - type: input
     id: event_id
     attributes:
-      label: Event ID
-      description: If available, provide the event or ledger ID for the observation.
+      label: Moment
+      description: Give the game clock, unit and log entry or contact number if you have them.
   - type: textarea
     id: setup
     attributes:
-      label: Setup
-      description: Scenario, roles, participants, and relevant conditions.
+      label: Steps to reproduce
+      description: Which unit did you select, which orders did you give or what did you click?
     validations:
       required: true
   - type: textarea
@@ -54,6 +55,16 @@ body:
     attributes:
       label: Impact on play
       description: What became confusing, slow, ineffective, or unexpectedly useful?
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often did it happen?
+      options:
+        - Seen once
+        - Sometimes
+        - Every time
     validations:
       required: true
   - type: textarea

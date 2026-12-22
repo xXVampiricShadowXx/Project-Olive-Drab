@@ -251,8 +251,14 @@ orders. Whoever joins it later sees the summary first.
 
 ## Controls
 
+See [Send playtest feedback](../docs/play.md#send-playtest-feedback) for
+what a report includes and how to send it privately.
+
 | To | Do this |
 |---|---|
+| Mark a moment for a report | Press F8. The last three marks stay on this computer until shared. |
+| Report a problem or share an idea | Choose **Feedback** at the top of the map |
+| Share the result alone | Choose **Share playtest** on the summary, then **Send result** |
 | Pan | Drag with the left or the middle mouse button, or use the arrow keys |
 | Zoom | Turn the mouse wheel, or pinch a touchpad: the point under the pointer stays put. `+` and `-` zoom on the middle of the screen. |
 | See the whole map again | Press `Home` |

@@ -14,6 +14,10 @@ of that day, against the other side's script:
 [roadmap](docs/project/roadmap.md#current-status) has the current status
 and the milestones.
 
+**[Download the public playtest](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/releases)** for Windows, macOS or Linux.
+No account is needed. Press **F8** to mark a moment, then open
+**[Feedback](docs/play.md#send-playtest-feedback)** to report it privately.
+
 ![The engine's replay of a day in Sejny: NATO and Russian units on the map, their routes, and a count of who holds the town's objectives](docs/images/sejny-day-replay.jpg)
 
 _The Sejny day at 12:34, in the engine's replay. Map data ©
@@ -50,9 +54,9 @@ what you see, and the engine's other commands.
 - [Documentation catalog](docs/index.md): the rules the engine plays,
   recorded decisions, and the rest of the docs.
 
-Use the issue forms for rules questions, playtest findings, documentation
-inconsistencies, and design proposals. Keep player-identifying details out
-of public reports.
+Use the public issue forms for rules questions, findings you want to
+discuss openly, documentation inconsistencies and design proposals.
+Keep player-identifying details out of reports.
 
 Much of this project, code and documentation alike, is written with AI
 assistants under the owner's direction; see

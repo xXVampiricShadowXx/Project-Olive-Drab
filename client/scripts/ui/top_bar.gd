@@ -19,6 +19,7 @@ signal begin_pressed
 signal guide_pressed
 ## The player opens the summary of a world that has ended, or closes it.
 signal summary_pressed
+signal feedback_pressed
 
 const HEIGHT := 48.0
 
@@ -35,6 +36,7 @@ var _weather: Label
 var _status: Label
 var _guide: Button
 var _summary: Button
+var _feedback: Button
 var _button: Button
 
 
@@ -50,7 +52,7 @@ func _ready() -> void:
 	theme = Look.theme()
 	add_theme_stylebox_override("panel", Look.panel(8.0))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
+	row.add_theme_constant_override("separation", 12)
 	add_child(row)
 	_title = _part(row, Look.BODY, Look.TEXT, 3.0)
 	_clock = _part(row, 22, Look.TEXT)
@@ -71,6 +73,9 @@ func _ready() -> void:
 	_summary = Look.button("Summary", "How the world went for your side.")
 	_summary.pressed.connect(summary_pressed.emit)
 	buttons.add_child(_summary)
+	_feedback = Look.button("Feedback", "Report a problem or share an idea. F8 marks a moment for later, keeping the last three.")
+	_feedback.pressed.connect(feedback_pressed.emit)
+	buttons.add_child(_feedback)
 	display = DisplayMenu.new()
 	buttons.add_child(display)
 	_button = Look.button("")
@@ -87,6 +92,7 @@ func show_world(world_state: WorldState, world_name: String, hosts := false) -> 
 	var side_name := str(state.side.get("name", MapStyle.side_name(state.side_id())))
 	_title.text = "%s: %s, %s" % [world_name, state.seat.get("name", ""), side_name]
 	_title.tooltip_text = _title.text
+	_feedback.show()
 	_begin.disabled = false
 	_button.text = "Leave"
 	refresh()
@@ -102,7 +108,12 @@ func show_map_only(map_name: String) -> void:
 	_begin.hide()
 	_guide.hide()
 	_summary.hide()
+	_feedback.hide()
 	_button.text = "Back"
+
+
+func show_marks(count: int) -> void:
+	_feedback.text = "Feedback" if count == 0 else "Feedback (%d)" % count
 
 
 ## Says how the connection stands.

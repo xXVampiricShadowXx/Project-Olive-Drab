@@ -12,6 +12,8 @@ Milestone 1 of the playable prototype, the live engine, is done too. A world tak
 
 Milestone 2, the world server, is done as well. A world runs on the owner's machine, and players join it over the network with an invite code, each in a seat locked to one side. Each seat gets only what its side knows: two bots played a Sejny day against each other over the network, and neither learned anything its side couldn't know. Milestone 3, the desktop client, is built and waits on its gate. It starts a Sejny day to play alone, or joins a world that somebody serves. It shows the world on the map as a side knows it, and gives orders, with alerts for contacts that wait on the player. CI builds it for Windows, macOS and Linux, packaged with the program that runs worlds, and [Play a Sejny day](../play.md) says how to play. Its gate is the owner playing a whole Sejny day in it, against the scripted Russian attack.
 
+Players can [send private playtest feedback](../play.md#send-playtest-feedback) from the desktop client. They can mark a moment during play, report a problem with steps to repeat it, share an idea or send the result of a finished day.
+
 The tabletop prototype was dropped on 7 December 2026, so its human test will not run. The engine still plays the tabletop's [prototype rules](../reference/prototype/index.md).
 
 ### Next: a playable prototype
