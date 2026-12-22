@@ -46,10 +46,9 @@
 //!
 //! **Orders in contact.** Every unit in a new contact stops where it is,
 //! and the rest of its move waits until the unit leaves the contact (see
-//! "Leaving a contact" below). An order that arrives
-//! during the contact waits for it to end instead, and its instruction
-//! for contact applies at once. A time cost (J4) holds up whichever
-//! order starts next.
+//! "Leaving a contact" below). An order that arrives during the contact
+//! waits for it to end instead, and its instruction for contact applies at
+//! once. A time cost (J4) holds up whichever order starts next.
 //!
 //! **Reports in a contact.** As in the sector engine, each side's
 //! contact report shows every enemy unit in the contact at "suspected" or
