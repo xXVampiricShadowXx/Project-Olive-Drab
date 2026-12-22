@@ -203,6 +203,23 @@ fn cover_counts_in_the_exchanges() {
 }
 
 #[test]
+fn each_side_has_a_mission_to_read() {
+    let world = load();
+    for side in Side::BOTH {
+        let mission = &world.scenario().missions[&side];
+        // One paragraph, however the file breaks its lines.
+        assert!(
+            !mission.contains('\n') && !mission.contains("  ") && mission.ends_with('.'),
+            "{side}: {mission}"
+        );
+        assert!(
+            mission.contains("Sejny") && mission.contains("22:00"),
+            "{side}: {mission}"
+        );
+    }
+}
+
+#[test]
 fn the_same_script_and_seed_give_the_same_day() {
     // Run again from scratch to noon: the morning comes out the same,
     // event for event.

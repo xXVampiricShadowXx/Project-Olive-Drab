@@ -18,6 +18,7 @@ use olive_drab_server::client::{Client, Join, Seated};
 use olive_drab_server::program;
 use olive_drab_server::protocol::{LogEntry, Snapshot, Status, ToClient, Unit, View};
 use olive_drab_sim::clock::Time;
+use olive_drab_sim::field::route::duration;
 use olive_drab_sim::field::scenario::OrderText;
 use olive_drab_sim::units::Side;
 
@@ -203,7 +204,7 @@ fn typed(line: &str, side: Side) -> Result<Typed, String> {
     let as_typed = line.starts_with('{')
         || matches!(
             first.as_str(),
-            "" | "help" | "?" | "quit" | "exit" | "units" | "nato" | "russia"
+            "" | "help" | "?" | "begin" | "quit" | "exit" | "units" | "nato" | "russia"
         );
     let command = if as_typed {
         parse_command(line)?
@@ -213,6 +214,7 @@ fn typed(line: &str, side: Side) -> Result<Typed, String> {
     Ok(match command {
         Command::Nothing => Typed::Nothing,
         Command::Help => Typed::Help,
+        Command::Begin => return Err("only the world's host can begin it".into()),
         Command::Quit => Typed::Quit,
         Command::Units(Some(s)) if s != side => {
             return Err(format!(
@@ -286,6 +288,9 @@ fn console(
     let mut view = snapshot.view.clone();
     writeln!(out)?;
     writeln!(out, "It is {}: {}.", view.clock.time, weather(&view))?;
+    if let Some(waits) = waits(&view) {
+        writeln!(out, "{waits}")?;
+    }
     let log = &snapshot.log;
     let first = log.len().saturating_sub(SHOWN_AT_JOIN);
     if first > 0 {
@@ -332,7 +337,11 @@ fn console(
             write_record(record, &text)?;
             match message {
                 ToClient::Update(update) => {
+                    let begins = update.clock.begun && !view.clock.begun;
                     view.apply(&update);
+                    if begins {
+                        writeln!(out, "The world has begun: its clock runs.")?;
+                    }
                     for entry in &update.log {
                         print_entry(entry, out)?;
                     }
@@ -393,6 +402,20 @@ fn console(
         }
         out.flush()?;
     }
+}
+
+/// What a world that has not begun waits for, in words.
+fn waits(view: &View) -> Option<String> {
+    if view.clock.begun {
+        return None;
+    }
+    let when = match view.clock.begins_in_s {
+        Some(s) => format!("begins in {}", duration(f64::from(s))),
+        None => "waits for its host to begin it".into(),
+    };
+    Some(format!(
+        "The world {when}. Orders you give before then count from its start."
+    ))
 }
 
 /// The light and the weather, in words: `day, clear`.

@@ -41,9 +41,9 @@ pub fn scratch(name: &str) -> PathBuf {
 
 /// Gives everything of `side` the other side cannot know new names, each
 /// with `tag` in it: callsigns, unit names, order names and purposes,
-/// ways and the side's own name. The new callsigns run in the opposite
-/// order to the old, so that nothing may depend on how they sort either.
-/// Returns the callsigns, old to new.
+/// ways, and the side's own name and mission. The new callsigns run in the
+/// opposite order to the old, so that nothing may depend on how they sort
+/// either. Returns the callsigns, old to new.
 pub fn rename(scenario: &mut Scenario, side: Side, tag: &str) -> BTreeMap<String, String> {
     let ours: Vec<usize> = (0..scenario.units.len())
         .filter(|&i| scenario.units[i].side == side)
@@ -76,5 +76,8 @@ pub fn rename(scenario: &mut Scenario, side: Side, tag: &str) -> BTreeMap<String
         }
     }
     scenario.sides.insert(side, format!("The {tag} formation"));
+    scenario
+        .missions
+        .insert(side, format!("What the {tag} formation is there to do"));
     calls
 }

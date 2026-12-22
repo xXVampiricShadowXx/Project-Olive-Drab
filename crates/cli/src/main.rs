@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! olive-drab run <scenario.toml> [--seed N] [--side nato|russia] [--json FILE] [--replay FILE]
-//! olive-drab world new <scenario.toml> <folder> [--speed N] [--begins TIME] [--script all|none|nato|russia]
+//! olive-drab world new <scenario.toml> <folder> [--speed N] [--begins TIME|wait] [--script all|none|nato|russia]
 //! olive-drab world run <folder> [--side nato|russia] [--accept-changes]
 //! olive-drab world show <folder> [--side nato|russia] [--json FILE] [--replay FILE] [--accept-changes]
 //! olive-drab world serve <folder> [--listen ADDRESS] [--accept-changes]
@@ -14,6 +14,7 @@
 //! olive-drab world invite <folder> --seat NAME
 //! olive-drab world seats <folder>
 //! olive-drab join <address> --invite CODE|--token TOKEN [--player NAME] [--bot] [--record FILE]
+//! olive-drab solo <folder> [--scenario FILE] [--side nato|russia] [--speed N] [--accept-changes]
 //! olive-drab at <grid reference> [--map DIR]
 //! olive-drab between <grid reference> to <grid reference> [--eye M] [--target M] [--map DIR]
 //! olive-drab route <grid reference> to <grid reference> [--as TYPE] [--via REF] [--weather KIND] [--map DIR] [--stats FILE]
@@ -27,6 +28,7 @@ mod host;
 mod join;
 mod live;
 mod replay;
+mod solo;
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -44,7 +46,8 @@ use crate::client_map::ClientMapArgs;
 use crate::field::RouteArgs;
 use crate::host::{Invite, InviteArgs, ServeArgs};
 use crate::join::JoinArgs;
-use crate::live::{NewArgs, WorldArgs};
+use crate::live::{Begins, NewArgs, WorldArgs};
+use crate::solo::SoloArgs;
 
 const USAGE: &str = "\
 Usage:
@@ -82,6 +85,11 @@ Usage:
       the server gives for it after that. Print what the seat's side
       learns as it learns it, and send the orders typed for the seat's
       units. Type help there for how to write them, and quit to leave.
+  olive-drab solo <folder> [--scenario FILE] [--side SIDE] [options]
+      Run a world for one player against the scenario's script, as the
+      desktop client does for you when you play alone there. It makes the
+      world if the folder holds none, says where to join it in lines of
+      JSON, and takes begin and quit, one a line.
   olive-drab at <grid reference> [--map DIR]
       Say what is at a point of a map: the ground's height and slope, what
       covers it, any building or water, and the roads, sites and places
@@ -118,6 +126,9 @@ Options for world:
                  default is 1.
   --begins TIME  For new: the real moment the scenario's start time comes,
                  such as 2026-12-08T08:00:00+01:00. The default is now.
+                 With wait, the world waits at its start until you type
+                 begin where it is served or run: its players can join it
+                 and give their first orders before then.
   --script SIDES For new: whose scripted orders the world plays: all, the
                  default, none, nato or russia. Leave out a side that
                  players command.
@@ -151,6 +162,16 @@ Options for join:
                  what it did.
   --record FILE  Also write every message from the server to FILE, one
                  JSON object a line.
+
+Options for solo:
+  --scenario FILE
+                 The scenario a new world plays. For a world made before,
+                 where its scenario's file is now, if it moved.
+  --side SIDE    The player's side in a new world: nato or russia. The
+                 script commands the other.
+  --speed N      For a new world: as for world.
+  --accept-changes
+                 As for world.
 
 Options for at and between:
   --map DIR      The map to read: a terrain package folder. The default
@@ -203,6 +224,7 @@ enum Command {
     WorldInvite(InviteArgs),
     WorldSeats(PathBuf),
     Join(JoinArgs),
+    Solo(SoloArgs),
 }
 
 #[derive(Debug, PartialEq)]
@@ -225,6 +247,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         "client-map" => parse_client_map(args),
         "world" => parse_world(args),
         "join" => parse_join(args),
+        "solo" => parse_solo(args),
         other => Err(format!("unknown command \"{other}\"")),
     }
 }
@@ -237,6 +260,16 @@ fn side_arg(value: Option<String>) -> Result<Side, String> {
         "russia" => Ok(Side::Russia),
         _ => Err(format!("\"{value}\" is not a side; use nato or russia")),
     }
+}
+
+/// Reads `--speed`'s value.
+fn speed_arg(value: Option<String>) -> Result<u32, String> {
+    let value = value.ok_or("--speed needs a number")?;
+    value
+        .parse()
+        .ok()
+        .filter(|s| *s >= 1)
+        .ok_or(format!("\"{value}\" is not a speed: a whole number from 1"))
 }
 
 /// Reads `--script`'s value: the sides whose scripted orders a world
@@ -260,7 +293,7 @@ fn parse_world(mut args: impl Iterator<Item = String>) -> Result<Command, String
         .next()
         .ok_or("give world new, world run, world show, world serve, world invite or world seats")?;
     let mut paths = Vec::new();
-    let (mut speed, mut begins, mut scripted) = (1, None, None);
+    let (mut speed, mut begins, mut scripted) = (1, Begins::Now, None);
     let (mut side, mut accept_changes, mut json, mut replay) = (None, false, None, None);
     let mut listen = host::DEFAULT_LISTEN.to_string();
     let (mut units, mut name, mut seat) = (Vec::new(), None, None);
@@ -281,19 +314,15 @@ fn parse_world(mut args: impl Iterator<Item = String>) -> Result<Command, String
     while let Some(arg) = args.next() {
         match (what.as_str(), arg.as_str()) {
             (_, "-h" | "--help") => return Ok(Command::Help),
-            ("new", "--speed") => {
-                let value = args.next().ok_or("--speed needs a number")?;
-                speed = value
-                    .parse()
-                    .ok()
-                    .filter(|s| *s >= 1)
-                    .ok_or(format!("\"{value}\" is not a speed: a whole number from 1"))?;
-            }
+            ("new", "--speed") => speed = speed_arg(args.next())?,
             ("new", "--begins") => {
-                begins = Some(
-                    args.next()
-                        .ok_or("--begins needs a time, such as 2026-12-08T08:00:00+01:00")?,
-                );
+                let value = args
+                    .next()
+                    .ok_or("--begins needs a time, such as 2026-12-08T08:00:00+01:00, or wait")?;
+                begins = match value.as_str() {
+                    "wait" => Begins::OnceToldTo,
+                    _ => Begins::At(value),
+                };
             }
             ("new", "--script") => scripted = script_arg(args.next())?,
             ("run" | "show", "--side") => side = Some(side_arg(args.next())?),
@@ -468,6 +497,39 @@ fn parse_join(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         player,
         bot,
         record,
+    }))
+}
+
+/// Reads `solo`.
+fn parse_solo(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let (mut folder, mut scenario, mut side) = (None, None, None);
+    let (mut speed, mut accept_changes) = (1, false);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--scenario" => {
+                let value = args.next().ok_or("--scenario needs a scenario file")?;
+                scenario = Some(PathBuf::from(value));
+            }
+            "--side" => side = Some(side_arg(args.next())?),
+            "--speed" => speed = speed_arg(args.next())?,
+            "--accept-changes" => accept_changes = true,
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option \"{other}\" for solo"));
+            }
+            path => {
+                if folder.replace(PathBuf::from(path)).is_some() {
+                    return Err("give solo one world's folder".into());
+                }
+            }
+        }
+    }
+    Ok(Command::Solo(SoloArgs {
+        folder: folder.ok_or("solo needs a folder for the world")?,
+        scenario,
+        side,
+        speed,
+        accept_changes,
     }))
 }
 
@@ -685,6 +747,7 @@ fn main() -> ExitCode {
         Command::WorldInvite(args) => host::invite(args, &mut out),
         Command::WorldSeats(folder) => host::seats(folder, &mut out),
         Command::Join(args) => join::join(args, &mut out),
+        Command::Solo(args) => solo::solo(args, &mut out),
         Command::Help => Ok(()),
     }
     .and_then(|()| out.flush().map_err(Failure::Io));
@@ -702,6 +765,9 @@ fn main() -> ExitCode {
 #[derive(Debug)]
 enum Failure {
     Io(io::Error),
+    /// A world's history changed since it ran, which whoever opens it can
+    /// accept.
+    Changed(String),
     Other(String),
 }
 
@@ -713,7 +779,11 @@ impl From<io::Error> for Failure {
 
 impl From<olive_drab_server::Error> for Failure {
     fn from(e: olive_drab_server::Error) -> Failure {
-        Failure::Other(e.to_string())
+        if e.is_changed_history() {
+            Failure::Changed(e.to_string())
+        } else {
+            Failure::Other(e.to_string())
+        }
     }
 }
 
@@ -721,7 +791,7 @@ impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Failure::Io(e) => write!(f, "{e}"),
-            Failure::Other(text) => f.write_str(text),
+            Failure::Changed(text) | Failure::Other(text) => f.write_str(text),
         }
     }
 }
@@ -885,10 +955,14 @@ mod tests {
                 scenario: PathBuf::from("data/scenarios/sejny-day.toml"),
                 folder: PathBuf::from("worlds/sejny"),
                 speed: 60,
-                begins: Some("2026-12-08T08:00:00+01:00".into()),
+                begins: Begins::At("2026-12-08T08:00:00+01:00".into()),
                 scripted: None,
             })
         );
+        let Command::WorldNew(args) = parse("world new day.toml w --begins wait").unwrap() else {
+            panic!("not a new world");
+        };
+        assert_eq!((args.speed, args.begins), (1, Begins::OnceToldTo));
         assert_eq!(
             parse("world run worlds/sejny --side russia").unwrap(),
             Command::WorldRun(WorldArgs {
@@ -917,6 +991,34 @@ mod tests {
         assert!(error("world run w --replay r.html").contains("\"--replay\" for world run"));
         assert!(error("world new day.toml w --side nato").contains("\"--side\" for world new"));
         assert_eq!(parse("world run --help").unwrap(), Command::Help);
+    }
+
+    #[test]
+    fn solo_reads_its_folder_and_options() {
+        let world = |scenario: Option<&str>, side, speed, accept_changes| {
+            Command::Solo(SoloArgs {
+                folder: PathBuf::from("worlds/mine"),
+                scenario: scenario.map(PathBuf::from),
+                side,
+                speed,
+                accept_changes,
+            })
+        };
+        assert_eq!(
+            parse("solo worlds/mine --scenario day.toml --side russia --speed 60").unwrap(),
+            world(Some("day.toml"), Some(Side::Russia), 60, false)
+        );
+        assert_eq!(
+            parse("solo --accept-changes worlds/mine").unwrap(),
+            world(None, None, 1, true)
+        );
+        assert_eq!(parse("solo --help").unwrap(), Command::Help);
+        let error = |line: &str| parse(line).unwrap_err();
+        assert!(error("solo").contains("a folder for the world"));
+        assert!(error("solo a b").contains("one world's folder"));
+        assert!(error("solo a --speed 0").contains("\"0\" is not a speed"));
+        assert!(error("solo a --side blue").contains("\"blue\" is not a side"));
+        assert!(error("solo a --listen 7820").contains("\"--listen\" for solo"));
     }
 
     #[test]

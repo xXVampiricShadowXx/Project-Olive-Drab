@@ -6,9 +6,11 @@
 //! entry public, for one side, or for the master record only. A side may
 //! know:
 //!
-//! - the world's name, its map, its clock and its start and end;
+//! - the world's name, its map, its clock and its start and end, and
+//!   whether it has begun;
 //! - the light and the weather in force, which everyone sees;
-//! - its own units, all about them, and its own ways on and off the map;
+//! - its own mission, its own units, all about them, and its own ways on
+//!   and off the map;
 //! - its picture of the enemy: the latest report of each enemy unit it
 //!   has seen, under its own label for that unit, never the unit's name,
 //!   and only as precise and as fresh as the report;
@@ -148,11 +150,15 @@ impl View {
     }
 }
 
+/// The world's clock, for a world that has begun: a [`Feed`] knows better
+/// from its server.
 fn clock_of(world: &World) -> Clock {
     Clock {
         now: world.now().seconds(),
         time: clock::format(world.now()),
         ended: world.has_ended(),
+        begun: true,
+        begins_in_s: None,
     }
 }
 
@@ -483,6 +489,35 @@ impl Frame {
     }
 }
 
+/// How a world runs against the real clock: what its server knows of it,
+/// and the world itself doesn't.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pace {
+    /// World seconds to each real second.
+    pub speed: u32,
+    pub begins: Begins,
+}
+
+/// Whether a world has begun, or when it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Begins {
+    Begun,
+    /// By itself, in this many real seconds.
+    In(u32),
+    /// Once its host says so.
+    OnceToldTo,
+}
+
+impl Pace {
+    /// The pace of a world that has begun.
+    pub fn begun(speed: u32) -> Pace {
+        Pace {
+            speed,
+            begins: Begins::Begun,
+        }
+    }
+}
+
 /// A seat's feed: it tells one seat what its side knows, first all of
 /// it, then what changed.
 #[derive(Clone, Debug)]
@@ -511,17 +546,27 @@ impl Feed {
         self.side
     }
 
+    /// What the side knows now, with the clock as the server knows it.
+    fn view(&self, world: &World, pace: Pace) -> View {
+        let mut view = View::of(world, self.side);
+        view.clock.begun = pace.begins == Begins::Begun;
+        view.clock.begins_in_s = match pace.begins {
+            Begins::In(s) => Some(s),
+            Begins::Begun | Begins::OnceToldTo => None,
+        };
+        view
+    }
+
     /// Everything the side knows now, with its log entries after number
-    /// `log_after`. `speed` is the world's: world seconds to each real
-    /// second.
-    pub fn snapshot(&mut self, world: &World, speed: u32, log_after: u64) -> Snapshot {
+    /// `log_after`.
+    pub fn snapshot(&mut self, world: &World, pace: Pace, log_after: u64) -> Snapshot {
         let side = self.side;
         let scenario = world.scenario();
         let control = world.control();
         self.read = 0;
         self.seq = 0;
         let log = self.new_entries(world, log_after);
-        let view = View::of(world, side);
+        let view = self.view(world, pace);
         self.sent = Some(view.clone());
         Snapshot {
             world: WorldInfo {
@@ -529,12 +574,13 @@ impl Feed {
                 map: scenario.terrain.manifest.name.clone(),
                 start: world.start().seconds(),
                 end: world.end().seconds(),
-                speed,
+                speed: pace.speed,
                 frame: Frame::of(world.scenario().terrain.frame()),
             },
             side: SideInfo {
                 side,
                 name: scenario.sides.get(&side).cloned().unwrap_or_default(),
+                mission: scenario.missions.get(&side).cloned(),
                 ways: scenario
                     .ways
                     .get(&side)
@@ -578,21 +624,21 @@ impl Feed {
 
     /// What changed for the side since the last snapshot or update, or
     /// `None` when nothing did but the clock. Asked for after a snapshot.
-    pub fn update(&mut self, world: &World) -> Option<Update> {
-        let (update, news) = self.changes(world);
+    pub fn update(&mut self, world: &World, pace: Pace) -> Option<Update> {
+        let (update, news) = self.changes(world, pace);
         news.then_some(update)
     }
 
     /// The same as [`Feed::update`], but always an update, if only of
     /// the clock: to keep a quiet seat's clock right.
-    pub fn heartbeat(&mut self, world: &World) -> Update {
-        self.changes(world).0
+    pub fn heartbeat(&mut self, world: &World, pace: Pace) -> Update {
+        self.changes(world, pace).0
     }
 
     /// What changed, and whether anything did but the clock's time.
-    fn changes(&mut self, world: &World) -> (Update, bool) {
+    fn changes(&mut self, world: &World, pace: Pace) -> (Update, bool) {
         let log = self.new_entries(world, self.seq);
-        let new = View::of(world, self.side);
+        let new = self.view(world, pace);
         let old = self
             .sent
             .replace(new.clone())
@@ -633,7 +679,8 @@ impl Feed {
             && update.contacts.is_none()
             && update.light.is_none()
             && update.conditions.is_none()
-            && new.clock.ended == old.clock.ended);
+            && new.clock.ended == old.clock.ended
+            && new.clock.begun == old.clock.begun);
         (update, news)
     }
 

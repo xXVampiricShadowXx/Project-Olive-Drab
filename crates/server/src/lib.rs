@@ -26,17 +26,29 @@ pub mod view;
 
 /// What went wrong, in words.
 #[derive(Debug)]
-pub struct Error(String);
+pub struct Error {
+    text: String,
+    changed_history: bool,
+}
 
 impl Error {
     pub fn new(text: impl Into<String>) -> Error {
-        Error(text.into())
+        Error {
+            text: text.into(),
+            changed_history: false,
+        }
+    }
+
+    /// Whether a world's history changed since it ran, so that opening it
+    /// takes someone's word that it may play out as it now does.
+    pub fn is_changed_history(&self) -> bool {
+        self.changed_history
     }
 }
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.text)
     }
 }
 
@@ -44,13 +56,16 @@ impl std::error::Error for Error {}
 
 impl From<io::Error> for Error {
     fn from(e: io::Error) -> Error {
-        Error(e.to_string())
+        Error::new(e.to_string())
     }
 }
 
 impl From<olive_drab_sim::Error> for Error {
     fn from(e: olive_drab_sim::Error) -> Error {
-        Error(e.to_string())
+        Error {
+            changed_history: e.is_changed_history(),
+            ..Error::new(e.to_string())
+        }
     }
 }
 

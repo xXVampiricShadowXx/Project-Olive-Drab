@@ -15,13 +15,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use olive_drab_server::folder::{self, Saved, real_now};
+use olive_drab_server::folder::{self, Saved, readable_utc, real_now};
 use olive_drab_server::seats::Seats;
 use olive_drab_server::serve::{DEFAULT_PORT, Save, SeatState, Server, Setup};
 use olive_drab_sim::clock;
 use olive_drab_sim::units::Side;
 
 use crate::Failure;
+use crate::live::stopped_at;
 
 /// Where a server listens unless told otherwise: on this computer only.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:7820";
@@ -173,6 +174,9 @@ The server runs the world for its players. Type:
   reopen NAME                    give a seat a new invite code; its old
                                  code and token stop working, and whoever
                                  holds it now is let go
+  begin                          start the clock of a world that waits for
+                                 it: its players can join and give their
+                                 first orders before then
   quit                           stop the server; the world is saved
 The world's log is never shown here: only who comes and goes.";
 
@@ -188,6 +192,7 @@ enum Host {
         name: Option<String>,
     },
     Reopen(String),
+    Begin,
     Quit,
 }
 
@@ -199,6 +204,7 @@ fn parse_host(line: &str) -> Result<Host, String> {
     match first.to_lowercase().as_str() {
         "help" | "?" => Ok(Host::Help),
         "seats" => Ok(Host::Seats),
+        "begin" => Ok(Host::Begin),
         "quit" | "exit" => Ok(Host::Quit),
         "reopen" => {
             let name = words[1..].join(" ");
@@ -251,9 +257,11 @@ pub fn serve(args: &ServeArgs, out: &mut impl Write) -> Result<(), Failure> {
     let seats = Seats::load(&args.folder)?;
     let journal = caught.saved.journal()?;
     let name = caught.world.name().to_string();
+    let mut began = caught.saved.began();
+    let start = clock::format(caught.world.start());
     let server = Server::start(
         Setup {
-            began: caught.saved.began() as f64,
+            began: began.map(|t| t as f64),
             speed: caught.saved.speed(),
             world: caught.world,
             seats,
@@ -275,6 +283,18 @@ pub fn serve(args: &ServeArgs, out: &mut impl Write) -> Result<(), Failure> {
         )?;
     }
     list(&name, &server.seats()?, true, out)?;
+    match began {
+        Some(began) if began as f64 <= real_now() => {}
+        Some(began) => writeln!(
+            out,
+            "The world waits at {start}: it begins at {}. Type begin to begin it now.",
+            readable_utc(began)
+        )?,
+        None => writeln!(
+            out,
+            "The world waits at {start} for you to type begin. Until then, players can join it and give their first orders."
+        )?,
+    }
     writeln!(out, "Type help for what the server takes.")?;
     out.flush()?;
     let (tx, input) = mpsc::channel();
@@ -306,6 +326,12 @@ pub fn serve(args: &ServeArgs, out: &mut impl Write) -> Result<(), Failure> {
                         out,
                         "No more input: the server runs on until it is stopped."
                     )?;
+                    if began.is_none() {
+                        writeln!(
+                            out,
+                            "Nobody can begin the world here now. To begin it, serve it again and type begin."
+                        )?;
+                    }
                     continue;
                 }
             }
@@ -336,13 +362,15 @@ pub fn serve(args: &ServeArgs, out: &mut impl Write) -> Result<(), Failure> {
                 )?,
                 Err(e) => writeln!(out, "Refused: {e}.")?,
             },
+            // The server notes it when the clock starts.
+            Ok(Host::Begin) => match server.begin() {
+                Ok(at) => began = Some(at),
+                Err(e) => writeln!(out, "Refused: {e}.")?,
+            },
             Ok(Host::Quit) => {
-                let at = server.stop()?;
-                writeln!(
-                    out,
-                    "Stopped at {}. Everything is saved; the world's clock runs on, and world serve or world run catches it up.",
-                    clock::format(at)
-                )?;
+                let at = clock::format(server.stop()?);
+                let stopped = stopped_at(&at, began.is_some(), "world serve or world run");
+                writeln!(out, "{stopped}")?;
                 out.flush()?;
                 return Ok(());
             }
@@ -372,6 +400,7 @@ mod tests {
     fn the_host_types_seats_and_invites() {
         assert_eq!(parse_host("  "), Ok(Host::Nothing));
         assert_eq!(parse_host("seats"), Ok(Host::Seats));
+        assert_eq!(parse_host("begin"), Ok(Host::Begin));
         assert_eq!(
             parse_host("invite nato N1 N2,N3 as A Company"),
             Ok(Host::Invite {

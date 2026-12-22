@@ -172,7 +172,7 @@ pub fn replay(world: &mut World, lines: &[Line], accept_changes: bool) -> Result
                 Ok(_) => done.orders += 1,
                 Err(e) if accept_changes => done.refused.push((n, e.to_string())),
                 Err(e) => {
-                    return Err(Error::new(format!(
+                    return Err(Error::changed_history(format!(
                         "journal line {n}: the world now refuses the order {side} gave at {}: {e}. {CHANGED}",
                         clock::format(line.at())
                     )));
@@ -183,7 +183,7 @@ pub fn replay(world: &mut World, lines: &[Line], accept_changes: bool) -> Result
                 if now != *check && accept_changes {
                     done.differed += 1;
                 } else if now != *check {
-                    return Err(Error::new(format!(
+                    return Err(Error::changed_history(format!(
                         "journal line {n}: at {} the log has {} entries with digest {}, where the journal says {} with digest {}. {CHANGED}",
                         clock::format(*at),
                         now.entries,

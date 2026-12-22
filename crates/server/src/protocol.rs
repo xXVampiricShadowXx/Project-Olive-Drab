@@ -212,6 +212,9 @@ pub struct SideInfo {
     pub side: Side,
     /// Its name in the scenario, such as `NATO battle group`.
     pub name: String,
+    /// What it is there to do, in words, if the scenario says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<String>,
     /// Its ways on and off the map.
     pub ways: Vec<Way>,
 }
@@ -325,6 +328,18 @@ pub struct Clock {
     pub time: String,
     /// The world has ended: nothing more will happen in it.
     pub ended: bool,
+    /// Whether the world has begun. Until then its clock stands at its
+    /// start, and the orders it takes count from there.
+    #[serde(default = "yes")]
+    pub begun: bool,
+    /// Real seconds until it begins by itself. Absent once it has begun,
+    /// and for a world that waits for its host to begin it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub begins_in_s: Option<u32>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// One of the side's own units.
