@@ -4,8 +4,8 @@
 class_name Tip
 extends RefCounted
 
-const FONT_SIZE := 13
-const LINE_PX := FONT_SIZE + 5.0
+const FONT_SIZE := 15
+const LINE_PX := FONT_SIZE + 6.0
 
 static var _box: StyleBoxFlat
 
@@ -27,6 +27,9 @@ static func draw(canvas: CanvasItem, font: Font, pointer: Vector2, area: Rect2, 
 		box.position.x = pointer.x - box.size.x - 12.0
 	if box.end.y > area.end.y:
 		box.position.y = pointer.y - box.size.y - 8.0
+	# The pointer may be beside the area, over a panel.
+	var room := area.grow(-4.0)
+	box.position = box.position.clamp(room.position, (room.end - box.size).max(room.position))
 	canvas.draw_style_box(_box, box)
 	for i in lines.size():
 		var colour := Color.WHITE if i == 0 else Color(0.85, 0.85, 0.8)

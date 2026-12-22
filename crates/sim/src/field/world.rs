@@ -113,8 +113,9 @@ pub struct Unit {
     pub(super) waiting: Option<Waiting>,
     /// Seconds the waiting order owes before it starts: time costs (J4).
     pub(super) owed_s: u32,
-    /// The token of a scheduled start of the waiting order.
-    pub(super) start_token: Option<u64>,
+    /// The scheduled start of the waiting order, while only the time it
+    /// owes holds it up.
+    pub(super) start_due: Option<Start>,
     /// True while it gives ground or withdraws out of a contact: that
     /// move is the contact's own, so no contact pauses it.
     pub(super) falling_back: bool,
@@ -172,6 +173,13 @@ pub struct Departure {
     pub way: String,
     /// The order it left on.
     pub order: String,
+}
+
+/// A scheduled start of a waiting order: its token, and when it is due.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Start {
+    pub(super) token: u64,
+    pub(super) due: Time,
 }
 
 /// An order waiting for a unit's contact to end.
@@ -440,7 +448,7 @@ impl World {
                 last_response: None,
                 waiting: None,
                 owed_s: 0,
-                start_token: None,
+                start_due: None,
                 falling_back: false,
                 arrives: u.arrives,
                 left: None,
@@ -834,8 +842,11 @@ impl World {
             Wake::Exchange { contact, number } => self.due.push((contact, number, self.now)),
             Wake::Start { unit, token } => {
                 let u = &self.units[unit];
-                if u.start_token == Some(token) && u.contact.is_none() && !u.falling_back {
-                    self.units[unit].start_token = None;
+                if u.start_due.is_some_and(|s| s.token == token)
+                    && u.contact.is_none()
+                    && !u.falling_back
+                {
+                    self.units[unit].start_due = None;
                     self.start_waiting(unit);
                 }
             }
@@ -1197,8 +1208,9 @@ impl World {
         let owed = std::mem::take(&mut self.units[unit].owed_s);
         if owed > 0 {
             let token = self.new_token();
-            self.units[unit].start_token = Some(token);
-            self.schedule(self.now.plus_seconds(owed), Wake::Start { unit, token });
+            let due = self.now.plus_seconds(owed);
+            self.units[unit].start_due = Some(Start { token, due });
+            self.schedule(due, Wake::Start { unit, token });
             return;
         }
         match self.units[unit].waiting.take().expect("checked above") {
@@ -1295,7 +1307,7 @@ impl World {
                 .map(|w| w.order_id().to_string())
         });
         self.units[unit].waiting = None;
-        self.units[unit].start_token = None;
+        self.units[unit].start_due = None;
         let here = self.units[unit].at;
         // Once the order is carried out, the unit stands as it says: a
         // move ends in holding.
@@ -1432,7 +1444,7 @@ impl World {
         u.waiting = None;
         u.on_contact = None;
         u.owed_s = 0;
-        u.start_token = None;
+        u.start_due = None;
         let (id, side, at) = (u.id.clone(), u.side, u.at);
         let event = Event::LeftMap {
             unit: id,
@@ -1502,7 +1514,7 @@ impl World {
             .take()
             .map(|w| w.order_id().to_string());
         self.units[unit].owed_s = 0;
-        self.units[unit].start_token = None;
+        self.units[unit].start_due = None;
         self.units[unit].leaving = None;
         let falling_back = self.units[unit].falling_back;
         if order.action == Action::Hold && !falling_back {

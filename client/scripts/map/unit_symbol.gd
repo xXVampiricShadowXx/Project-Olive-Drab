@@ -49,7 +49,7 @@ static func draw_hostile(canvas: CanvasItem, centre: Vector2, number: String, fo
 	ring.append(corners[0])
 	canvas.draw_polyline(ring, Color(MapStyle.SYMBOL_FRAME, alpha), 1.5, true)
 	if number != "":
-		var font_size := 11
+		var font_size := 12
 		var width := font.get_string_size(number, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		canvas.draw_string(
 			font,

@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## What the seat's side knows of the world, over the map: its own units
 ## where they are now, the rest of each moving unit's route, and its
-## reports of the enemy, each in the square the report puts it in.
+## reports of the enemy, each in the square the report puts it in and with
+## its age beside it. Lines join the units in a contact to the enemy they
+## fight, and a ring shows how far the picked unit's weapons reach.
 ## Pointing at anything says what it is; in a world, this overlay draws
 ## every tip, the map's sites' too. The order being written for the
 ## picked unit shows as a yellow line through the places it names.
@@ -16,6 +18,14 @@ const HOVER_PX := 14.0
 const SURENESS := {"confirmed": 1.0, "reported": 0.85, "suspected": 0.6, "none": 0.3}
 ## The least size of a report's square on the screen for it to be drawn.
 const SQUARE_FROM_PX := 8.0
+## The size of a unit's id beside it, and of smaller print.
+const LABEL_SIZE := 15
+const SMALL_SIZE := 13
+## How close in the map must be, in screen pixels to a metre, for a
+## report's age to show beside it. In a contact it always does.
+const AGES_FROM := 0.14
+## The least size of the ring of a unit's reach for it to be drawn.
+const REACH_FROM_PX := 24.0
 
 var map: MapData
 var camera: MapCamera
@@ -24,15 +34,25 @@ var state: WorldState
 ## The id of the unit the player picked, or empty.
 var selected := ""
 ## What is under the pointer: a `unit` by its id or an `enemy` report by
-## its label, or empty.
+## its label, or empty. A unit counts too while its row in the side
+## panel's list is.
 var hovered := {}
 ## The panel where the player writes orders, whose order this draws.
 var orders: OrdersPanel
+## The panel that lists the side's units.
+var side_panel: SidePanel
+## Draws the tip by the pointer, over the panels.
+var _tip: Control
 
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_preset(PRESET_FULL_RECT)
+	_tip = Control.new()
+	_tip.mouse_filter = MOUSE_FILTER_IGNORE
+	_tip.z_index = 1
+	_tip.draw.connect(_draw_tip)
+	add_child(_tip)
 
 
 func setup(map_data: MapData, map_camera: MapCamera, overlay: MapOverlay) -> void:
@@ -47,12 +67,26 @@ func show_world(world_state: WorldState) -> void:
 	selected = ""
 	hovered = {}
 	queue_redraw()
+	_tip.queue_redraw()
 
 
 ## The id of the unit drawn under a point of the screen, or empty.
 func unit_at(screen: Vector2) -> String:
 	var found := _thing_at(screen, _now())
 	return str(found.get("unit", ""))
+
+
+## The part of the plane a contact takes up: its units, and the enemy in
+## it where the side's reports put them.
+func contact_rect(number: int) -> Rect2:
+	var points := _points_in(state.contact(number), _now())
+	var all: Array = points.own + points.enemy
+	if all.is_empty():
+		return Rect2(map.width_m / 2.0, map.height_m / 2.0, 0.0, 0.0)
+	var part := Rect2(all[0], Vector2.ZERO)
+	for point: Vector2 in all:
+		part = part.expand(point)
+	return part
 
 
 ## A unit's place on the plane at the time `t`.
@@ -73,7 +107,10 @@ func _process(_delta: float) -> void:
 	if not _showing():
 		return
 	hovered = _thing_at(map_overlay.pointer, _now())
+	if side_panel != null and side_panel.pointed != "":
+		hovered = {"unit": side_panel.pointed}
 	queue_redraw()
+	_tip.queue_redraw()
 
 
 func _draw() -> void:
@@ -83,18 +120,29 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	var area := camera.visible_rect()
 	_draw_report_squares()
+	_draw_reach(t, font)
 	_draw_routes(t)
 	_draw_draft(t, font)
-	_draw_enemies(font, area)
+	_draw_contacts(t, font)
+	_draw_enemies(t, font, area)
 	_draw_units(t, font, area)
+
+
+## Says what is under the pointer, beside it.
+func _draw_tip() -> void:
+	if not _showing():
+		return
 	var lines := PackedStringArray()
 	if hovered.has("unit"):
-		lines = Describe.unit(state, map.frame, state.unit(hovered.unit), t)
+		lines = Describe.unit(state, map.frame, state.unit(hovered.unit), _now())
 	elif hovered.has("enemy"):
-		lines = Describe.enemy(state.enemy(hovered.enemy))
+		lines = Describe.enemy(state.enemy(hovered.enemy), _now())
+		var fight := _contact_with(str(hovered.enemy))
+		if not fight.is_empty():
+			lines.append("In contact %d" % int(fight.id))
 	elif not map_overlay.hovered.is_empty():
 		lines = map_overlay.describe(map_overlay.hovered)
-	Tip.draw(self, font, map_overlay.pointer, area, lines)
+	Tip.draw(_tip, get_theme_default_font(), map_overlay.pointer, camera.visible_rect(), lines)
 
 
 func _screen_of(x: float, y: float) -> Vector2:
@@ -119,6 +167,27 @@ func _draw_report_squares() -> void:
 		var sure := _sureness(report)
 		draw_rect(square, Color(MapStyle.HOSTILE_FILL, 0.16 * sure))
 		draw_rect(square, Color(MapStyle.HOSTILE_FILL.darkened(0.3), 0.7 * sure), false, 1.0)
+
+
+## How far the picked unit's weapons reach from where it is now.
+func _draw_reach(t: float, font: Font) -> void:
+	var own := state.unit(selected)
+	if str(own.get("status", "")) != "on_map":
+		return
+	var reach := float(state.kind_of(own).get("weapon_m", 0))
+	var radius := reach * camera.px_per_m()
+	if radius < REACH_FROM_PX:
+		return
+	var at := camera.world_to_screen(point_of(own, t))
+	draw_circle(at, radius, Color(MapStyle.REACH, 0.06), true)
+	draw_circle(at, radius, Color(MapStyle.REACH, 0.8), false, 1.5, true)
+	# What the ring is, at the first place round it that shows, from its top.
+	var clear := camera.clear_rect().grow_individual(-90.0, -24.0, -90.0, -24.0)
+	for turn: float in [0.0, 0.125, -0.125, 0.25, -0.25, 0.375, -0.375, 0.5]:
+		var place := at + Vector2.UP.rotated(turn * TAU) * radius
+		if clear.has_point(place):
+			_draw_label(font, place + Vector2(0.0, -4.0 if absf(turn) < 0.3 else 16.0), "%s's weapons reach %s" % [selected, Describe.distance(reach)], SMALL_SIZE, MapStyle.REACH, true)
+			break
 
 
 ## Where each moving unit is going: the rest of its route, from where it
@@ -169,19 +238,77 @@ func _draw_draft(t: float, font: Font) -> void:
 		draw_circle(at, 7.0, MapStyle.IN_CONTACT, false, 2.5, true)
 		draw_line(at - Vector2(4, 4), at + Vector2(4, 4), MapStyle.IN_CONTACT, 2.0, true)
 		draw_line(at - Vector2(4, -4), at + Vector2(4, -4), MapStyle.IN_CONTACT, 2.0, true)
-		var origin := at + Vector2(10.0, 5.0)
-		var said := "%s withdraws here" % draft.unit
-		draw_string_outline(font, origin, said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(1, 1, 1, 0.85))
-		draw_string(font, origin, said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MapStyle.IN_CONTACT.darkened(0.3))
+		_draw_label(font, at + Vector2(10.0, 5.0), "%s withdraws here" % draft.unit, LABEL_SIZE, MapStyle.IN_CONTACT.darkened(0.3))
 
 
-func _draw_enemies(font: Font, area: Rect2) -> void:
+## Each contact: lines from its units to the enemy nearest them in it, and
+## from the enemy in it to the nearest unit, with its number over them.
+func _draw_contacts(t: float, font: Font) -> void:
+	for contact: Dictionary in state.contacts:
+		var points := _points_in(contact, t)
+		var drawn := []
+		for sides: Array in [[points.own, points.enemy], [points.enemy, points.own]]:
+			for from: Vector2 in sides[0]:
+				var to := _nearest(from, sides[1])
+				if to == Vector2.INF or drawn.has([from, to]) or drawn.has([to, from]):
+					continue
+				drawn.append([from, to])
+				var line := [camera.world_to_screen(from), camera.world_to_screen(to)]
+				# Over a light one, since main roads are much the same colour.
+				draw_line(line[0], line[1], Color(1, 1, 1, 0.85), 5.0, true)
+				draw_dashed_line(line[0], line[1], MapStyle.FIGHTING, 2.5, 6.0, true, true)
+		var top := Vector2(0.0, INF)
+		var middle := 0.0
+		var all: Array = points.own + points.enemy
+		for point: Vector2 in all:
+			var at := camera.world_to_screen(point)
+			middle += at.x / all.size()
+			top.y = minf(top.y, at.y)
+		if not all.is_empty():
+			_draw_label(font, Vector2(middle, top.y - 22.0), "Contact %d" % int(contact.get("id", 0)), LABEL_SIZE, MapStyle.FIGHTING, true)
+
+
+## Where a contact's units are on the plane, and the enemy in it by the
+## reports still worth going by.
+func _points_in(contact: Dictionary, t: float) -> Dictionary:
+	var points := {"own": [], "enemy": []}
+	for own in state.units_in(int(contact.get("id", 0))):
+		points.own.append(point_of(own, t))
+	for label: Variant in contact.get("enemies", []):
+		var report := state.enemy(str(label))
+		if str(report.get("now", "none")) != "none":
+			points.enemy.append(map.to_world(float(report.get("x", 0)), float(report.get("y", 0))))
+	return points
+
+
+## The point nearest `from`, or [constant Vector2.INF] when there is none.
+static func _nearest(from: Vector2, points: Array) -> Vector2:
+	var best := Vector2.INF
+	for point: Vector2 in points:
+		if best == Vector2.INF or from.distance_to(point) < from.distance_to(best):
+			best = point
+	return best
+
+
+## The contact the side takes an enemy unit to be in, by its label, or an
+## empty dictionary.
+func _contact_with(label: String) -> Dictionary:
+	for contact: Dictionary in state.contacts:
+		if (contact.get("enemies", []) as Array).has(label):
+			return contact
+	return {}
+
+
+func _draw_enemies(t: float, font: Font, area: Rect2) -> void:
 	for report: Dictionary in state.enemies:
 		var at := _screen_of(float(report.get("x", 0)), float(report.get("y", 0)))
 		if not area.grow(UnitSymbol.DIAMOND).has_point(at):
 			continue
 		var label := str(report.get("label", ""))
 		UnitSymbol.draw_hostile(self, at, label.get_slice(" ", 1), font, _sureness(report))
+		if not report.get("in_view", false) and (camera.px_per_m() >= AGES_FROM or not _contact_with(label).is_empty()):
+			var age := WorldState.span_text(t - float(report.get("reported", 0)))
+			_draw_label(font, at + Vector2(UnitSymbol.DIAMOND + 3.0, 5.0), age, SMALL_SIZE, Color(MapStyle.REPORT_AGE, maxf(0.55, _sureness(report))))
 		if hovered.get("enemy", "") == label:
 			draw_circle(at, UnitSymbol.DIAMOND + 4.0, MapStyle.SELECTED, false, 2.0, true)
 
@@ -212,9 +339,17 @@ func _draw_units(t: float, font: Font, area: Rect2) -> void:
 		var label := id
 		if status == "coming" and own.has("arrives"):
 			label += " " + WorldState.time_text(float(own.arrives)).get_slice(" ", 1)
-		var origin := Vector2(box.end.x + 4.0, at.y + 5.0)
-		draw_string_outline(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(1, 1, 1, 0.85 * alpha))
-		draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.05, 0.1, 0.25, alpha))
+		_draw_label(font, Vector2(box.end.x + 4.0, at.y + 5.0), label, LABEL_SIZE, Color(0.05, 0.1, 0.25, alpha))
+
+
+## Writes over the map, in a white halo as strong as the colour: from the
+## point given, or with its middle there.
+func _draw_label(font: Font, at: Vector2, text: String, font_size: int, colour: Color, centred := false) -> void:
+	var origin := at
+	if centred:
+		origin.x -= font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x / 2.0
+	draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, Color(1, 1, 1, 0.85 * colour.a))
+	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, colour)
 
 
 ## What is drawn under a point of the screen: a unit first, the last

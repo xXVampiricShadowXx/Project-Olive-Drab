@@ -14,6 +14,8 @@ signal look_requested
 const DEFAULT_ADDRESS := "127.0.0.1"
 const WIDTH := 560.0
 
+## The display's menu, for the main screen to give its settings.
+var display: DisplayMenu
 var _address: LineEdit
 var _invite: LineEdit
 var _player: LineEdit
@@ -34,14 +36,13 @@ func _ready() -> void:
 	grow_horizontal = GROW_DIRECTION_BOTH
 	grow_vertical = GROW_DIRECTION_BOTH
 	custom_minimum_size.x = WIDTH
+	theme = Look.theme()
 	add_theme_stylebox_override("panel", Look.panel(22.0))
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	add_child(column)
 	column.add_child(Look.heading("Olive Drab", 30))
-	var about := Look.label("Join a world with the invite code and the address its host gave you.", 15)
-	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(about)
+	column.add_child(Look.paragraph("Join a world with the invite code and the address its host gave you."))
 	var form := GridContainer.new()
 	form.columns = 2
 	form.add_theme_constant_override("h_separation", 12)
@@ -57,14 +58,19 @@ func _ready() -> void:
 	_join = Button.new()
 	_join.text = "Join"
 	_join.custom_minimum_size.x = 120.0
+	Look.make_main(_join)
 	_join.pressed.connect(_on_join)
 	buttons.add_child(_join)
 	var look := Button.new()
 	look.text = "Look at the map alone"
 	look.pressed.connect(look_requested.emit)
 	buttons.add_child(look)
-	_status = Look.label("", 14, Look.DIM)
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var gap := Control.new()
+	gap.size_flags_horizontal = SIZE_EXPAND_FILL
+	buttons.add_child(gap)
+	display = DisplayMenu.new()
+	buttons.add_child(display)
+	_status = Look.paragraph("", Look.BODY, Look.DIM)
 	column.add_child(_status)
 	_seats_heading = Look.heading("Or take a seat again")
 	column.add_child(_seats_heading)
@@ -84,12 +90,10 @@ func show_seats(seats: Array[Dictionary]) -> void:
 	for seat in seats:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
-		var label := Look.label(
+		var label := Look.paragraph(
 			"%s (%s) in %s, at %s"
-			% [seat.get("seat", ""), MapStyle.side_name(str(seat.get("side", ""))), seat.get("world", ""), seat.get("address", "")],
-			14
+			% [seat.get("seat", ""), MapStyle.side_name(str(seat.get("side", ""))), seat.get("world", ""), seat.get("address", "")]
 		)
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.size_flags_horizontal = SIZE_EXPAND_FILL
 		row.add_child(label)
 		var rejoin := Button.new()
@@ -128,7 +132,7 @@ func _set_buttons() -> void:
 
 
 func _field(form: GridContainer, title: String, hint: String) -> LineEdit:
-	form.add_child(Look.label(title, 15))
+	form.add_child(Look.label(title))
 	var field := LineEdit.new()
 	field.placeholder_text = hint
 	field.size_flags_horizontal = SIZE_EXPAND_FILL

@@ -28,8 +28,15 @@ var conditions: Array = []
 ## The side's own units, in the scenario's order, and its enemy reports.
 var units: Array = []
 var enemies: Array = []
-## Who holds each objective, in the order of [member objectives].
+## Who holds each objective, in the order of [member objectives], and
+## which of the side's units stand on it.
 var holds: Array = []
+## The open contacts the side's units are in, by number.
+var contacts: Array = []
+## The types of the side's own units, by the name a unit's `kind` gives.
+var kinds := {}
+## The numbers in the world's rules that a player plans by.
+var rules := {}
 ## The side's log, in order, and the number of its last entry.
 var entries: Array = []
 var last_seq := 0
@@ -74,15 +81,21 @@ func take_snapshot(snapshot: Dictionary, received_ms: int) -> Array:
 	units = view.get("units", [])
 	enemies = view.get("enemies", [])
 	holds = view.get("holds", [])
+	contacts = view.get("contacts", [])
+	rules = snapshot.get("rules", {})
+	kinds = {}
+	for kind: Dictionary in snapshot.get("kinds", []):
+		kinds[str(kind.get("id", ""))] = kind
 	_index()
 	return _add_entries(snapshot.get("log", []))
 
 
 ## Takes in an update. Gives back what changed: the ids of `units`, the
 ## labels of `enemies`, the places in the list of `holds`, the new log
-## `entries`, and whether the `light` or the `conditions` changed.
+## `entries`, and whether the `contacts`, the `light` or the `conditions`
+## changed.
 func take_update(update: Dictionary, received_ms: int) -> Dictionary:
-	var changed := {"units": [], "enemies": [], "holds": [], "entries": [], "light": false, "conditions": false}
+	var changed := {"units": [], "enemies": [], "holds": [], "entries": [], "contacts": false, "light": false, "conditions": false}
 	_take_clock(update.get("clock", clock), received_ms)
 	if update.has("light"):
 		light = str(update.light)
@@ -109,8 +122,13 @@ func take_update(update: Dictionary, received_ms: int) -> Dictionary:
 	for change: Dictionary in update.get("holds", []):
 		var at := int(change.get("objective", -1))
 		if at >= 0 and at < holds.size():
-			holds[at] = {"holder": change.get("holder", ""), "contested": change.get("contested", false)}
+			var hold := change.duplicate()
+			hold.erase("objective")
+			holds[at] = hold
 			changed.holds.append(at)
+	if update.has("contacts"):
+		contacts = update.contacts
+		changed.contacts = true
 	changed.entries = _add_entries(update.get("log", []))
 	return changed
 
@@ -123,6 +141,40 @@ func unit(id: String) -> Dictionary:
 ## The report of the enemy unit with this label, or an empty dictionary.
 func enemy(label: String) -> Dictionary:
 	return enemies[_enemy_at[label]] if _enemy_at.has(label) else {}
+
+
+## The open contact with this number, or an empty dictionary.
+func contact(number: int) -> Dictionary:
+	for open: Dictionary in contacts:
+		if int(open.get("id", 0)) == number:
+			return open
+	return {}
+
+
+## The side's units in a contact, in the scenario's order.
+func units_in(number: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for own: Dictionary in units:
+		if own.has("contact") and int(own.contact) == number:
+			out.append(own)
+	return out
+
+
+## The seat's units in a contact that have no instruction for it: it
+## waits on the player.
+func awaiting(number: int) -> Array[String]:
+	var out: Array[String] = []
+	for own in units_in(number):
+		var id := str(own.get("id", ""))
+		if commands(id) and (own.get("on_contact", {}) as Dictionary).is_empty():
+			out.append(id)
+	return out
+
+
+## What a unit's type can do, or an empty dictionary for a type the
+## server did not describe.
+func kind_of(own: Dictionary) -> Dictionary:
+	return kinds.get(str(own.get("kind", "")), {})
 
 
 ## Whether the seat commands a unit: a seat with no units of its own
@@ -190,17 +242,82 @@ static func time_text(t: float, seconds := false) -> String:
 	return text
 
 
+## A world time as a clock shows it beside the time `now`: `08:30:15` on
+## the same day, and `D2 08:30:15` on another.
+static func clock_text(t: float, now_t: float, seconds := true) -> String:
+	var text := time_text(t, seconds)
+	return text.get_slice(" ", 1) if floori(t / 86400.0) == floori(now_t / 86400.0) else text
+
+
+## A time the server wrote, `D1 08:30` or `D1 08:30:15`, in seconds since
+## 00:00 on Day 1, or -1 if it is not one.
+static func read_time(text: String) -> float:
+	var day := text.get_slice(" ", 0)
+	var parts := text.get_slice(" ", 1).split(":")
+	if not text.begins_with("D") or not day.substr(1).is_valid_int() or parts.size() < 2:
+		return -1.0
+	var t := (int(day.substr(1)) - 1) * 86400 + int(parts[0]) * 3600 + int(parts[1]) * 60
+	return float(t + (int(parts[2]) if parts.size() > 2 else 0))
+
+
+## How long a time is, as people say it: `42 s`, `6 min 20 s`, `27 min`
+## or `1 h 05 min`. It gives seconds under ten minutes only.
+static func span_text(seconds: float) -> String:
+	var whole := maxi(0, roundi(seconds))
+	if whole < 60:
+		return "%d s" % whole
+	@warning_ignore("integer_division")
+	var minutes := whole / 60
+	if whole < 600:
+		return "%d min %02d s" % [minutes, whole % 60] if whole % 60 > 0 else "%d min" % minutes
+	if whole < 3600:
+		return "%d min" % minutes
+	@warning_ignore("integer_division")
+	return "%d h %02d min" % [minutes / 60, minutes % 60]
+
+
+## How long until a world time, as people say it: `in 6 min 20 s`, or
+## `now` once it has come. In a world that runs at another speed than
+## real time, it says how long that is for the player too: `in 6 min
+## 20 s (14 s for you)`.
+func until_text(t: float, now_t: float) -> String:
+	var left := t - now_t
+	if left < 0.5:
+		return "now"
+	var text := "in %s" % span_text(left)
+	var speed := float(world.get("speed", 1))
+	if speed > 0.0 and speed != 1.0:
+		text += " (%s for you)" % span_text(left / speed)
+	return text
+
+
 ## The holder of an objective, from the seat's side: `own`, `enemy`, or
-## empty when nobody holds it; and whether it is contested.
+## empty when nobody holds it; whether it is contested; and the side's own
+## `units` on it, as the protocol gives them.
 func hold_of(index: int) -> Dictionary:
 	if index < 0 or index >= holds.size():
-		return {"holder": "", "contested": false}
+		return {"holder": "", "contested": false, "units": []}
 	var hold: Dictionary = holds[index]
 	var holder := str(hold.get("holder", ""))
 	var whose := ""
 	if holder != "":
 		whose = "own" if holder == side_id() else "enemy"
-	return {"holder": whose, "contested": bool(hold.get("contested", false))}
+	return {"holder": whose, "contested": bool(hold.get("contested", false)), "units": hold.get("units", [])}
+
+
+## The report that puts an enemy unit nearest a place, in metres east and
+## north, leaving out those too old to go by; or an empty dictionary.
+func nearest_enemy(place: Vector2) -> Dictionary:
+	var best := {}
+	var least := INF
+	for report: Dictionary in enemies:
+		if str(report.get("now", "none")) == "none":
+			continue
+		var d := place.distance_to(Vector2(float(report.get("x", 0)), float(report.get("y", 0))))
+		if d < least:
+			least = d
+			best = report
+	return best
 
 
 ## Takes in a clock. The world runs while its clock moves; one that

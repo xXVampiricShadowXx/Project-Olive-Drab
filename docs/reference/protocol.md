@@ -9,8 +9,9 @@ anyone writing a client. The Rust types are in
 [crates/server/src/protocol.rs](../../crates/server/src/protocol.rs).
 
 All game logic stays on the server. A client shows what it is told and
-sends orders: it never works out who sees whom, where a unit can go, or
-what a grid reference means, and it never needs to.
+sends orders: it never works out who sees whom, where a unit can go, why a
+unit is not in a fight, or what a grid reference means, and it never needs
+to.
 
 ## Messages
 
@@ -92,7 +93,7 @@ seat answers a contact.
 | `welcome` | `protocol`, `server`, `world` | The server speaks the client's version. `world` is the world's name. |
 | `refused` | `reason` | The server goes no further with this connection, and says why, in words. It closes the connection after this, with the same reason in the close frame: under the close code 1001 (going away) when the server stops, so that the client may try again later, and 1008 (policy violation) otherwise. A client may get the close frame without the `refused` ahead of it, when both arrive together. |
 | `seated` | `seat`, `token` | The client has a seat: its `name`, its `side`, and the `units` it commands, empty for every unit of its side. `token` comes only when an invite code claimed the seat: keep it, since the invite code works only once. |
-| `snapshot` | `world`, `side`, `objectives`, `protected`, `view`, `log` | Everything the seat's side knows now. |
+| `snapshot` | `world`, `side`, `objectives`, `protected`, `kinds`, `rules`, `view`, `log` | Everything the seat's side knows now. |
 | `update` | `clock`, and what changed | What changed for the side since the snapshot or the last update. |
 | `order_taken` | `ref`, `order` | The order with this `ref` was taken, under this name. What it does comes in the log. |
 | `order_refused` | `ref`, `reason` | The order with this `ref` was refused, and nothing changed. |
@@ -105,6 +106,8 @@ seat answers a contact.
 | `side` | The seat's own side: `side`, `name`, such as `NATO battle group in Sejny`, and `ways`, its ways on and off the map, each with a `name` and the places it runs `from` and `to`. |
 | `objectives` | The map's objectives, each with a `name`, a `kind` such as `police`, a `tier` (`primary`, `secondary` or `tertiary`) and where it is, `at`. Their order is fixed: `view.holds` and an update's `holds` refer to them by their place in this list, from 0. |
 | `protected` | The map's protected sites, such as churches and schools, in the same form, with the tier `protected`. |
+| `kinds` | The types of the side's own units, and what each can do: a unit's `kind` names one. |
+| `rules` | The rules' numbers that a player plans by. |
 | `view` | What the side knows that changes as the world runs. |
 | `log` | The side's log entries after the client's `log_after`. |
 
@@ -115,6 +118,31 @@ each 100 km square the map touches, with the easting `e0` and northing
 `n0` of that square's south-west corner. That is enough to write the grid
 reference of any point on the map, such as the one under the pointer.
 
+A **type** of unit, in `kinds`, has:
+
+| Field | What it holds |
+|---|---|
+| `id`, `name` | Such as `infantry`, and `infantry platoon on foot`. |
+| `moves` | `foot`, `wheeled`, `tracked` or `boat`. |
+| `water` | The water it crosses away from bridges and fords: `none`, `rivers` or `rivers_and_lakes`. |
+| `sight_m` | How far it sees a vehicle platoon that moves in the open by day, in clear weather. |
+| `weapon_m` | How far its weapons reach: 0 for a type with none. |
+| `footprint_m` | The width of ground it covers. |
+| `holds_ground` | Whether it can take and hold objectives. |
+
+`rules` are placeholders from the rules files, and will change, so a
+client should say these numbers rather than any of its own:
+
+| Field | What it holds |
+|---|---|
+| `hold_m` | How near an objective a unit takes or holds it. |
+| `fall_back_m` | How far a unit falls back when it gives ground or withdraws. A move that a contact paused doesn't go on either when the rest of its route passes this near an enemy unit. |
+| `exchange_minutes`, `close_exchange_minutes` | The time from one exchange of a contact to the next, and the same at close quarters. |
+| `lull_s` | How long a contact goes on with nobody in it engaged, in seconds. |
+| `stale_after_minutes` | The age at which a report loses a step of confidence, and each time as long again another. |
+| `observing`, `reorganizing` | How many times as far a unit sees while it observes, and while it reorganizes, as while it holds. |
+| `holding_minutes`, `reorganizing_minutes`, `strength_minutes` | The time to a step of readiness for a unit that holds, and for one that reorganizes, and to a step of strength for one that is steady and reorganizes. |
+
 ### View
 
 | Field | What it holds |
@@ -124,7 +152,12 @@ reference of any point on the map, such as the one under the pointer.
 | `conditions` | The weather in force: `heavy_rain`, `poor_visibility`, both or neither. |
 | `units` | The side's own units, in the scenario's order. |
 | `enemies` | The side's latest report of each enemy unit it has seen. |
-| `holds` | Who holds each objective, in the order of the snapshot's `objectives`: its `holder`, `nato` or `russia`, and `contested`, true while units of both sides stand on it. |
+| `holds` | Who holds each objective, in the order of the snapshot's `objectives`: its `holder`, `nato` or `russia`; `contested`, true while units of both sides stand on it; and the side's own `units` standing on it, if there are any. |
+| `contacts` | The open contacts the side's units are in, by number. |
+
+Each of a hold's `units` has the `unit`'s id and, if it can't take the
+objective as it is, why, as `cannot_take`: `holds_no_ground` when its type
+can't, `broken`, or `fighting` while it is in a contact.
 
 A **unit** has:
 
@@ -141,6 +174,8 @@ A **unit** has:
 | `stance` | What it does while it stands still out of contact: `hold`, `observe` or `reorganize`. |
 | `contact` | The number of the contact it is in, if it is in one. |
 | `on_contact` | Its standing instruction for contact, as an order gives it, with `withdraw_to` as a place. |
+| `waiting` | Its order that waits to start: for its contact to end, for it to get where it is falling back to, or for the time the contact cost it to pass. It has the `order`'s name, its `action`, and where it goes (`to`) or the way it leaves by (`by`); `paused`, true for a move that the contact interrupted; `owes_s`, the seconds the contact cost it so far; and `starts`, when it starts, once only those hold it up. |
+| `recovery` | What it can count on to recover, while it has something to: `steps`, each step to come if nothing disturbs its rest, with when it is due (`at`) and the `readiness` and `strength` it then has; and `held_up`, what keeps it from recovering, or from recovering more after those steps: `contact`, `moving`, `waiting` for an order to start, `observing` or `holding`, which brings back no strength. |
 | `arrives` | While it is `coming`: when it comes onto the map. |
 | `left` | Once it has `left`: when (`at`), and by which way (`way`). |
 
@@ -154,19 +189,31 @@ An **enemy** report has:
 | `grid` | The report's grid reference, as precise as the square, such as `FE 537 952`. |
 | `sight` | How sure the report was when it was made: `confirmed`, `reported` or `suspected`. |
 | `now` | How sure it is now: a report loses a step as it ages, down to `none` (see the [sight and contact placeholders](../../crates/README.md#sight-and-contact-placeholders)). |
+| `source` | Who saw it and how, such as `N1, 640 m to the south-east`, or `contact 3` for a report from the fighting. |
 | `reported` | When it was made. |
 | `moving` | Whether the enemy was moving then. |
 | `in_view` | Whether any of the side's units has seen it within the last minute. |
+
+An open **contact** has:
+
+| Field | What it holds |
+|---|---|
+| `id` | Its number. The side's units whose `contact` this is are in it. |
+| `opened` | When it began. |
+| `next_exchange` | When its next exchange comes. Absent while an exchange that is due waits for units in the contact to be within reach of each other again. |
+| `enemies` | The labels of the enemy units the side takes to be in it: those it was told of when a unit of its own came into the contact, or those its units fought at the last exchange. |
+| `last` | Its last exchange, once there was one: its `number` in the contact, when it came (`at`), and the dice, `nato_roll` and `russia_roll`; `edge`, the `side` that had the edge and whether it was `clear`, absent when neither had it; and the side's own `units` in it, each with the `unit`'s id, its `response`, and in `effects` what came of it, in words. |
+| `near` | The side's units near it that are not in it, each with the `unit`'s id, the nearest `enemy` unit in it by the side's reports, and what keeps them `apart`: the unit is `broken` or `unarmed`, the enemy is `out_of_reach` of its weapons, or within reach but `unseen` by it, or `unsure`, only suspected. |
 
 ### Update
 
 An update always has the `clock`. Then it has only what changed: `light`
 and `conditions` when they changed; `units` and `enemies`, each in full,
 to replace the one with the same `id` or `label`, or to add a new enemy
-report; `holds`, each with its `objective`'s place in the list and its
-new `holder` and `contested`; and `log`, the new entries. A client that
-takes in each update this way holds the same view as a fresh snapshot
-would give it.
+report; `holds`, each with its `objective`'s place in the list and
+everything it now has; `contacts`, the whole new list once anything in it
+changed; and `log`, the new entries. A client that takes in each update
+this way holds the same view as a fresh snapshot would give it.
 
 Between updates, the world's time runs on at `speed` world seconds to
 each real second, until `end`.
@@ -190,17 +237,18 @@ every event and its fields.
 A time is a number of seconds since 00:00 on Day 1 of the scenario, so
 `29100` is `D1 08:05`. A day is 86,400 seconds.
 
-A place is metres east (`x`) and north (`y`) of the map's south-west
-corner, to the decimetre. Where a message gives a place for people to
-read, it gives its grid reference too, to 10 m, without the zone and band
-inside one map, such as `FE 5374 9773`.
+A field that ends in `_m` is a distance in metres. A place is metres east
+(`x`) and north (`y`) of the map's south-west corner, to the decimetre.
+Where a message gives a place for people to read, it gives its grid
+reference too, to 10 m, without the zone and band inside one map, such as
+`FE 5374 9773`.
 
 ## What a seat never gets
 
-A seat receives what its side may know, and nothing else: its own units,
-its own log, its picture of the enemy, who holds the objectives, the
-weather and the light. It never receives the enemy's units, their names,
-callsigns, orders or ways, who saw whom, the dice's seed, or the game
-master's record. The
+A seat receives what its side may know, and nothing else: its own units
+and what they can do, its own log, its picture of the enemy, the contacts
+its units are in, who holds the objectives, the weather and the light. It
+never receives the enemy's units, their names, callsigns, orders or ways,
+who saw whom, the dice's seed, or the game master's record. The
 [game code guide](../../crates/README.md#what-a-side-may-know) explains
 how the server keeps to this, and how it is tested.

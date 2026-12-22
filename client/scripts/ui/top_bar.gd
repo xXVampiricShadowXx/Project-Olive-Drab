@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## The bar across the top of the screen. In a world: the world and the
-## seat, the world's clock, running on between the server's updates, the
-## light and the weather, how the connection stands, and a button to
-## leave. With the map alone: the map's name, and a button to join a
-## world.
+## seat, the world's clock, running on between the server's updates, how
+## fast it runs when that is not real time, the light and the weather,
+## how the connection stands, and a button to leave. With the map alone:
+## the map's name, and a button to join a world. Either way, the
+## display's menu.
 class_name TopBar
 extends PanelContainer
 
@@ -11,9 +12,11 @@ extends PanelContainer
 ## with the map alone.
 signal button_pressed
 
-const HEIGHT := 44.0
+const HEIGHT := 48.0
 
 var state: WorldState
+## The display's menu, for the main screen to give its settings.
+var display: DisplayMenu
 var _title: Label
 var _clock: Label
 var _light: Label
@@ -31,20 +34,25 @@ func _ready() -> void:
 	offset_right = 0.0
 	offset_top = 0.0
 	offset_bottom = HEIGHT
+	theme = Look.theme()
 	add_theme_stylebox_override("panel", Look.panel(8.0))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 22)
+	row.add_theme_constant_override("separation", 20)
 	add_child(row)
-	_title = _part(row, 16, Look.TEXT, 3.0)
-	_clock = _part(row, 20, Look.TEXT)
-	_light = _part(row, 15, Look.TEXT)
-	_weather = _part(row, 15, Look.TEXT)
-	_status = _part(row, 14, Look.DIM, 2.0)
+	_title = _part(row, Look.BODY, Look.TEXT, 3.0)
+	_clock = _part(row, 22, Look.TEXT)
+	_light = _part(row, Look.BODY, Look.TEXT)
+	_weather = _part(row, Look.BODY, Look.TEXT)
+	_status = _part(row, Look.SMALL, Look.DIM, 2.0)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_button = Button.new()
-	_button.focus_mode = FOCUS_NONE
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 6)
+	row.add_child(buttons)
+	display = DisplayMenu.new()
+	buttons.add_child(display)
+	_button = Look.button("")
 	_button.pressed.connect(button_pressed.emit)
-	row.add_child(_button)
+	buttons.add_child(_button)
 	show_map_only("")
 
 
@@ -88,8 +96,11 @@ func _process(_delta: float) -> void:
 		return
 	var now := state.now(Time.get_ticks_msec())
 	var text := WorldState.time_text(now, true)
+	var speed := float(state.world.get("speed", 1))
 	if state.clock.get("ended", false) or now >= float(state.world.get("end", INF)):
 		text = "Ended at %s" % WorldState.time_text(now)
+	elif speed != 1.0:
+		text += "  ×%d" % int(speed)
 	if _clock.text != text:
 		_clock.text = text
 

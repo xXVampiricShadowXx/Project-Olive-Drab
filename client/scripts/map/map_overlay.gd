@@ -20,6 +20,9 @@ const HOVER_PX := 10.0
 ## The height of the bottom corners, which hold the scale bar and the
 ## map's credit.
 const CORNER_PX := 56.0
+## The height of the scale bar and what is under it, at the foot of the
+## view, which panels keep clear of.
+const SCALE_PX := 64.0
 ## The size of the credit's text.
 const CREDIT_SIZE := 10
 
@@ -124,6 +127,10 @@ func _draw() -> void:
 	_area = camera.visible_rect()
 	var font := get_theme_default_font()
 	var px_per_km := camera.px_per_m() * 1000.0
+	# Where the map ends.
+	var north_west := _screen(Vector2.ZERO)
+	var south_east := _screen(Vector2(map.width_m, map.height_m))
+	draw_rect(Rect2(north_west, south_east - north_west), MapStyle.MAP_EDGE, false, 2.0)
 	# Names over the markers, so that the town's name reads among its
 	# objectives.
 	_draw_sites()
@@ -205,7 +212,7 @@ func _draw_sites() -> void:
 ## The grid's kilometre labels, along each edge of the map, or of the
 ## view where the map runs off it.
 func _draw_grid_labels(font: Font) -> void:
-	var font_size := 12
+	var font_size := 13
 	var north_west := _screen(Vector2.ZERO)
 	var south_east := _screen(Vector2(map.width_m, map.height_m))
 	var top := maxf(_area.position.y + EDGE_PX / 2.0 + 1.0, north_west.y - 10.0)
@@ -243,14 +250,14 @@ func _draw_corner(font: Font) -> void:
 			length_m = candidate
 	var bar := length_m / m_per_px
 	var text := ("%d km" % int(length_m / 1000.0)) if length_m >= 1000.0 else ("%d m" % int(length_m))
-	draw_rect(Rect2(left + Vector2(-4, -26), Vector2(bar + 60.0, 30)), Color(1, 1, 1, 0.75))
+	draw_rect(Rect2(left + Vector2(-6, -30), Vector2(maxf(bar + 60.0, 132.0), 36)), Color(1, 1, 1, 0.8))
 	draw_rect(Rect2(left + Vector2(0, -6), Vector2(bar, 4)), Color("#222222"))
-	draw_string(font, left + Vector2(bar + 6.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color("#222222"))
+	draw_string(font, left + Vector2(bar + 6.0, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#222222"))
 	var under := camera.screen_to_world(pointer)
 	if _on_screen(pointer) and map.contains(under):
 		var on_map := map.to_map(under)
 		var ref := GridRef.of(map.frame, on_map.x, on_map.y)
-		draw_string(font, left + Vector2(0, -12), ref, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#111111"))
+		draw_string(font, left + Vector2(0, -12), ref, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("#111111"))
 	# The credit, a line for each source, against the right edge.
 	var credit := _credit_lines()
 	var credit_size := CREDIT_SIZE
@@ -286,17 +293,12 @@ func _credit_lines() -> PackedStringArray:
 	return ("Map: %s" % map.credit).split("; ")
 
 
-## What a site is, in a few lines: in a world, with who holds it.
+## What a site is, in a few lines: in a world, with who holds it, and what
+## the side's own units on it are doing there.
 func describe(site: Dictionary) -> PackedStringArray:
 	var tier: String = site.tier
 	var what := "protected site" if tier == "protected" else "%s objective" % tier
 	var lines := PackedStringArray([site.name, "%s, %s" % [site.kind, what], site.grid])
 	if world != null and int(site.get("objective", -1)) >= 0:
-		var hold: Dictionary = world.holds[int(site.objective)] if int(site.objective) < world.holds.size() else {}
-		var holder := str(hold.get("holder", ""))
-		if holder != "":
-			var held := "Held by %s" % MapStyle.side_name(holder)
-			if hold.get("contested", false):
-				held += ", contested"
-			lines.append(held)
+		lines.append_array(Describe.objective(world, int(site.objective)))
 	return lines

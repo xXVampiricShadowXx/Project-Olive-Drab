@@ -45,7 +45,7 @@
 
 use olive_drab_terrain::query::distance_m;
 use olive_drab_terrain::{Point, Terrain, Tier};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::log::{ContactId, Event};
 use super::route::distance;
@@ -87,6 +87,35 @@ pub struct Hold {
     pub holder: Side,
     /// Units of both sides that can hold ground stand there.
     pub contested: bool,
+}
+
+/// A unit standing on an objective: within `hold_m` of it, and not moving.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Standing {
+    pub unit: UnitId,
+    /// Why it can't take the objective as it is, if it can't.
+    pub cannot_take: Option<CannotTake>,
+}
+
+/// Why a unit that stands on an objective can't take it (C1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CannotTake {
+    /// Its type holds no ground, as tanks, trucks and boats don't.
+    HoldsNoGround,
+    /// It is broken.
+    Broken,
+    /// It is in a contact: it contests the objective, but has not won the
+    /// ground yet.
+    Fighting,
+}
+
+impl CannotTake {
+    /// Whether the unit still counts as standing there, for whether the
+    /// objective is contested.
+    fn contests(self) -> bool {
+        self == CannotTake::Fighting
+    }
 }
 
 /// A change in who holds an objective, or whether it is contested. For
@@ -327,35 +356,53 @@ impl World {
         }
     }
 
+    /// C1: a side's units standing on an objective, in the scenario's
+    /// order, and why each can't take it, if it can't. `objective` is its
+    /// place in [`Control::objectives`].
+    pub fn standing_on(&self, objective: usize, side: Side) -> Vec<Standing> {
+        let hold_m = self.scenario.stats.control.hold_m;
+        let at = self.control.objectives[objective].at;
+        self.units
+            .iter()
+            .enumerate()
+            .filter(|(_, unit)| {
+                unit.side == side
+                    && unit.on_map()
+                    && !unit.is_moving()
+                    && distance_m(unit.at, at) <= hold_m
+            })
+            .map(|(u, unit)| Standing {
+                unit: unit.id.clone(),
+                cannot_take: if !self.unit_type(u).holds_ground {
+                    Some(CannotTake::HoldsNoGround)
+                } else if unit.strength == Strength::Broken {
+                    Some(CannotTake::Broken)
+                } else if unit.contact.is_some() {
+                    Some(CannotTake::Fighting)
+                } else {
+                    None
+                },
+            })
+            .collect()
+    }
+
     /// C1: who holds each objective now, from the units standing on them.
     pub(super) fn update_holds(&mut self) {
         if !self.objectives_in_play() {
             return;
         }
         let now = self.now;
-        let hold_m = self.scenario.stats.control.hold_m;
-        let places = self.places();
-        let holding: Vec<usize> = (0..self.units.len())
-            .filter(|&u| {
-                let unit = &self.units[u];
-                unit.on_map()
-                    && !unit.is_moving()
-                    && unit.strength != Strength::Broken
-                    && self.unit_type(u).holds_ground
-            })
-            .collect();
         for i in 0..self.control.objectives.len() {
-            let at = self.control.objectives[i].at;
-            // The side's units standing on the objective, and whether one
-            // of them is out of contact, so could take it.
+            // Whether units of a side stand on the objective, and whether
+            // one of them could take it.
             let on = |side: Side| {
-                let standing: Vec<usize> = holding
-                    .iter()
-                    .copied()
-                    .filter(|&u| self.units[u].side == side && distance_m(places[u], at) <= hold_m)
+                let standing: Vec<Option<CannotTake>> = self
+                    .standing_on(i, side)
+                    .into_iter()
+                    .map(|s| s.cannot_take)
+                    .filter(|why| why.is_none_or(CannotTake::contests))
                     .collect();
-                let free = standing.iter().any(|&u| self.units[u].contact.is_none());
-                (!standing.is_empty(), free)
+                (!standing.is_empty(), standing.contains(&None))
             };
             let old = self.control.holds[i];
             let (nato, russia) = (on(Side::Nato), on(Side::Russia));
@@ -571,6 +618,7 @@ mod tests {
     use super::*;
     use crate::clock;
     use crate::field::log::outcome_text;
+    use crate::field::scenario::{ActionKind, OrderText};
     use crate::field::testmap::{grid, m, scenario_on, stats, unit, with_sites};
     use crate::field::world::Departure;
 
@@ -706,6 +754,61 @@ mod tests {
             control.changes
         );
         assert!(!world.has_ended());
+    }
+
+    #[test]
+    fn a_side_can_ask_which_of_its_units_stand_on_an_objective() {
+        let mut world = world(&format!(
+            "{}{}{}{}{}",
+            unit("R1", "russia", "infantry", m(240.0, 40.0)),
+            unit("R2", "russia", "tank", m(300.0, 450.0)),
+            unit("R3", "russia", "infantry", m(320.0, 440.0)),
+            unit("R4", "russia", "infantry", m(390.0, 590.0)),
+            unit("N1", "nato", "infantry", m(20.0, 590.0)),
+        ));
+        let on = |world: &World, objective: usize, side: Side| -> Vec<(String, _)> {
+            world
+                .standing_on(objective, side)
+                .into_iter()
+                .map(|s| (s.unit, s.cannot_take))
+                .collect()
+        };
+        let (bridge, farm) = (0, 2);
+        assert_eq!(on(&world, bridge, Side::Russia), [("R1".into(), None)]);
+        assert_eq!(
+            on(&world, farm, Side::Russia),
+            [
+                ("R2".into(), Some(CannotTake::HoldsNoGround)),
+                ("R3".into(), None)
+            ]
+        );
+        // Each side is told of its own units alone.
+        assert!(on(&world, bridge, Side::Nato).is_empty());
+
+        // In a fight a unit has not won the ground yet, and broken it
+        // can't hold it.
+        let (r1, r3) = (index(&world, "R1"), index(&world, "R3"));
+        world.units[r1].contact = Some(1);
+        world.units[r3].strength = Strength::Broken;
+        assert_eq!(
+            on(&world, bridge, Side::Russia),
+            [("R1".into(), Some(CannotTake::Fighting))]
+        );
+        assert_eq!(
+            on(&world, farm, Side::Russia)[1],
+            ("R3".into(), Some(CannotTake::Broken))
+        );
+
+        // Passing over it is not standing on it.
+        world.units[r1].contact = None;
+        world
+            .give(Side::Russia, {
+                let mut order = OrderText::new("R1", ActionKind::Move);
+                order.to = Some(grid(m(60.0, 50.0)));
+                order
+            })
+            .expect("taken");
+        assert!(on(&world, bridge, Side::Russia).is_empty());
     }
 
     #[test]

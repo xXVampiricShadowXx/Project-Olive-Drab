@@ -170,12 +170,40 @@ pub struct Contact {
     /// Whether the exchange due is waiting for units in it to be engaged
     /// again.
     pub(super) exchange_waits: bool,
+    /// The enemy units each side has been told are in it: all of them
+    /// when a unit of its own came into it, then, at each exchange, those
+    /// engaged with its own.
+    pub(super) told: BTreeMap<Side, BTreeSet<usize>>,
+    /// The last exchange resolved.
+    pub(super) last: Option<Fought>,
 }
 
 impl Contact {
     pub fn is_open(&self) -> bool {
         self.ended_at.is_none()
     }
+}
+
+/// An exchange, once resolved: the dice, and what each unit in it did and
+/// what came of it.
+#[derive(Clone, Debug)]
+pub(super) struct Fought {
+    pub(super) number: u32,
+    pub(super) at: Time,
+    pub(super) nato_roll: u8,
+    pub(super) russia_roll: u8,
+    pub(super) relationship: Relationship,
+    pub(super) units: Vec<FoughtBy>,
+}
+
+/// One unit's part in an exchange.
+#[derive(Clone, Debug)]
+pub(super) struct FoughtBy {
+    /// Its place in the scenario.
+    pub(super) unit: usize,
+    pub(super) response: Response,
+    /// Each consequence for it, as the log words it.
+    pub(super) effects: Vec<String>,
 }
 
 /// A situation that calls for a contact.
@@ -528,6 +556,8 @@ impl World {
                 surprised: surprised.clone(),
                 lull_since: None,
                 exchange_waits: false,
+                told: BTreeMap::new(),
+                last: None,
             },
         );
         for &u in units {
@@ -583,6 +613,7 @@ impl World {
             return;
         };
         let members = std::mem::take(&mut o.members);
+        let told = std::mem::take(&mut o.told);
         let ids = o.units.clone();
         let (window, next) = (o.window, o.next_exchange);
         o.ended_at = Some(now);
@@ -596,6 +627,9 @@ impl World {
                 if !k.units.contains(unit) {
                     k.units.push(unit.clone());
                 }
+            }
+            for (side, enemies) in told {
+                k.told.entry(side).or_default().extend(enemies);
             }
             k.window = k.window.min(window);
             k.lull_since = None;
@@ -645,6 +679,7 @@ impl World {
                 .filter(|&u| self.units[u].side != side)
                 .collect();
             self.in_secret_order(side, &mut enemies);
+            self.tell(side, id, &enemies);
             for enemy in enemies {
                 let enemy_id = self.units[enemy].id.clone();
                 let known = self.sides[&side]
@@ -689,6 +724,20 @@ impl World {
                     awaiting,
                 },
             );
+        }
+    }
+
+    /// A side learns which enemy units are in a contact of its own: from
+    /// now on it takes these to be in it, and no others. A unit fights in
+    /// one contact at a time, so the side takes them to be in no other.
+    fn tell(&mut self, side: Side, id: ContactId, enemies: &[usize]) {
+        for c in self.contacts.values_mut() {
+            let told = c.told.entry(side).or_default();
+            if c.id == id {
+                *told = enemies.iter().copied().collect();
+            } else {
+                told.retain(|e| !enemies.contains(e));
+            }
         }
     }
 
@@ -800,17 +849,17 @@ impl World {
             let mut enemies: Vec<usize> = members
                 .iter()
                 .copied()
-                .filter(|&e| self.units[e].side != side)
+                .filter(|&e| {
+                    self.units[e].side != side
+                        && members.iter().any(|&own| {
+                            self.units[own].side == side && self.engaged(own, e, &places).is_some()
+                        })
+                })
                 .collect();
             self.in_secret_order(side, &mut enemies);
+            self.tell(side, id, &enemies);
             for enemy in enemies {
-                if self.side_knows_unit(side, enemy) {
-                    continue;
-                }
-                let engaged = members.iter().any(|&own| {
-                    self.units[own].side == side && self.engaged(own, enemy, &places).is_some()
-                });
-                if engaged {
+                if !self.side_knows_unit(side, enemy) {
                     self.report(side, enemy, Sight::Suspected, &source, true, None);
                 }
             }
@@ -1004,6 +1053,22 @@ impl World {
                 relationship,
             },
         );
+        let c = self.contacts.get_mut(&id).expect("an open contact");
+        c.last = Some(Fought {
+            number,
+            at: now,
+            nato_roll,
+            russia_roll,
+            relationship,
+            units: responses
+                .iter()
+                .map(|(&unit, &response)| FoughtBy {
+                    unit,
+                    response,
+                    effects: Vec::new(),
+                })
+                .collect(),
+        });
         self.note_fire_on_protected_sites(id, number, &members, &places);
 
         // 7. Apply graduated consequences (J4), unit by unit in order.
@@ -1210,6 +1275,10 @@ impl World {
     }
 
     fn consequence(&mut self, id: ContactId, u: usize, effect: String) {
+        let last = self.contacts.get_mut(&id).and_then(|c| c.last.as_mut());
+        if let Some(by) = last.and_then(|l| l.units.iter_mut().find(|b| b.unit == u)) {
+            by.effects.push(effect.clone());
+        }
         let event = Event::Consequence {
             contact: id,
             unit: self.units[u].id.clone(),
@@ -1630,7 +1699,7 @@ impl World {
 
     /// A side's label for an enemy unit, or nothing if its picture has
     /// none yet.
-    fn label_for(&self, side: Side, enemy: usize) -> String {
+    pub(super) fn label_for(&self, side: Side, enemy: usize) -> String {
         self.sides[&side]
             .entry(&self.units[enemy].id)
             .map_or_else(String::new, |s| s.label.clone())
