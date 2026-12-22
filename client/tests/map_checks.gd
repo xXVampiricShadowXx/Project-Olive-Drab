@@ -4,9 +4,10 @@
 ## and pans.
 extends RefCounted
 
-## The seats file the main screen keeps in the checks, apart from the
-## player's own.
+## The seats file and the display settings the main screen keeps in the
+## checks, apart from the player's own.
 const SEATS := "user://check-seats.cfg"
+const DISPLAY := "user://check-map-display.cfg"
 
 var check: Callable
 
@@ -79,12 +80,14 @@ func check_main_screen(tree: SceneTree) -> void:
 	tree.root.size = Vector2i(1600, 900)
 	var main: Node = (load("res://main.tscn") as PackedScene).instantiate()
 	main.set("seat_store_path", SEATS)
+	main.set("display_path", DISPLAY)
 	tree.root.add_child(main)
 	for i in 3:
 		await tree.process_frame
 	var camera: MapCamera = main.get_node("MapCamera")
 	var view: MapView = main.get_node("MapView")
 	var start := camera.px_per_m()
+	var map_middle := camera.map_size / 2.0
 	check.call(start > 0.0 and is_equal_approx(start, camera.least_zoom()), "the screen opens on the whole map")
 	var town := Vector2(5745.0, 10000.0 - 4735.0)
 	var town_on_screen := camera.world_to_screen(town)
@@ -99,6 +102,7 @@ func check_main_screen(tree: SceneTree) -> void:
 	camera.show_all()
 	await tree.process_frame
 	check.call(is_equal_approx(camera.px_per_m(), start), "Home shows the whole map again")
+	check.call(camera.world_to_screen(map_middle).distance_to(camera.visible_rect().get_center()) < 1.0, "and puts it in the middle")
 	check.call(not (view.get_node("BuildingEdges") as Node2D).visible, "far off, buildings have no outlines")
 	# It opens on the join screen; the map alone leaves room for the bar
 	# across the top.

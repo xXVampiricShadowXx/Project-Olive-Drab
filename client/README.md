@@ -37,8 +37,10 @@ The client is built and checked with 4.7.2.
 2. Start Godot, choose **Import**, and pick `client/project.godot`.
 3. Press **F5**, or the play button at the top right, to run it.
 
-It opens on the join screen, over the map. **Look at the map alone**
-shows the map without a world.
+It opens on the join screen, over the map, with its window as big as the
+screen allows. **Look at the map alone** shows the map without a world.
+**Display** sets [how big the text is](#text-size-and-full-screen), and
+whether the client takes the whole screen.
 
 ## Join a world
 
@@ -86,24 +88,24 @@ it.
   sooner, but it sees only half as far.
 - **Leave** takes it off the map for good, by one of your side's ways.
 - **On contact** is what the unit does when it meets the enemy: hold,
-  probe, attack, prepare, stay in reserve, commit or withdraw. Point at a
-  choice to see what it means. **Withdraw** can add a limit: withdraw
-  instead once it is pressured, depleted or broken. **Withdraw to** picks
-  where on the map; without a place, it withdraws to the safest one it
-  finds.
+  probe, attack, prepare, stay in reserve, commit or withdraw. The panel
+  says what the one you choose means. **Withdraw** can add a limit:
+  withdraw instead once its strength falls to pressured or depleted. A
+  broken unit always withdraws. **Withdraw to** picks where on the map;
+  without a place, it withdraws to the safest one it finds.
 - **Take at least** makes a move deliberate: it takes at least that
   long. **Intent** says what the order is for, in your words.
 
-Press **Send order**, or Enter. The panel says when the server takes the
-order, under a name such as `N1-3`, and the log says what the unit does.
-When the server refuses an order, the panel and the log say why.
+Press **Send order**, or Enter. The panel says when the server took the
+order, and under what name, such as `N1-3`, and the log says what the unit
+does. When the server refuses an order, the panel and the log say why.
 
 An order replaces the unit's last one, with its instruction for contact,
 so each new order starts from the instruction the unit has. An order for
 a unit in contact starts as **Hold**: the unit holds where it stands, and
-its instruction applies at once. That is how you answer a contact. Any
-other order waits until the contact ends, but its instruction still
-applies at once.
+its instruction counts from the next exchange. That is how you answer a
+contact. Any other order waits until the contact ends, but its instruction
+counts from the next exchange too.
 
 ![The orders panel at the foot of the map, writing an order for NATO's 1st platoon: a yellow dashed line from the platoon through a place to pass to where it goes, an orange ring where it would withdraw to, and alerts down the top left for a contact, objectives the enemy took, and one more](../docs/images/client-orders.jpg)
 
@@ -112,10 +114,10 @@ applies at once.
 Alerts down the top left of the map point out what needs you:
 
 - **Contact**: your units in a contact with no instruction for it. Each
-  needs one by the time the alert gives, when the next exchange comes;
-  without one, it gets the default response at each exchange. The alert
-  lasts until every unit in it has an instruction or is out of the
-  contact.
+  needs one by the time the alert gives, when the next exchange comes, and
+  the alert counts down to it; without one, it gets the default response
+  at each exchange. The alert lasts until every unit in it has an
+  instruction or is out of the contact.
 - **Order came back**: an order the unit could not carry out, such as a
   move to a place it cannot reach.
 - **Objective lost**, **taken** or **contested**.
@@ -128,21 +130,31 @@ while the client's window is not in front, the taskbar or dock flashes.
 
 | To | Do this |
 |---|---|
-| Pan | Drag with any mouse button, or use the arrow keys |
+| Pan | Drag with the left or the middle mouse button, or use the arrow keys |
 | Zoom | Turn the mouse wheel, or pinch a touchpad: the point under the pointer stays put. `+` and `-` zoom on the middle of the screen. |
 | See the whole map again | Press `Home` |
-| See what a marker or a unit is | Point at it |
+| See what a marker or a unit is | Point at it, or at a unit in the list |
 | Pick a unit | Click it on the map, or in the list on the right |
 | See a unit close up | Double-click it in the list |
 | Move the picked unit | Right-click the map where it should go |
 | Add a place to pass on the way | Shift + right-click |
 | Send the order | Press Enter, or **Send order** |
 | Start the order again | Press Esc |
+| Take the whole screen, or give it back | Press F11 or Alt + Enter, or Ctrl + Cmd + F on macOS |
+| Make the text bigger or smaller | Ctrl with `+` or `-`, or Cmd on macOS. With `0`, it follows the screen again. |
 
 The bottom left shows a scale bar and the grid reference under the
 pointer, to 10 m, such as `FE 5374 9773`.
 
 ![The client zoomed in on the centre of Sejny, at about a metre a pixel: streets, buildings, the river Marycha, objectives, and the name, kind and grid reference of the county office under the pointer](../docs/images/client-map-town.jpg)
+
+### Text size and full screen
+
+The text, and everything else over the map, is as big as your system sets
+its screen's scale: a screen at 150% shows the client at 150%.
+**Display**, at the top right, sets another size, from 100% to 300%, as
+far as the window has room for its panels, and takes the whole screen. The
+client keeps both choices on your computer.
 
 ## What a world shows
 
@@ -166,10 +178,14 @@ pointer, to 10 m, such as `FE 5374 9773`.
   does, and grey where nobody does. A ring half blue and half red means
   units of both sides stand on it.
 - Across the top: the world and your seat, the world's clock, the light
-  and the weather, and how the connection stands.
+  and the weather, and how the connection stands. In a world that runs
+  faster than real time, the clock says how fast, and a time still to come
+  also says how long that is for you.
 - Down the right: your side's units, what the picked one is doing, and
   your side's log as it comes. Contact reports are orange; what both
-  sides read is grey-blue.
+  sides read is grey-blue. The buttons over the log show part of it: what
+  it says of the picked unit, contacts, objectives, orders, or sightings
+  of the enemy.
 - Down the top left: the alerts. At the foot of the map, beside the
   list: the orders panel, while one of your units is picked.
 
@@ -220,20 +236,25 @@ scripts/
     describe.gd            what the side knows, in words
     order_draft.gd         the order the player is writing, put into the protocol's form
     alerts.gd              what the player should not miss, picked from the log
+    log_filter.gd          the parts of the log the player can ask for
   ui/
     join_screen.gd         the join screen
     top_bar.gd             the bar across the top
     side_panel.gd          the units, the picked unit and the log, down the right
     orders_panel.gd        the orders panel
     alert_list.gd          the alerts down the top left
+    display_settings.gd    the text's size and full screen, kept on this computer
+    display_menu.gd        the button and menu that set them
     tip.gd                 the panel by the pointer that says what is under it
-    look.gd                the panels' colours
+    look.gd                the panels' text sizes, colours and theme
 shaders/
   ground.gdshader          the land cover shaded by the relief
 tests/
   run_tests.gd             runs the checks
   map_checks.gd            the map, and the main screen
-  world_checks.gd          what the client makes of the server's messages, written in the checks, and the orders and alerts it makes
+  world_checks.gd          what the client makes of the server's messages, and the orders and alerts it makes
+  screen_checks.gd         the text's size, the map's edges, the mouse and the keyboard, and the panels in a made-up world
+  messages.gd              the messages made up for those checks
   live_checks.gd           joining a world a server serves
   strict.gd                makes GDScript's warnings errors, for the checks
 addons/pack_maps/          the editor plugin that puts the maps into each export
@@ -264,8 +285,9 @@ warning fails the checks; Git ignores that file, and you can delete it
 afterwards. The third reads the map, checks what the client works out from
 it against what the Rust side wrote, such as each objective's grid
 reference, checks what it makes of messages in the protocol's form, then
-runs the main screen for a moment, zooms and pans it. It fails if a check
-fails or anything logs an error or a warning.
+runs the main screen for a moment, zooms and pans it, and presses its keys
+and buttons. It fails if a check fails or anything logs an error or a
+warning.
 
 The third also joins a served world when two environment variables name
 one: `OLIVE_DRAB_TEST_SERVER`, its address, and `OLIVE_DRAB_TEST_INVITE`,

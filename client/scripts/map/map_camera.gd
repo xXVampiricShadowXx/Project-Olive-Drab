@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## The view of the map: drag to pan, and zoom with the mouse wheel, from
 ## the whole map down to half a metre a pixel, around the point under the
-## pointer. Zooming glides rather than jumps.
+## pointer. Zooming glides rather than jumps. The view stays on the map,
+## with a little room round its edges.
 ##
-## A press and release that hardly moves is a click on the map, not a
-## drag, and the camera reports it with [signal clicked].
+## The camera reports clicks on the map with [signal clicked]. The left
+## and middle buttons drag the map too, so theirs is a press and release
+## that hardly moves. The right button only clicks, and does so as it
+## goes down, so that a hand still moving the mouse cannot turn the click
+## into a drag.
 class_name MapCamera
 extends Camera2D
 
@@ -23,7 +27,13 @@ const WHEEL_STEP := 1.2
 const GLIDE := 14.0
 ## How far the pointer may move, in screen pixels, for a press and
 ## release to count as a click.
-const CLICK_SLOP_PX := 5.0
+const CLICK_SLOP_PX := 8.0
+## How far past the map's edges the view may go, in screen pixels: room
+## for the grid's labels, and to see that the map ends there.
+const EDGE_ROOM_PX := 48.0
+## How far inside the view, and clear of a panel over it, a point must be
+## to count as showing, in screen pixels.
+const CLEAR_PX := 40.0
 ## How fast the arrow keys pan, in screen pixels a second.
 const KEY_PAN_PX := 700.0
 
@@ -37,11 +47,22 @@ var view_rect := Rect2():
 		view_rect = value
 		_on_resized()
 
-## The zoom the view glides to, and the point under the pointer that
-## stays put while it does: on the plane, and on the screen.
+## A part of the screen that a panel covers, such as the orders panel's,
+## or empty. The view may go further past the map's edges while there is
+## one, so that whatever lies under it can be moved out from there.
+var covered := Rect2():
+	set(value):
+		covered = value
+		if is_inside_tree() and not _gliding:
+			_moved()
+
+## The zoom the view glides to, and the point on the plane it glides
+## around: where that point is on the screen now, and where it goes. While
+## zooming, the point under the pointer stays put.
 var _target_zoom := 1.0
 var _anchor_world := Vector2.ZERO
-var _anchor_screen := Vector2.ZERO
+var _anchor_at := Vector2.ZERO
+var _anchor_to := Vector2.ZERO
 var _gliding := false
 ## The mouse button held down, where it went down, and whether it has
 ## moved far enough to be a drag.
@@ -66,7 +87,7 @@ func show_all() -> void:
 	var z := least_zoom()
 	zoom = Vector2(z, z)
 	_target_zoom = z
-	position = map_size / 2.0 + _offset()
+	position = map_size / 2.0 + _offset(visible_rect())
 	_moved()
 
 
@@ -85,11 +106,29 @@ func visible_rect() -> Rect2:
 	return view_rect.intersection(screen) if view_rect.has_area() else screen
 
 
+## The biggest part of the view that no panel covers: all of it, or what
+## is left beside the covered part, or above or below it.
+func clear_rect() -> Rect2:
+	var view := visible_rect()
+	var over := covered.intersection(view)
+	if not over.has_area():
+		return view
+	var best := Rect2()
+	for part: Rect2 in [
+		Rect2(view.position, Vector2(over.position.x - view.position.x, view.size.y)),
+		Rect2(over.end.x, view.position.y, view.end.x - over.end.x, view.size.y),
+		Rect2(view.position, Vector2(view.size.x, over.position.y - view.position.y)),
+		Rect2(view.position.x, over.end.y, view.size.x, view.end.y - over.end.y),
+	]:
+		if part.get_area() > best.get_area():
+			best = part
+	return best
+
+
 ## How far the camera's point, at the middle of the screen, lies from the
-## point at the middle of the view, on the plane.
-func _offset() -> Vector2:
-	var screen_centre := get_viewport_rect().size / 2.0
-	return (screen_centre - visible_rect().get_center()) / zoom.x
+## point at the middle of a part of the screen, on the plane.
+func _offset(part: Rect2) -> Vector2:
+	return (get_viewport_rect().size / 2.0 - part.get_center()) / zoom.x
 
 
 ## Screen pixels to a metre now.
@@ -110,20 +149,42 @@ func world_to_screen(world: Vector2) -> Vector2:
 ## Zooms by a factor around a point on the screen, gliding there.
 func zoom_at(screen: Vector2, factor: float) -> void:
 	_target_zoom = clampf(_target_zoom * factor, least_zoom(), MOST_PX_PER_M)
-	_anchor_screen = screen
 	_anchor_world = screen_to_world(screen)
+	_anchor_at = screen
+	_anchor_to = screen
 	_gliding = true
 
 
-## Centres the view on a point on the plane, zooming in to at least
-## `px_per_m` screen pixels to a metre.
+## Centres a point on the plane in the part of the view that no panel
+## covers, as far as the map's edges allow, zooming in to at least
+## `least_px_per_m` screen pixels to a metre.
 func centre_on(world: Vector2, least_px_per_m := 0.0) -> void:
 	_gliding = false
 	var z := clampf(maxf(zoom.x, least_px_per_m), least_zoom(), MOST_PX_PER_M)
 	zoom = Vector2(z, z)
 	_target_zoom = z
-	position = world + _offset()
+	position = _kept_on_map(world + _offset(clear_rect()), clear_rect())
 	_moved()
+
+
+## Whether a point on the plane shows, clear of any panel, with room for
+## a unit's symbol round it.
+func shows(world: Vector2) -> bool:
+	var at := world_to_screen(world)
+	return visible_rect().grow(-CLEAR_PX).has_point(at) and not covered.grow(CLEAR_PX).has_point(at)
+
+
+## Glides just far enough to show a point on the plane, clear of any
+## panel. It stays where it is when the point shows already.
+func bring_clear(world: Vector2) -> void:
+	if shows(world):
+		return
+	var room := clear_rect().grow(-CLEAR_PX - 1.0)
+	_target_zoom = zoom.x
+	_anchor_world = world
+	_anchor_at = world_to_screen(world)
+	_anchor_to = _anchor_at.clamp(room.position, room.end)
+	_gliding = true
 
 
 func _process(delta: float) -> void:
@@ -142,9 +203,12 @@ func _process(delta: float) -> void:
 		next = _target_zoom
 		_gliding = false
 	zoom = Vector2(next, next)
-	# Keep the anchor under the same point of the screen.
-	var centre := get_viewport_rect().size / 2.0
-	position = _anchor_world - (_anchor_screen - centre) / next
+	_anchor_at = _anchor_at.lerp(_anchor_to, step)
+	if _anchor_at.distance_to(_anchor_to) < 0.5:
+		_anchor_at = _anchor_to
+	else:
+		_gliding = true
+	position = _anchor_world - (_anchor_at - get_viewport_rect().size / 2.0) / next
 	_moved()
 
 
@@ -160,8 +224,12 @@ func _unhandled_input(event: InputEvent) -> void:
 						steps = -steps
 					zoom_at(button.position, pow(WHEEL_STEP, steps))
 					get_viewport().set_input_as_handled()
-			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE:
+			MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE:
 				_press(button)
+			MOUSE_BUTTON_RIGHT:
+				if button.pressed:
+					clicked.emit(screen_to_world(button.position), button.button_index, button.shift_pressed)
+					get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion and _held != MOUSE_BUTTON_NONE:
 		var motion := event as InputEventMouseMotion
 		if not _dragging and motion.position.distance_to(_pressed_at) > CLICK_SLOP_PX:
@@ -212,13 +280,35 @@ func _press(button: InputEventMouseButton) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## After the view moved or zoomed: keeps the middle of the view on the
-## map, however far it is dragged, moves the view at once, and says so.
+## After the view moved or zoomed: keeps the view on the map, however far
+## it is dragged, moves the view at once, and says so.
 func _moved() -> void:
-	var shift := _offset()
-	position = (position - shift).clamp(Vector2.ZERO, map_size) + shift
+	# While a panel covers part of the view, either the whole view or the
+	# part left clear keeps to the map's edges, whichever asks for less.
+	var whole := _kept_on_map(position, visible_rect())
+	var clear := _kept_on_map(position, clear_rect())
+	for axis in 2:
+		position[axis] = whole[axis] if absf(whole[axis] - position[axis]) < absf(clear[axis] - position[axis]) else clear[axis]
 	force_update_scroll()
 	view_changed.emit()
+
+
+## The camera's place nearest to `wanted` that keeps a part of the view on
+## the map: its edges at most [constant EDGE_ROOM_PX] past the map's.
+## Where the whole map fits in that part, the map stays in it instead.
+func _kept_on_map(wanted: Vector2, part: Rect2) -> Vector2:
+	var shift := _offset(part)
+	var half := part.size / 2.0 / zoom.x
+	var room := Vector2(EDGE_ROOM_PX, EDGE_ROOM_PX) / zoom.x
+	var least := half - room
+	var most := map_size - half + room
+	for axis in 2:
+		if least[axis] > most[axis]:
+			# Smaller than the view: anywhere that keeps it all in sight.
+			var held := least[axis]
+			least[axis] = most[axis]
+			most[axis] = held
+	return (wanted - shift).clamp(least, most) + shift
 
 
 func _on_resized() -> void:

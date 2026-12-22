@@ -13,17 +13,32 @@ extends RefCounted
 const ACTIONS: Array[String] = ["move", "hold", "observe", "reorganize", "leave"]
 ## The responses to contact, in the order the panel offers them.
 const RESPONSES: Array[String] = ["hold", "probe", "attack", "prepare", "reserve", "commit", "withdraw"]
-## The strengths at which a unit may withdraw instead.
-const WITHDRAW_AT: Array[String] = ["pressured", "depleted", "broken"]
-## What each response means, for the player.
+## The strengths at which the panel offers to have a unit withdraw
+## instead. Once broken, every unit does.
+const WITHDRAW_AT: Array[String] = ["pressured", "depleted"]
+## What each order means, for the player.
+const ACTION_HELP := {
+	"move": "Right-click the map where it should go. Shift + right-click adds a place to pass on the way.",
+	"hold": "Stand where it is, ready to fight.",
+	"observe": "Stand where it is and watch: it sees farther, but doesn't recover.",
+	"reorganize": "Stand where it is and recover: out of contact, it gets readiness and then strength back sooner, but sees only half as far.",
+	"leave": "Leave the map for good, by one of your side's ways.",
+}
+## What each response to contact means, for the player.
 const RESPONSE_HELP := {
-	"hold": "Keep its place: it saves strength, but leaves the enemy the initiative.",
-	"probe": "Press the enemy with part of its strength, to learn or to pressure.",
-	"attack": "Press with all of it, to take ground; it risks strength and readiness.",
-	"prepare": "Stay put and improve the position, which gives the enemy time.",
-	"reserve": "Stay out of the fight while others of its side fight.",
-	"commit": "Join the fight now.",
-	"withdraw": "Get out, to the place given or else the safest one: it gives up the position.",
+	"hold": "Stand its ground. It saves its strength, but leaves the enemy the initiative.",
+	"probe": "Press lightly, to learn exactly where the enemy is at little risk. The move it was making ends.",
+	"attack": "Press with all it has, to wear the enemy down and drive it back, at a risk to its own strength and readiness. It doesn't advance while it fights: its move goes on once the contact is over. Once depleted, it holds instead.",
+	"prepare": "Stand its ground and dig in: each exchange that doesn't drive it back improves its position, to ready and then fortified.",
+	"reserve": "Stay out of the fight while others of its side fight it. On its own, it holds.",
+	"commit": "Join the fight with all it has, as in an attack. Once depleted, it holds instead.",
+	"withdraw": "Get away at the next exchange, to the place you pick or else a safe one it finds. An enemy that presses it with a clear edge can stop it.",
+}
+## What the strength at which a unit withdraws means, for the player.
+const WITHDRAW_AT_HELP := {
+	"": "Once broken, three steps below fresh, it withdraws whatever it was told.",
+	"pressured": "Once it is down to pressured, one step below fresh, it withdraws instead.",
+	"depleted": "Once it is down to depleted, two steps below fresh, it withdraws instead.",
 }
 
 ## The unit's id.

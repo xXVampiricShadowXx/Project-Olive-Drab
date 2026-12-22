@@ -68,6 +68,8 @@ const FORD := Color("#2f78c4")
 const GRID := Color(0.12, 0.16, 0.27, 0.55)
 const GRID_SQUARE_EDGE := Color(0.12, 0.16, 0.27, 0.8)
 const GRID_LABEL := Color("#1f2a44")
+## The line round the map, where it ends.
+const MAP_EDGE := Color("#c8d0b8")
 
 ## Objectives by tier, and protected sites: fill and ink. Protected
 ## sites are violet, since blue and red mark the two sides in a world.

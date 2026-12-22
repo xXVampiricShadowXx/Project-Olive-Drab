@@ -15,9 +15,10 @@ extends RefCounted
 
 const SERVER := "OLIVE_DRAB_TEST_SERVER"
 const INVITE := "OLIVE_DRAB_TEST_INVITE"
-## The seats file the main screen keeps in these checks, which they
-## remove.
+## The seats file and the display settings the main screen keeps in these
+## checks, which they remove.
 const SEATS := "user://check-live-seats.cfg"
+const DISPLAY := "user://check-live-display.cfg"
 
 var check: Callable
 
@@ -159,10 +160,11 @@ func _by_label(reports: Array) -> Dictionary:
 ## The main screen takes the seat with its token, and shows the world:
 ## its units in the list, its log, and its objectives' holders.
 func _check_main_screen(tree: SceneTree, address: String, token: String, state: WorldState) -> void:
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SEATS))
+	_forget_files()
 	tree.root.size = Vector2i(1600, 900)
 	var main: Node = (load("res://main.tscn") as PackedScene).instantiate()
 	main.set("seat_store_path", SEATS)
+	main.set("display_path", DISPLAY)
 	tree.root.add_child(main)
 	await tree.process_frame
 	main.call("join_with_token", address, token, "Checks")
@@ -194,7 +196,12 @@ func _check_main_screen(tree: SceneTree, address: String, token: String, state: 
 	check.call(not main.call("playing") and (main.get_node("Screen/JoinScreen") as JoinScreen).visible, "leaving goes back to the join screen")
 	main.queue_free()
 	await tree.process_frame
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SEATS))
+	_forget_files()
+
+
+func _forget_files() -> void:
+	for path: String in [SEATS, DISPLAY]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 ## The picked unit is given an order from the orders panel: a right-click

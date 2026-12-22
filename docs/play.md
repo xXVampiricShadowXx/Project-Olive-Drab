@@ -95,6 +95,10 @@ as the **Server**, which means your own computer, then the **Invite
 code**, and **Your name** if you like, and press **Join**. The map fills
 with your side's units and what it knows of the enemy.
 
+If the text is too small or too big, **Display** sets its size, and takes
+the whole screen if you like. `F11` or Alt + Enter takes the whole screen
+too, and gives it back.
+
 A code works once. The client keeps the seat it took, so next time the
 join screen lists it: **Take it again** joins at once.
 
@@ -107,8 +111,9 @@ you from Lithuania to the east and from Poland to the west. At 22:00
 the day ends. A side that then holds every primary objective, with none
 of them contested, wins.
 
-- **Look around.** Drag to move the map, and turn the mouse wheel to
-  zoom. `Home` shows the whole map. Point at anything to see what it is.
+- **Look around.** Drag with the left mouse button to move the map, and
+  turn the mouse wheel to zoom. `Home` shows the whole map. Point at
+  anything to see what it is.
 - **Your units** are the blue symbols. Click one, on the map or in the
   list on the right, to pick it and open the orders panel.
 - **Move** a unit: right-click where it should go. Shift + right-click
@@ -117,15 +122,18 @@ of them contested, wins.
   it is, or **Leave** the map.
 - **Say what it does on contact**, in the panel, before it meets the
   enemy: hold, probe, attack, prepare, stay in reserve, commit or
-  withdraw. Point at a choice to see what it means.
+  withdraw. The panel says what the one you choose means.
 - **Answer contacts.** When your units meet the enemy without an
   instruction for it, an alert at the top left says which units need one,
-  and by when. Press **Show**, pick a response in the orders panel, and
-  send it. A unit without one fights on the default response.
+  and counts down to when. Press **Show**, pick a response in the orders
+  panel, and send it. A unit without one fights on the default response.
 - **The enemy** is the red diamonds: your side's reports of what it has
   seen, which fade as they get old.
 - **Objectives** are blue where you hold them and red where the enemy
   does. Alerts tell you when one is lost, taken or contested.
+- **The log**, down the right, has everything your side has to say. The
+  buttons over it show part of it, such as the contacts, or what it says
+  of the unit you picked.
 
 The
 [client's guide](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/blob/main/client/README.md#give-orders)

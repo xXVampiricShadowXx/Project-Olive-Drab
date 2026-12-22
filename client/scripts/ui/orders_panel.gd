@@ -13,7 +13,7 @@ extends PanelContainer
 ## sending it with [method sent].
 signal send_requested(order: Dictionary)
 
-const WIDTH := 470.0
+const WIDTH := 540.0
 ## The longest a deliberate move may be made to take, in minutes.
 const MOST_MINUTES := 24 * 60
 ## What each action's button says.
@@ -38,7 +38,11 @@ var _minutes_label: Label
 var _minutes: SpinBox
 var _purpose: LineEdit
 var _response: OptionButton
+## What the response chosen means, and when it withdraws instead.
+var _response_help: Label
+var _withdraw_label: Label
 var _withdraw_at: OptionButton
+var _withdraw_row: HBoxContainer
 var _withdraw_to: Label
 var _pick: Button
 var _clear_withdraw: Button
@@ -48,7 +52,7 @@ var _send: Button
 ## the draft that was sent.
 var _waiting := {}
 ## The last word on each unit's orders, to show when it is picked again:
-## `text`, and whether it is an `error`.
+## its `text` and `colour`.
 var _answers := {}
 
 
@@ -62,17 +66,17 @@ func _ready() -> void:
 	grow_horizontal = GROW_DIRECTION_BEGIN
 	grow_vertical = GROW_DIRECTION_BEGIN
 	keep_clear_of(10.0)
+	theme = Look.theme()
 	add_theme_stylebox_override("panel", Look.panel(12.0))
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 7)
+	column.add_theme_constant_override("separation", 8)
 	add_child(column)
-	_title = Look.heading("", 16)
+	_title = Look.heading("")
 	column.add_child(_title)
-	_note = Look.label("", 14, Look.DIM)
-	_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note = Look.paragraph("", Look.BODY, Look.DIM)
 	column.add_child(_note)
 	_body = VBoxContainer.new()
-	_body.add_theme_constant_override("separation", 7)
+	_body.add_theme_constant_override("separation", 8)
 	column.add_child(_body)
 
 	var buttons := HBoxContainer.new()
@@ -81,66 +85,57 @@ func _ready() -> void:
 	var group := ButtonGroup.new()
 	group.allow_unpress = false
 	for action: String in OrderDraft.ACTIONS:
-		var button := Button.new()
-		button.text = ACTION_NAMES[action]
+		var button := Look.button(ACTION_NAMES[action], OrderDraft.ACTION_HELP[action])
 		button.toggle_mode = true
 		button.button_group = group
-		button.focus_mode = FOCUS_NONE
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
 		button.pressed.connect(_on_action.bind(action))
 		buttons.add_child(button)
 		_actions[action] = button
-	(_actions.move as Button).tooltip_text = "Right-click the map where it should go. Shift + right-click adds a place to pass on the way."
-	(_actions.hold as Button).tooltip_text = "Stand where it is, ready to fight."
-	(_actions.observe as Button).tooltip_text = "Stand where it is, watching: it sees farther, but does not recover."
-	(_actions.reorganize as Button).tooltip_text = "Stand where it is and recover: it gets readiness and strength back sooner, but sees only half as far."
-	(_actions.leave as Button).tooltip_text = "Leave the map for good, by one of your side's ways."
 
+	_hint = Look.paragraph("", Look.SMALL, Look.DIM)
+	_body.add_child(_hint)
 	_leave_row = _row(_body, "Leave by")
 	_ways = _option([])
 	_ways.item_selected.connect(_on_way)
 	_leave_row.add_child(_ways)
-
-	_summary = Look.label("", 14)
-	_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_summary = Look.paragraph()
 	_body.add_child(_summary)
-	_hint = Look.label("", 13, Look.DIM)
-	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_body.add_child(_hint)
+	_body.add_child(HSeparator.new())
 
-	var contact := GridContainer.new()
-	contact.columns = 4
-	contact.add_theme_constant_override("h_separation", 8)
-	_body.add_child(contact)
-	contact.add_child(_label("On contact"))
+	var contact := _row(_body, "On contact")
 	var responses: Array[String] = ["No instruction"]
 	for response: String in OrderDraft.RESPONSES:
 		responses.append(Describe.sentence(Describe.response(response)))
 	_response = _option(responses)
-	_response.tooltip_text = "What it does when it meets the enemy. Without an instruction, it gets the default response at each exchange."
+	_response.tooltip_text = "What it does when it meets the enemy."
 	for i in OrderDraft.RESPONSES.size():
 		_response.set_item_tooltip(i + 1, OrderDraft.RESPONSE_HELP[OrderDraft.RESPONSES[i]])
 	_response.item_selected.connect(_on_response)
 	contact.add_child(_response)
-	contact.add_child(_label("Withdraw", 0.0))
-	var strengths: Array[String] = ["no limit"]
+	_withdraw_label = _label("Withdraw", 0.0)
+	contact.add_child(_withdraw_label)
+	var strengths: Array[String] = ["only if broken"]
 	for strength: String in OrderDraft.WITHDRAW_AT:
 		strengths.append("when %s" % strength)
 	_withdraw_at = _option(strengths)
-	_withdraw_at.tooltip_text = "Withdraw instead once its strength falls this far. With no limit, it withdraws only if its response is to withdraw."
+	_withdraw_at.tooltip_text = "Withdraw instead once its strength falls this far."
 	_withdraw_at.item_selected.connect(_on_withdraw_at)
 	contact.add_child(_withdraw_at)
+	_response_help = Look.paragraph("", Look.SMALL, Look.DIM)
+	_body.add_child(_response_help)
 
-	var where := _row(_body, "Withdraw to")
-	_withdraw_to = Look.label("", 14)
+	_withdraw_row = _row(_body, "Withdraw to")
+	_withdraw_to = Look.label()
 	_withdraw_to.size_flags_horizontal = SIZE_EXPAND_FILL
-	where.add_child(_withdraw_to)
-	_pick = _button("Pick on map", "Then click the map where it withdraws to.")
+	_withdraw_row.add_child(_withdraw_to)
+	_pick = Look.button("Pick on map", "Then click the map where it withdraws to.")
 	_pick.pressed.connect(_on_pick)
-	where.add_child(_pick)
-	_clear_withdraw = _button("Clear", "Let it withdraw to the safest place it finds.")
+	_withdraw_row.add_child(_pick)
+	_clear_withdraw = Look.button("Clear", "Let it withdraw to the safest place it finds.")
 	_clear_withdraw.pressed.connect(_on_clear_withdraw)
-	where.add_child(_clear_withdraw)
+	_withdraw_row.add_child(_clear_withdraw)
+	_body.add_child(HSeparator.new())
 
 	var pace := HBoxContainer.new()
 	pace.add_theme_constant_override("separation", 8)
@@ -165,12 +160,14 @@ func _ready() -> void:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
 	_body.add_child(foot)
-	_status = Look.label("", 14, Look.DIM)
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status = Look.paragraph()
 	_status.size_flags_horizontal = SIZE_EXPAND_FILL
+	_status.size_flags_vertical = SIZE_SHRINK_CENTER
 	foot.add_child(_status)
-	_send = _button("Send order", "Send the order to the server. Enter sends it too.")
-	_send.custom_minimum_size.x = 120.0
+	_send = Look.button("Send order", "Send the order to the server.")
+	_send.custom_minimum_size.x = 130.0
+	_send.size_flags_vertical = SIZE_SHRINK_END
+	Look.make_main(_send)
 	_send.pressed.connect(send)
 	foot.add_child(_send)
 	hide()
@@ -217,7 +214,8 @@ func refresh() -> void:
 	var note := ""
 	match str(own.get("status", "")):
 		"coming":
-			note = "It comes onto the map at %s, and can take orders once it is there." % WorldState.time_text(float(own.get("arrives", 0)))
+			var comes := WorldState.clock_text(float(own.get("arrives", 0)), state.now(Time.get_ticks_msec()), false)
+			note = "It comes onto the map at %s, and can take orders once it is there." % comes
 		"left":
 			note = "It has left the map."
 	_note.text = note
@@ -271,10 +269,10 @@ func send() -> void:
 ## 0 when it could not go.
 func sent(reference: int) -> void:
 	if reference == 0:
-		_answers[draft.unit] = {"text": "Not sent: the seat is not held just now. The client is taking it again.", "error": true}
+		_answers[draft.unit] = {"text": "Not sent: the seat is not held just now. The client is taking it again.", "colour": Look.ERROR}
 	else:
 		_waiting[reference] = draft
-		_answers[draft.unit] = {"text": "Sent. Waiting for the server…", "error": false}
+		_answers[draft.unit] = {"text": "Sent. Waiting for the server…", "colour": Look.DIM}
 	_fill()
 
 
@@ -288,7 +286,8 @@ func take_answer(reference: int, taken: bool, text: String) -> String:
 	_waiting.erase(reference)
 	var unit := sent_draft.unit
 	if taken:
-		_answers[unit] = {"text": "Order %s taken." % text, "error": false}
+		var at := WorldState.time_text(state.now(Time.get_ticks_msec()), true).get_slice(" ", 1)
+		_answers[unit] = {"text": "Order %s taken at %s." % [text, at], "colour": Look.GOOD}
 		if draft == sent_draft:
 			# The next order starts from the instruction this one gave.
 			draft = OrderDraft.for_unit(state.unit(unit))
@@ -298,7 +297,7 @@ func take_answer(reference: int, taken: bool, text: String) -> String:
 			draft.withdraw_to = sent_draft.withdraw_to
 			draft.withdraw_to_grid = sent_draft.withdraw_to_grid
 	else:
-		_answers[unit] = {"text": "Refused: %s." % Describe.sentence(text), "error": true}
+		_answers[unit] = {"text": "Refused: %s." % Describe.sentence(text), "colour": Look.ERROR}
 	_fill()
 	return unit
 
@@ -332,33 +331,54 @@ func _fill() -> void:
 		_purpose.text = draft.purpose
 	_response.select(OrderDraft.RESPONSES.find(draft.response) + 1)
 	_withdraw_at.select(OrderDraft.WITHDRAW_AT.find(draft.withdraw_at) + 1)
+	# A limit goes with a response that fights on; a place to withdraw to,
+	# with any.
 	var instructed := draft.response != ""
-	_withdraw_at.disabled = not instructed
-	_pick.disabled = not instructed
-	_clear_withdraw.disabled = not (instructed and draft.has_withdraw_to)
+	var fights := instructed and draft.response != "withdraw"
+	_withdraw_label.visible = fights
+	_withdraw_at.visible = fights
+	_response_help.text = _response_help_text()
+	_withdraw_row.visible = instructed
+	_clear_withdraw.visible = draft.has_withdraw_to
 	_withdraw_to.text = "the safest place it finds"
 	if draft.has_withdraw_to:
 		_withdraw_to.text = draft.withdraw_to_grid
 		if _withdraw_to.text == "":
 			_withdraw_to.text = GridRef.of(frame, draft.withdraw_to.x, draft.withdraw_to.y)
-	_summary.text = "\n".join(_summary_lines())
 	var missing := draft.missing(frame)
+	_summary.text = "\n".join(_summary_lines())
+	_summary.visible = _summary.text != ""
 	_send.disabled = missing != ""
 	_hint.text = _hint_text(missing)
-	var answer: Dictionary = _answers.get(draft.unit, {})
-	_status.text = str(answer.get("text", ""))
-	_status.add_theme_color_override("font_color", Look.ERROR if answer.get("error", false) else Look.DIM)
+	# What came of the last order, or else how to send this one.
+	var answer: Dictionary = _answers.get(draft.unit, {"text": "" if missing != "" else "Enter sends it too.", "colour": Look.DIM})
+	_status.text = answer.text
+	_status.add_theme_color_override("font_color", answer.colour)
 
 
-## The order in words, and the move it would cut short.
+## What the response chosen means, and when it withdraws instead.
+func _response_help_text() -> String:
+	if draft.response == "":
+		return "Without an instruction, it holds at each exchange, or withdraws if it is depleted, or shaken and outnumbered."
+	var text: String = OrderDraft.RESPONSE_HELP[draft.response]
+	if draft.response != "withdraw":
+		text += " " + OrderDraft.WITHDRAW_AT_HELP.get(draft.withdraw_at, OrderDraft.WITHDRAW_AT_HELP[""])
+	return text
+
+
+## Where the order sends the unit, once the player has said, and the move
+## it would cut short. The rest of the order the controls show.
 func _summary_lines() -> PackedStringArray:
-	var lines := draft.describe(frame)
+	var lines := PackedStringArray()
+	if draft.moves() and draft.missing(frame) == "":
+		lines.append(draft.describe(frame)[0])
 	var route: Dictionary = state.unit(draft.unit).get("route", {})
-	if not route.is_empty() and draft.action != "":
-		lines.insert(1, "This replaces its move to %s." % (route.get("to", {}) as Dictionary).get("grid", ""))
+	if draft.action != "" and not route.is_empty():
+		lines.append("This replaces its move to %s." % (route.get("to", {}) as Dictionary).get("grid", ""))
 	return lines
 
 
+## What the order still needs, or what the player can do with it now.
 func _hint_text(missing: String) -> String:
 	if picking_withdraw:
 		return "Click the map where it withdraws to. Esc stops."
@@ -366,11 +386,11 @@ func _hint_text(missing: String) -> String:
 		return missing
 	if state.unit(draft.unit).has("contact"):
 		if draft.action == "hold":
-			return "In contact, it holds where it stands, and its instruction applies at once."
-		return "In contact, this order waits for the contact to end; its instruction applies at once."
+			return "In contact, it stands where it is now, and its instruction counts from the next exchange."
+		return "In contact, this waits until the contact is over. Its instruction counts from the next exchange."
 	if draft.action == "move":
-		return "Right-click to move it elsewhere; shift + right-click adds a place to pass."
-	return "Enter sends the order."
+		return "Right-click to move it elsewhere. Shift + right-click adds a place to pass."
+	return OrderDraft.ACTION_HELP[draft.action]
 
 
 func _fill_ways() -> void:
@@ -379,8 +399,7 @@ func _fill_ways() -> void:
 		_ways.add_item(str(way.get("name", "")))
 	var leave := _actions.leave as Button
 	leave.disabled = _ways.item_count == 0
-	if leave.disabled:
-		leave.tooltip_text = "Your side has no ways off this map."
+	leave.tooltip_text = "Your side has no ways off this map." if leave.disabled else OrderDraft.ACTION_HELP.leave
 
 
 func _way_index(way: String) -> int:
@@ -415,13 +434,13 @@ func _on_minutes(value: float) -> void:
 
 func _on_purpose(text: String) -> void:
 	draft.purpose = text
-	_summary.text = "\n".join(_summary_lines())
 
 
 func _on_response(index: int) -> void:
 	draft.response = "" if index == 0 else OrderDraft.RESPONSES[index - 1]
-	if draft.response == "":
+	if draft.response in ["", "withdraw"]:
 		draft.withdraw_at = ""
+	if draft.response == "":
 		draft.clear_withdraw_to()
 	_fill()
 
@@ -466,8 +485,8 @@ func _row(parent: Container, title: String) -> HBoxContainer:
 
 ## A field's name, as wide as the others down the left unless `width` is
 ## 0.
-func _label(title: String, width := 92.0) -> Label:
-	var label := Look.label(title, 14)
+func _label(title: String, width := 100.0) -> Label:
+	var label := Look.label(title)
 	label.custom_minimum_size.x = width
 	return label
 
@@ -475,15 +494,10 @@ func _label(title: String, width := 92.0) -> Label:
 func _option(items: Array[String]) -> OptionButton:
 	var option := OptionButton.new()
 	option.focus_mode = FOCUS_NONE
+	# The options in a row share its width, whatever they say.
+	option.fit_to_longest_item = false
+	option.clip_text = true
 	option.size_flags_horizontal = SIZE_EXPAND_FILL
 	for item in items:
 		option.add_item(item)
 	return option
-
-
-func _button(text: String, tip: String) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.tooltip_text = tip
-	button.focus_mode = FOCUS_NONE
-	return button

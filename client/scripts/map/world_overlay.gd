@@ -16,6 +16,8 @@ const HOVER_PX := 14.0
 const SURENESS := {"confirmed": 1.0, "reported": 0.85, "suspected": 0.6, "none": 0.3}
 ## The least size of a report's square on the screen for it to be drawn.
 const SQUARE_FROM_PX := 8.0
+## The size of a unit's id beside it.
+const LABEL_SIZE := 15
 
 var map: MapData
 var camera: MapCamera
@@ -24,15 +26,25 @@ var state: WorldState
 ## The id of the unit the player picked, or empty.
 var selected := ""
 ## What is under the pointer: a `unit` by its id or an `enemy` report by
-## its label, or empty.
+## its label, or empty. A unit counts too while its row in the side
+## panel's list is.
 var hovered := {}
 ## The panel where the player writes orders, whose order this draws.
 var orders: OrdersPanel
+## The panel that lists the side's units.
+var side_panel: SidePanel
+## Draws the tip by the pointer, over the panels.
+var _tip: Control
 
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_preset(PRESET_FULL_RECT)
+	_tip = Control.new()
+	_tip.mouse_filter = MOUSE_FILTER_IGNORE
+	_tip.z_index = 1
+	_tip.draw.connect(_draw_tip)
+	add_child(_tip)
 
 
 func setup(map_data: MapData, map_camera: MapCamera, overlay: MapOverlay) -> void:
@@ -47,6 +59,7 @@ func show_world(world_state: WorldState) -> void:
 	selected = ""
 	hovered = {}
 	queue_redraw()
+	_tip.queue_redraw()
 
 
 ## The id of the unit drawn under a point of the screen, or empty.
@@ -73,7 +86,10 @@ func _process(_delta: float) -> void:
 	if not _showing():
 		return
 	hovered = _thing_at(map_overlay.pointer, _now())
+	if side_panel != null and side_panel.pointed != "":
+		hovered = {"unit": side_panel.pointed}
 	queue_redraw()
+	_tip.queue_redraw()
 
 
 func _draw() -> void:
@@ -87,14 +103,20 @@ func _draw() -> void:
 	_draw_draft(t, font)
 	_draw_enemies(font, area)
 	_draw_units(t, font, area)
+
+
+## Says what is under the pointer, beside it.
+func _draw_tip() -> void:
+	if not _showing():
+		return
 	var lines := PackedStringArray()
 	if hovered.has("unit"):
-		lines = Describe.unit(state, map.frame, state.unit(hovered.unit), t)
+		lines = Describe.unit(state, map.frame, state.unit(hovered.unit), _now())
 	elif hovered.has("enemy"):
-		lines = Describe.enemy(state.enemy(hovered.enemy))
+		lines = Describe.enemy(state.enemy(hovered.enemy), _now())
 	elif not map_overlay.hovered.is_empty():
 		lines = map_overlay.describe(map_overlay.hovered)
-	Tip.draw(self, font, map_overlay.pointer, area, lines)
+	Tip.draw(_tip, get_theme_default_font(), map_overlay.pointer, camera.visible_rect(), lines)
 
 
 func _screen_of(x: float, y: float) -> Vector2:
@@ -171,8 +193,8 @@ func _draw_draft(t: float, font: Font) -> void:
 		draw_line(at - Vector2(4, -4), at + Vector2(4, -4), MapStyle.IN_CONTACT, 2.0, true)
 		var origin := at + Vector2(10.0, 5.0)
 		var said := "%s withdraws here" % draft.unit
-		draw_string_outline(font, origin, said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(1, 1, 1, 0.85))
-		draw_string(font, origin, said, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, MapStyle.IN_CONTACT.darkened(0.3))
+		draw_string_outline(font, origin, said, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, 4, Color(1, 1, 1, 0.85))
+		draw_string(font, origin, said, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, MapStyle.IN_CONTACT.darkened(0.3))
 
 
 func _draw_enemies(font: Font, area: Rect2) -> void:
@@ -213,8 +235,8 @@ func _draw_units(t: float, font: Font, area: Rect2) -> void:
 		if status == "coming" and own.has("arrives"):
 			label += " " + WorldState.time_text(float(own.arrives)).get_slice(" ", 1)
 		var origin := Vector2(box.end.x + 4.0, at.y + 5.0)
-		draw_string_outline(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(1, 1, 1, 0.85 * alpha))
-		draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.05, 0.1, 0.25, alpha))
+		draw_string_outline(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, 4, Color(1, 1, 1, 0.85 * alpha))
+		draw_string(font, origin, label, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, Color(0.05, 0.1, 0.25, alpha))
 
 
 ## What is drawn under a point of the screen: a unit first, the last

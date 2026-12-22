@@ -9,21 +9,24 @@
 ## Drag to pan; zoom with the mouse wheel, a touchpad's pinch, or + and
 ## -; Home shows the whole map again. Pointing at anything says what it
 ## is, and clicking a unit picks it. The orders panel gives the picked
-## unit an order, and right-clicking the map moves it there.
+## unit an order, and right-clicking the map moves it there. F11 or
+## Alt + Enter takes the whole screen, and Ctrl with + or - makes the
+## text bigger or smaller.
 ##
 ## Started with `-- --server ADDRESS --invite CODE`, and `--name NAME`
 ## if wanted, it joins that world at once.
 extends Node2D
 
-## Where the seats this player took are kept. Checks keep theirs apart.
+## Where the seats this player took are kept, and the display's settings.
+## Checks keep theirs apart.
 var seat_store_path := SeatStore.PATH
+var display_path := DisplaySettings.PATH
 
 var _map: MapData
 var _store: SeatStore
+var _display: DisplaySettings
 var _playing := false
 var _alerts := Alerts.new()
-## What the alerts on show say, to redraw them only when it changes.
-var _alerts_shown: Array = []
 
 @onready var _view: MapView = $MapView
 @onready var _camera: MapCamera = $MapCamera
@@ -39,6 +42,10 @@ var _alerts_shown: Array = []
 
 
 func _ready() -> void:
+	_display = DisplaySettings.new(display_path)
+	_display.apply_to(get_window())
+	_top_bar.display.settings = _display
+	_join_screen.display.settings = _display
 	_map = MapData.find("")
 	if _map.error != "":
 		_top_bar.hide()
@@ -54,10 +61,13 @@ func _ready() -> void:
 	_overlay.setup(_map, _camera)
 	_world_overlay.setup(_map, _camera, _overlay)
 	_world_overlay.orders = _orders
+	_world_overlay.side_panel = _side_panel
 	_orders.keep_clear_of(_overlay.corner_height() + 6.0)
+	_orders.resized.connect(_on_orders_moved)
+	_orders.visibility_changed.connect(_on_orders_moved)
 	_camera.view_changed.connect(_on_view_changed)
 	_camera.clicked.connect(_on_map_clicked)
-	get_viewport().size_changed.connect(_fit_view)
+	get_viewport().size_changed.connect(_on_screen_resized)
 	_store = SeatStore.new(seat_store_path)
 	_session.store = _store
 	_session.status_changed.connect(_on_status)
@@ -108,6 +118,38 @@ func playing() -> bool:
 ## The alerts, for checks.
 func alerts() -> Alerts:
 	return _alerts
+
+
+## The display's settings, for checks.
+func display() -> DisplaySettings:
+	return _display
+
+
+## The keys that change the display. They work whatever else has the
+## keyboard, and go no further: Alt + Enter must not send an order.
+func _input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return
+	# Ctrl with Alt is AltGr on Windows, which types.
+	var with_command := key.is_command_or_control_pressed() and not key.alt_pressed
+	match key.keycode:
+		KEY_F11:
+			_display.toggle_full_screen()
+		KEY_ENTER, KEY_KP_ENTER when key.alt_pressed:
+			_display.toggle_full_screen()
+		KEY_F when key.ctrl_pressed and key.meta_pressed:
+			# macOS's own keys for it.
+			_display.toggle_full_screen()
+		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD when with_command:
+			_display.step(true)
+		KEY_MINUS, KEY_KP_SUBTRACT when with_command:
+			_display.step(false)
+		KEY_0, KEY_KP_0 when with_command:
+			_display.pick(0.0)
+		_:
+			return
+	get_viewport().set_input_as_handled()
 
 
 func _join_from_command_line() -> void:
@@ -224,7 +266,7 @@ func _on_map_clicked(point: Vector2, button: MouseButton, shift: bool) -> void:
 		return
 	match button:
 		MOUSE_BUTTON_LEFT:
-			_select(_world_overlay.unit_at(_camera.world_to_screen(point)))
+			_on_unit_picked(_world_overlay.unit_at(_camera.world_to_screen(point)))
 		MOUSE_BUTTON_RIGHT:
 			if on_map:
 				_orders.place(place, shift)
@@ -251,15 +293,8 @@ func _on_order_answered(reference: int, taken: bool, text: String) -> void:
 		_side_panel.note("Your order for %s was refused: %s." % [unit, text], Look.ERROR)
 
 
-## Shows the alerts again, if what they say changed.
 func _show_alerts() -> void:
-	var said := []
-	for alert: Dictionary in _alerts.items:
-		said.append([alert.key, Alerts.title(alert), Alerts.text(alert)])
-	if said == _alerts_shown:
-		return
-	_alerts_shown = said
-	_alert_list.show_alerts(_alerts.items)
+	_alert_list.show_alerts(_session.state, _alerts.items)
 
 
 func _on_alert_shown(alert: Dictionary) -> void:
@@ -284,11 +319,16 @@ func _ask_attention() -> void:
 		DisplayServer.window_request_attention()
 
 
+## The player picked a unit, or none with an empty id: it shows, clear of
+## the orders panel that opens for it.
 func _on_unit_picked(id: String) -> void:
 	_select(id)
-	var at := _unit_point(id)
-	if not _camera.visible_rect().has_point(_camera.world_to_screen(at)):
-		_camera.centre_on(at)
+	if id == "":
+		return
+	# The panel takes its size in the frame after it opens.
+	await get_tree().process_frame
+	if _playing and _side_panel.selected == id:
+		_camera.bring_clear(_unit_point(id))
 
 
 func _on_unit_shown(id: String) -> void:
@@ -314,6 +354,17 @@ func _map_mismatch(state: WorldState) -> String:
 				% world_map
 			)
 	return ""
+
+
+func _on_screen_resized() -> void:
+	_fit_view()
+	_on_orders_moved()
+
+
+## The orders panel came, went or changed its size: the map can be moved
+## out from under it.
+func _on_orders_moved() -> void:
+	_camera.covered = _orders.get_global_rect() if _orders.visible else Rect2()
 
 
 ## Keeps the map's middle in the part of the screen the panels leave.

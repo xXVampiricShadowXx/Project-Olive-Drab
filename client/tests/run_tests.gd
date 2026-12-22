@@ -7,14 +7,15 @@
 ##
 ## They read the map and check what the client works out from it against
 ## what the Rust side wrote, check what the client makes of the server's
-## messages, then run the main screen, zoom and pan it. With a world
-## served to them, they join it too: see tests/live_checks.gd. They exit
-## with 1 when a check fails or anything logs an error or a warning, and
-## with 0 otherwise.
+## messages, then run the main screen, zoom and pan it, and press its keys
+## and buttons. With a world served to them, they join it too: see
+## tests/live_checks.gd. They exit with 1 when a check fails or anything
+## logs an error or a warning, and with 0 otherwise.
 extends SceneTree
 
 const MapChecks := preload("res://tests/map_checks.gd")
 const WorldChecks := preload("res://tests/world_checks.gd")
+const ScreenChecks := preload("res://tests/screen_checks.gd")
 const LiveChecks := preload("res://tests/live_checks.gd")
 
 
@@ -77,8 +78,12 @@ func _initialize() -> void:
 	world_checks.run()
 	await world_checks.check_unreachable(self)
 	await world_checks.check_orders_panel(self)
+	var screen_checks := ScreenChecks.new(check)
+	screen_checks.run()
+	await screen_checks.check_camera(self)
 	if map.error == "":
 		await map_checks.check_main_screen(self)
+		await screen_checks.check_world_screen(self, map)
 	var live := LiveChecks.new(check)
 	if live.wanted():
 		_time_limit = LIVE_TIME_LIMIT

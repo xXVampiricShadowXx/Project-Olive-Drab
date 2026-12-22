@@ -17,9 +17,9 @@ extends RefCounted
 ## `unit` to pick, or a `place`, `{x, y}` in metres.
 ##
 ## A contact's alert has its `contact` number, the `units` still waiting
-## for an instruction, the `deadline` its last report gave, as people read
-## it, and `defaulted`, the units that have since fought an exchange on
-## the default response. A returned order's alert has the `order`, its
+## for an instruction, the `deadline` its last report gave, in world
+## seconds, and `defaulted`, the units that have since fought an exchange
+## on the default response. A returned order's alert has the `order`, its
 ## `unit` and the `reason`; an objective's alert has the `objective` and
 ## its `holder`, `contested` and `taken_from`.
 var items: Array[Dictionary] = []
@@ -109,8 +109,8 @@ static func title(alert: Dictionary) -> String:
 	return ""
 
 
-## What an alert says, in a sentence or two.
-static func text(alert: Dictionary) -> String:
+## What an alert says at the world's time `now`, in a sentence or two.
+static func text(alert: Dictionary, state: WorldState, now: float) -> String:
 	match str(alert.get("kind", "")):
 		"contact":
 			var waiting: Array[String] = []
@@ -123,7 +123,11 @@ static func text(alert: Dictionary) -> String:
 			var parts := PackedStringArray()
 			if not waiting.is_empty():
 				var verb := "needs" if waiting.size() == 1 else "need"
-				parts.append("%s %s an instruction by %s." % [listed(waiting), verb, alert.deadline])
+				var deadline: float = alert.deadline
+				parts.append(
+					"%s %s an instruction by %s, %s."
+					% [listed(waiting), verb, WorldState.clock_text(deadline, now), state.until_text(deadline, now)]
+				)
 			if not fought.is_empty():
 				var verbs := ["has", "fights"] if fought.size() == 1 else ["have", "fight"]
 				parts.append("%s %s no instruction, and %s on the default response." % [listed(fought), verbs[0], verbs[1]])
@@ -156,7 +160,7 @@ func _take_report(state: WorldState, event: Dictionary) -> bool:
 			"kind": "contact",
 			"contact": contact,
 			"units": waiting,
-			"deadline": str(event.get("next_exchange", "")),
+			"deadline": WorldState.read_time(str(event.get("next_exchange", ""))),
 			"defaulted": [],
 			"unit": waiting[0],
 		}

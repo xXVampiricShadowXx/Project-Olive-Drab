@@ -48,18 +48,21 @@ static func unit(state: WorldState, frame: Dictionary, own: Dictionary, t: float
 	)
 	match str(own.get("status", "")):
 		"coming":
-			lines.append("Comes onto the map at %s" % WorldState.time_text(float(own.get("arrives", 0))))
+			var comes := float(own.get("arrives", 0))
+			lines.append("Comes onto the map at %s, %s" % [WorldState.clock_text(comes, t, false), state.until_text(comes, t)])
 			return lines
 		"left":
 			var left: Dictionary = own.get("left", {})
-			lines.append("Left the map at %s, by %s" % [WorldState.time_text(float(left.get("at", 0))), left.get("way", "")])
+			lines.append("Left the map at %s, by %s" % [WorldState.clock_text(float(left.get("at", 0)), t), left.get("way", "")])
 			return lines
 	var at := state.place_of(own, t)
 	lines.append("%s at %s" % [sentence(str(own.get("posture", ""))), GridRef.of(frame, at.x, at.y)])
 	var route: Dictionary = own.get("route", {})
 	if not route.is_empty():
 		var to: Dictionary = route.get("to", {})
-		lines.append("Going to %s, there at %s" % [to.get("grid", ""), WorldState.time_text(float(route.get("arrives", 0)))])
+		var there := float(route.get("arrives", 0))
+		lines.append("Going to %s" % to.get("grid", ""))
+		lines.append("There at %s, %s" % [WorldState.clock_text(there, t), state.until_text(there, t)])
 	if own.has("contact"):
 		lines.append("In contact (contact %d)" % int(own.contact))
 	var instruction := on_contact(own.get("on_contact", {}))
@@ -92,21 +95,24 @@ static func response(said: String) -> String:
 	return "stay in reserve" if said == "reserve" else said
 
 
-## A report of the enemy, in a few lines: what was seen and when, how far
-## to trust it now, and where.
-static func enemy(report: Dictionary) -> PackedStringArray:
+## A report of the enemy at the time `t`, in a few lines: what was seen,
+## when and how long ago, how far to trust it now, and where.
+static func enemy(report: Dictionary, t: float) -> PackedStringArray:
 	var lines := PackedStringArray([sentence(str(report.get("label", "enemy")))])
+	var seen := float(report.get("reported", 0))
 	lines.append(
 		"%s at %s, %s"
 		% [
 			sentence(str(report.get("sight", ""))),
-			WorldState.time_text(float(report.get("reported", 0)), true),
+			WorldState.clock_text(seen, t),
 			"moving" if report.get("moving", false) else "not moving",
 		]
 	)
 	var now := str(report.get("now", ""))
-	lines.append("Now %s" % ("too old to go by" if now == "none" else now))
-	lines.append("In the %d m square at %s" % [int(report.get("square_m", 0)), report.get("grid", "")])
+	var trust := "too old to go by" if now == "none" else now
 	if report.get("in_view", false):
-		lines.append("In view")
+		lines.append("In view now")
+	else:
+		lines.append("%s old: now %s" % [WorldState.span_text(t - seen), trust])
+	lines.append("In the %d m square at %s" % [int(report.get("square_m", 0)), report.get("grid", "")])
 	return lines

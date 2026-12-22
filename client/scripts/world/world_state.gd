@@ -190,6 +190,55 @@ static func time_text(t: float, seconds := false) -> String:
 	return text
 
 
+## A world time as a clock shows it beside the time `now`: `08:30:15` on
+## the same day, and `D2 08:30:15` on another.
+static func clock_text(t: float, now_t: float, seconds := true) -> String:
+	var text := time_text(t, seconds)
+	return text.get_slice(" ", 1) if floori(t / 86400.0) == floori(now_t / 86400.0) else text
+
+
+## A time the server wrote, `D1 08:30` or `D1 08:30:15`, in seconds since
+## 00:00 on Day 1, or -1 if it is not one.
+static func read_time(text: String) -> float:
+	var day := text.get_slice(" ", 0)
+	var parts := text.get_slice(" ", 1).split(":")
+	if not text.begins_with("D") or not day.substr(1).is_valid_int() or parts.size() < 2:
+		return -1.0
+	var t := (int(day.substr(1)) - 1) * 86400 + int(parts[0]) * 3600 + int(parts[1]) * 60
+	return float(t + (int(parts[2]) if parts.size() > 2 else 0))
+
+
+## How long a time is, as people say it: `42 s`, `6 min 20 s`, `27 min`
+## or `1 h 05 min`. It gives seconds under ten minutes only.
+static func span_text(seconds: float) -> String:
+	var whole := maxi(0, roundi(seconds))
+	if whole < 60:
+		return "%d s" % whole
+	@warning_ignore("integer_division")
+	var minutes := whole / 60
+	if whole < 600:
+		return "%d min %02d s" % [minutes, whole % 60] if whole % 60 > 0 else "%d min" % minutes
+	if whole < 3600:
+		return "%d min" % minutes
+	@warning_ignore("integer_division")
+	return "%d h %02d min" % [minutes / 60, minutes % 60]
+
+
+## How long until a world time, as people say it: `in 6 min 20 s`, or
+## `now` once it has come. In a world that runs at another speed than
+## real time, it says how long that is for the player too: `in 6 min
+## 20 s (14 s for you)`.
+func until_text(t: float, now_t: float) -> String:
+	var left := t - now_t
+	if left < 0.5:
+		return "now"
+	var text := "in %s" % span_text(left)
+	var speed := float(world.get("speed", 1))
+	if speed > 0.0 and speed != 1.0:
+		text += " (%s for you)" % span_text(left / speed)
+	return text
+
+
 ## The holder of an objective, from the seat's side: `own`, `enemy`, or
 ## empty when nobody holds it; and whether it is contested.
 func hold_of(index: int) -> Dictionary:
