@@ -17,6 +17,7 @@ and the milestones.
 **[Download the public playtest](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/releases)** for Windows, macOS or Linux.
 No account is needed. Press **F8** to mark a moment, then open
 **[Feedback](docs/play.md#send-playtest-feedback)** to report it privately.
+If you can't reach the map, [report a launch problem or crash](https://olive-drab-playtest.steelyquail256.chatgpt.site/).
 
 ![The engine's replay of a day in Sejny: NATO and Russian units on the map, their routes, and a count of who holds the town's objectives](docs/images/sejny-day-replay.jpg)
 

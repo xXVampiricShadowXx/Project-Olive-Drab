@@ -168,6 +168,11 @@ If delivery fails, retry or use **Copy report** and save the text before
 leaving the world. The [public issue form](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/new?template=playtest_finding.yml)
 is also available if you want to discuss an observation publicly.
 
+If the game won't start, you can't join a world or the client crashes,
+use the [private web form](https://olive-drab-playtest.steelyquail256.chatgpt.site/).
+It needs no account. If you have the game folder, paste the first line
+of `SOURCE.txt` into **Game build** so the team can try the same version.
+
 ## Stop, and come back
 
 The world never pauses. Press **Leave**, or close the client, whenever you

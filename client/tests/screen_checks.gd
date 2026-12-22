@@ -695,6 +695,10 @@ func _check_the_end(main: Node, session: Session, snapshot: Dictionary) -> void:
 	var result := feedback._payload()
 	check.call(feedback.visible and result.kind == "result" and not feedback._send.disabled, "result alone needs no typing")
 	check.call(result.result.primary == 1 and result.result.points == 4 and not result.has("note") and not result.has("marks"), "the score alone has no notes or marks")
+	feedback._id = feedback._result_id
+	feedback._busy(true)
+	feedback._answer(HTTPRequest.RESULT_SUCCESS, 202, [], JSON.stringify({"received": feedback._id}).to_utf8_buffer())
+	check.call(feedback._shared and feedback._send.disabled and feedback._note.text.begins_with("A draft"), "acknowledging the result prevents a repeat and keeps a separate draft")
 	_press_key(KEY_ESCAPE)
 	check.call(card.visible and not feedback.visible, "closing feedback leaves the summary open")
 	var wanted := PackedStringArray([
@@ -771,6 +775,7 @@ func _check_feedback(main: Node) -> void:
 		await _settle()
 		var bounds := _tree.root.get_visible_rect().grow(0.5)
 		check.call(bounds.encloses(panel._closed.get_global_rect()) and bounds.encloses(panel._send.get_global_rect()), "feedback fits at %s, %s" % [bounds, panel._send.get_global_rect()])
+		check.call(panel._scroll.get_global_rect().grow(0.5).encloses(panel._include.get_global_rect()), "the context checkbox shows whole at %s" % bounds)
 		check.call(bounds.encloses(_button(bar, "Leave").get_global_rect()), "the top bar still fits at %s" % bounds)
 	await _use_window(Vector2i(2560, 1440))
 	display.pick(0.0)
@@ -830,6 +835,9 @@ func _check_feedback(main: Node) -> void:
 	check.call(panel._marks.size() == 3 and panel._marks[0].at == 123 and panel._result_id == receipt, "the last three marks and receipt survive a return")
 	panel.join((main.get_node("Session") as Session).state, false, "")
 	check.call(panel._marks.is_empty() and panel._result_id != receipt, "a different session starts fresh")
+	panel.open()
+	panel._note.text = "A draft to keep separate from the result."
+	panel.hide()
 	Tools.clear(folder)
 
 

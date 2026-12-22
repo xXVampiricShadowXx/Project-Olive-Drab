@@ -78,6 +78,8 @@ func _ready() -> void:
 		_tabs.append(button)
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	_scroll.follow_focus = true
+	get_viewport().size_changed.connect(_fit)
 	column.add_child(_scroll)
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -96,6 +98,7 @@ func _ready() -> void:
 	body.add_child(_include)
 	body.add_child(_info)
 	column.add_child(Look.paragraph("Private to the POD team on GitHub. Leave names and personal details out. No raw logs, saves, server addresses or credentials are attached.", Look.SMALL, Look.DIM))
+	_status.custom_minimum_size.y = 22
 	column.add_child(_status)
 	var buttons := HBoxContainer.new()
 	column.add_child(buttons)
@@ -206,7 +209,7 @@ func mark(selected: String) -> bool:
 	return true
 
 
-func open(selected := "") -> void:
+func open(selected := "", share_result := false) -> void:
 	if _world == null:
 		return
 	if not _sending:
@@ -219,7 +222,7 @@ func open(selected := "") -> void:
 		_help.text = "Send the result alone, or choose a topic to tell us more." if finished else "The clock keeps running. Press F8 during play to mark a moment for later."
 		_tabs[0].visible = finished
 		var chosen := _kind
-		if chosen == "" or (chosen == "result" and not finished):
+		if chosen == "" or (chosen == "result" and not finished) or (finished and share_result):
 			chosen = "result" if finished else "bug"
 		_choose(chosen)
 	show()
@@ -250,9 +253,17 @@ func _choose(kind: String) -> void:
 		label.text = "What felt out of balance?"
 	_include.visible = kind != "result" and (finding or not _marks.is_empty())
 	_include.text = "Include recent unit actions and log references" if _marks.is_empty() else "Include marked moments (%d) and recent unit actions" % _marks.size()
-	_scroll.custom_minimum_size.y = 360 if finding else 245 if kind != "result" else 110
+	_fit()
 	_scroll.scroll_vertical = 0
 	_refresh()
+
+
+## Keep all three questions and the player's choice about including
+## actions in view at 720p. A taller window can show the details too.
+func _fit() -> void:
+	var room := get_viewport().get_visible_rect().size.y - 300.0
+	var wanted := 540.0 if _kind in PlaytestReport.FINDINGS else 240.0 if _kind != "result" else 84.0
+	_scroll.custom_minimum_size.y = clampf(room, 80.0, wanted)
 
 
 func _payload() -> Dictionary:
@@ -291,7 +302,6 @@ func _refresh() -> void:
 
 func _say(message: String, colour := Look.DIM) -> void:
 	_status.text = message
-	_status.visible = message != ""
 	_status.add_theme_color_override("font_color", colour)
 
 
@@ -357,7 +367,8 @@ func _answer(result: int, code: int, _headers: PackedStringArray, body: PackedBy
 	_save()
 	_busy(false)
 	_previous = ""
-	_clear()
+	if _kind != "result":
+		_clear()
 	_choose("result" if _data.has("result") else "bug")
 	_say("Thank you. Your report is queued for the team (%s)." % _id.left(8), Look.GOOD)
 	if not visible:
@@ -370,7 +381,7 @@ func _failed(code: int) -> void:
 	if code == 429:
 		reason = "Too many reports just now. Try later or copy this report."
 	elif code == 400 or code == 413:
-		reason = "Check the answers for personal details or shorten them and try again."
+		reason = "Remove addresses, codes or links and try again. You can also copy the report."
 	_say(reason, Look.ERROR)
 	if not visible:
 		status_changed.emit("Open Feedback to retry your report.")

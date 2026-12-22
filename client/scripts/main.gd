@@ -120,7 +120,7 @@ func _ready() -> void:
 	_feedback.name = "Feedback"
 	$Screen.add_child(_feedback)
 	_top_bar.feedback_pressed.connect(func() -> void: _feedback.open(_side_panel.selected))
-	_summary.feedback_pressed.connect(_feedback.open)
+	_summary.feedback_pressed.connect(func() -> void: _feedback.open("", true))
 	_feedback.marks_changed.connect(_top_bar.show_marks)
 	_feedback.status_changed.connect(_top_bar.show_status)
 	_feedback.visibility_changed.connect(_on_feedback_visibility)

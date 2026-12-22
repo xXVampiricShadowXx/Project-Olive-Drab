@@ -9,6 +9,7 @@ body:
     attributes:
       value: |
         This issue is public. For a private report, choose **Feedback** on the game map.
+        For a crash or a problem starting the game, use the [private web form](https://olive-drab-playtest.steelyquail256.chatgpt.site/).
         Keep names, addresses, invite codes, tokens, raw saves and logs out of this form.
   - type: input
     id: report
