@@ -497,7 +497,7 @@ mod tests {
         assert!(saved.began().is_some());
         let journal = std::fs::read_to_string(folder.join(JOURNAL_FILE)).expect("a journal");
         let last = journal.lines().last().expect("a line");
-        assert!(last.contains("\"check\""), "{last}");
+        assert!(last.contains("\"check\""), "it ends with no check");
     }
 
     /// How many real seconds a scenario lasts, at a minute of it each.
@@ -536,7 +536,7 @@ mod tests {
         assert!(done.is_ok(), "{said:?}");
         let journal = folder.join(JOURNAL_FILE);
         let text = std::fs::read_to_string(&journal).expect("a journal");
-        assert_eq!(text.lines().count(), 1, "one check: {text}");
+        assert_eq!(text.lines().count(), 1, "one check");
         std::fs::write(&journal, text.replace("\"entries\":", "\"entries\":9")).expect("written");
         let (reason, changed) = failed(args(&folder));
         assert!(changed, "{reason}");
