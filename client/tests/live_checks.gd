@@ -220,7 +220,7 @@ func _compare_routes(said: Dictionary, taken: Dictionary) -> void:
 
 
 ## Asks what an order would do for one of the side's units, a different
-## one each time: to go to an objective, to hold, or to leave the map.
+## one each time: to go to an objective, to stand, or to leave the map.
 func _ask_something(session: Session, turn: int, asked: Dictionary) -> void:
 	var state := session.state
 	var on_map: Array = state.units.filter(func(own: Dictionary) -> bool: return own.get("status") == "on_map")
@@ -229,7 +229,7 @@ func _ask_something(session: Session, turn: int, asked: Dictionary) -> void:
 	var draft := OrderDraft.for_unit(on_map[turn % on_map.size()], state.takes)
 	var ways: Array = state.side.get("ways", [])
 	if turn % 7 == 0:
-		draft.stand("hold")
+		draft.stand(["hold", "observe", "reorganize"][turn % 3])
 	elif turn % 5 == 0 and not ways.is_empty():
 		draft.leave_by(str((ways[turn % ways.size()] as Dictionary).name))
 	else:

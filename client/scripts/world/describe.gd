@@ -226,7 +226,10 @@ static func recovery(state: WorldState, own: Dictionary, t: float) -> String:
 		return ""
 	var steps: Array = expected.get("steps", [])
 	var held_up := str(expected.get("held_up", ""))
+	var ends_first: bool = expected.get("ends_first", false)
 	if steps.is_empty():
+		if ends_first:
+			return "It doesn't recover before the world ends"
 		match held_up:
 			"contact":
 				return "It doesn't recover while in contact"
@@ -254,6 +257,8 @@ static func recovery(state: WorldState, own: Dictionary, t: float) -> String:
 	var text := "Recovers undisturbed: %s" % "; ".join(parts)
 	if held_up == "holding":
 		text += ". Its strength comes back only while it reorganizes"
+	elif ends_first:
+		text += ". The world ends before it recovers more"
 	return text
 
 

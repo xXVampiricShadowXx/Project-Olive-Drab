@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## What an order would do, in words for the player, from the server's
 ## preview of it (docs/reference/protocol.md): the way its unit would go
-## and how long that takes, the enemy it would pass, the objectives it
-## would stand on, and where it would fall back to.
+## and how long that takes, the enemy it would pass, what it would recover
+## where it stands, the objectives it would stand on, and where it would
+## fall back to.
 class_name PreviewWords
 extends RefCounted
 
@@ -31,6 +32,7 @@ static func lines(state: WorldState, draft: OrderDraft, preview: Dictionary, t: 
 		said.append(["It is there already.", Look.TEXT])
 	if preview.has("short_by_m"):
 		said.append(["It can get no nearer: it ends %s short." % Describe.distance(float(preview.short_by_m)), Look.CONTACT])
+	said.append(_recovery(state, draft, preview, t))
 	said.append(_objectives(state, preview))
 	said.append(_fall_back(state, draft, preview, t))
 	return said.filter(func(line: Array) -> bool: return line[0] != "")
@@ -86,6 +88,16 @@ static func _passes(state: WorldState, route: Dictionary) -> String:
 		var square := float(state.enemy(label).get("square_m", 10))
 		near.append("%s (%s)" % [label, Describe.distance(float(passing.get("m", 0)), square)])
 	return "" if near.is_empty() else "It passes near %s, as your side last reported." % Describe.listed(near)
+
+
+## What the unit would recover by the order, and when, or why it would
+## recover nothing.
+static func _recovery(state: WorldState, draft: OrderDraft, preview: Dictionary, t: float) -> Array:
+	var expected: Dictionary = preview.get("recovery", {})
+	if expected.is_empty():
+		return ["", Look.TEXT]
+	var says := Describe.recovery(state, state.unit(draft.unit).merged({"recovery": expected}, true), t)
+	return ["%s." % says, Look.CONTACT if (expected.get("steps", []) as Array).is_empty() else Look.TEXT]
 
 
 ## The objectives the unit would stand on, and whether it could take

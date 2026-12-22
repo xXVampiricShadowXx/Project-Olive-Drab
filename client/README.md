@@ -165,6 +165,8 @@ side knows:
   clock and in your own time;
 - the roads and the ground on its way, and where it would cross water;
 - the enemy units it would pass near, where your side last reported them;
+- for an order to stand, when it would have its readiness and strength
+  back if nothing disturbs it;
 - the objectives it would stand on, and whether it could take them;
 - where it would fall back to from there if it had to, and why there.
 

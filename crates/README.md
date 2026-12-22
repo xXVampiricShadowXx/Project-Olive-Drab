@@ -839,9 +839,10 @@ holds:
   ([plain.rs](sim/src/field/plain.rs));
 - what an order to one of its units would do, when a player asks before
   giving it: the way it would take and how long, the enemy it would pass,
-  and where it would fall back to. The engine works that out as it would
-  carry the order out ([preview.rs](sim/src/field/preview.rs)), but by the
-  side's own reports of the enemy, so it is wrong where they are;
+  what it would recover where it stands, and where it would fall back to.
+  The engine works that out as it would carry the order out
+  ([preview.rs](sim/src/field/preview.rs)), but by the side's own reports
+  of the enemy, so it is wrong where they are;
 - why a unit of its own that was to fall back found nowhere to go, and
   what would become of a move that a contact paused. Both go by the side's
   reports too. The engine decides by where the enemy units in the contact

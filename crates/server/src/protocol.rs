@@ -514,6 +514,9 @@ pub struct Recovery {
     /// recovering the rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_up: Option<HeldUp>,
+    /// Whether the world ends before the next step it would take.
+    #[serde(default)]
+    pub ends_first: bool,
 }
 
 /// A step of recovery: how the unit stands from then on.
@@ -775,6 +778,12 @@ pub struct Preview {
     /// Absent when the question doesn't arise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fall_back: Option<FallBack>,
+    /// For an order to stand, what the unit could count on to recover by
+    /// it. Absent when it has nothing to recover, and while it is in a
+    /// contact that it isn't falling back from, since nobody knows when
+    /// that ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<Recovery>,
 }
 
 /// When an order starts.

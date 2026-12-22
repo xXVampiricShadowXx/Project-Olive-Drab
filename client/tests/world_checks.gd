@@ -579,6 +579,13 @@ func _check_card_words() -> void:
 		Describe.recovery(state, worn, 30000.0).ends_with("Its strength comes back only while it reorganizes"),
 		"and what won't come back by holding: %s" % Describe.recovery(state, worn, 30000.0)
 	)
+	worn.recovery = {"steps": [{"at": 33600, "readiness": "recovering", "strength": "pressured"}], "ends_first": true}
+	check.call(
+		Describe.recovery(state, worn, 30000.0).ends_with("recovering at 09:20, in 1 h 00 min (1 min for you). The world ends before it recovers more"),
+		"and what won't come back in time: %s" % Describe.recovery(state, worn, 30000.0)
+	)
+	worn.recovery = {"steps": [], "ends_first": true}
+	check.call(Describe.recovery(state, worn, 30000.0) == "It doesn't recover before the world ends", "or that nothing does")
 	worn.recovery = {"steps": [], "held_up": "contact"}
 	check.call(Describe.recovery(state, worn, 30000.0) == "It doesn't recover while in contact", "and what keeps it from recovering")
 	check.call(Describe.waiting(state, worn, 30000.0) == "", "a unit with no order waiting says nothing of one")
@@ -935,6 +942,23 @@ func _check_preview_words() -> void:
 	check.call(
 		_previewed(state, draft, here.merged({"comes_back": "it can't get to FE 0003 0004"})) == ["This order would come back: it can't get to FE 0003 0004."],
 		"an order that would come back says why"
+	)
+	# What it gets back where it stands, or why nothing.
+	state.unit("N1").merge({"readiness": "shaken", "strength": "pressured"}, true)
+	draft.stand("hold")
+	var rests := {
+		"steps": [{"at": 31800, "readiness": "recovering", "strength": "pressured"}, {"at": 33600, "readiness": "steady", "strength": "pressured"}],
+		"held_up": "holding",
+	}
+	check.call(
+		_previewed(state, draft, here.merged({"recovery": rests}))
+		== ["Recovers undisturbed: recovering at 08:50, in 30 min (30 s for you); steady at 09:20. Its strength comes back only while it reorganizes."],
+		"an order to stand says what the unit recovers, and when: %s" % [_previewed(state, draft, here.merged({"recovery": rests}))]
+	)
+	draft.stand("observe")
+	check.call(
+		_previewed(state, draft, here.merged({"recovery": {"steps": [], "held_up": "observing"}})) == ["It doesn't recover while it observes."],
+		"or why it recovers nothing"
 	)
 	# In short, for the map.
 	draft.move_to(Vector2(30.0, 40.0))

@@ -30,7 +30,8 @@
 //!
 //! Each step, and the end of reorganizing, is logged for the unit's side.
 //! [`World::recovery`] tells a commander when the steps still to come are
-//! due, or what holds them up.
+//! due, or what holds them up, and a [`super::preview::Preview`] the same
+//! of an order they have yet to give.
 
 use serde::{Deserialize, Serialize};
 
@@ -53,12 +54,24 @@ pub(super) struct Rest {
 /// What a unit that has something to recover can count on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recovery {
-    /// Each step to come while nothing disturbs its rest, in order. A step
-    /// due after the scenario's end never comes.
+    /// Each step to come while nothing disturbs its rest, in order.
     pub steps: Vec<Step>,
     /// What keeps it from recovering or, after the steps, from recovering
     /// the rest.
     pub held_up: Option<HeldUp>,
+    /// Whether the scenario ends before the next step it would take.
+    pub ends_first: bool,
+}
+
+impl Recovery {
+    /// Of a unit that recovers nothing, and why.
+    fn none(held_up: HeldUp) -> Recovery {
+        Recovery {
+            steps: Vec::new(),
+            held_up: Some(held_up),
+            ends_first: false,
+        }
+    }
 }
 
 /// A step of recovery: when it is due, and how the unit stands from then
@@ -131,37 +144,67 @@ impl World {
             .then_some(self.units[unit].stance)
     }
 
+    /// Whether a unit has something to recover that a commander may still
+    /// count on: it is on the map, not both steady and fresh, and the world
+    /// has not ended.
+    fn may_recover(&self, u: &Unit) -> bool {
+        let recovered = u.readiness == Readiness::Steady && u.strength == Strength::Fresh;
+        !recovered && u.on_map() && !self.has_ended()
+    }
+
     /// What a unit can count on to recover, if it has anything to: each
     /// step to come while it rests on undisturbed, and what holds up the
     /// rest. `None` for a unit off the map, or steady and fresh, and for
     /// any once the world has ended.
     pub fn recovery(&self, u: &Unit) -> Option<Recovery> {
-        let (mut readiness, mut strength) = (u.readiness, u.strength);
-        let recovered = readiness == Readiness::Steady && strength == Strength::Fresh;
-        if recovered || !u.on_map() || self.has_ended() {
+        if !self.may_recover(u) {
             return None;
         }
-        let Some(rest) = &u.rest else {
-            let held_up = if u.contact.is_some() {
-                HeldUp::Contact
-            } else if u.is_moving() {
-                HeldUp::Moving
-            } else if u.waiting.is_some() {
-                HeldUp::Waiting
-            } else if u.stance == Stance::Observe {
-                HeldUp::Observing
-            } else {
-                HeldUp::Holding
-            };
-            return Some(Recovery {
-                steps: Vec::new(),
-                held_up: Some(held_up),
-            });
+        if let Some(rest) = &u.rest {
+            return Some(self.steps_to_come(u, rest.stance, rest.due));
+        }
+        let held_up = if u.contact.is_some() {
+            HeldUp::Contact
+        } else if u.is_moving() {
+            HeldUp::Moving
+        } else if u.waiting.is_some() {
+            HeldUp::Waiting
+        } else if u.stance == Stance::Observe {
+            HeldUp::Observing
+        } else {
+            HeldUp::Holding
         };
+        Some(Recovery::none(held_up))
+    }
+
+    /// What a unit could count on to recover if it stood still in `stance`
+    /// from `from` on, out of contact: what [`World::recovery`] says once it
+    /// does. `None` where that says nothing either.
+    pub(super) fn would_recover(&self, u: &Unit, stance: Stance, from: Time) -> Option<Recovery> {
+        if !self.may_recover(u) {
+            return None;
+        }
         let rules = &self.scenario.stats.recovery;
+        let due = match &u.rest {
+            // To go on resting as it does changes nothing.
+            Some(rest) if rest.stance == stance => Some(rest.due),
+            _ => step_minutes(rules, stance, u.readiness, u.strength).map(|m| from.plus_minutes(m)),
+        };
+        Some(match due {
+            Some(due) => self.steps_to_come(u, stance, due),
+            None if stance == Stance::Observe => Recovery::none(HeldUp::Observing),
+            None => Recovery::none(HeldUp::Holding),
+        })
+    }
+
+    /// The steps of recovery to come for a unit that rests in `stance`, the
+    /// next of them at `due`.
+    fn steps_to_come(&self, u: &Unit, stance: Stance, due: Time) -> Recovery {
+        let rules = &self.scenario.stats.recovery;
+        let (mut readiness, mut strength) = (u.readiness, u.strength);
         let mut steps = Vec::new();
-        let mut at = rest.due;
-        loop {
+        let mut next = Some(due);
+        while let Some(at) = next.filter(|&at| at < self.scenario.end) {
             if readiness != Readiness::Steady {
                 readiness = readiness.recovered();
             } else {
@@ -172,15 +215,14 @@ impl World {
                 readiness,
                 strength,
             });
-            match step_minutes(rules, rest.stance, readiness, strength) {
-                Some(minutes) => at = at.plus_minutes(minutes),
-                None => break,
-            }
+            next = step_minutes(rules, stance, readiness, strength).map(|m| at.plus_minutes(m));
         }
-        Some(Recovery {
+        let all_done = next.is_none();
+        Recovery {
             steps,
-            held_up: (strength != Strength::Fresh).then_some(HeldUp::Holding),
-        })
+            held_up: (all_done && strength != Strength::Fresh).then_some(HeldUp::Holding),
+            ends_first: !all_done,
+        }
     }
 
     /// Once everything due at a moment has happened: each unit that now
@@ -342,6 +384,20 @@ mod tests {
         let holding = outlook(&world).expect("something to recover");
         assert_eq!((holding.steps.len(), holding.held_up), (1, None));
         assert_eq!(steps_taken(&mut world), holding.steps);
+    }
+
+    #[test]
+    fn the_outlook_stops_where_the_scenario_ends() {
+        let mut world = worn(Readiness::Steady, Strength::Fresh);
+        world.advance_to(clock::parse("19:00").expect("a time"));
+        world.units[0].readiness = Readiness::Shaken;
+        // The second step would be due as the scenario ends.
+        give(&mut world, ActionKind::Reorganize, None);
+        let some = outlook(&world).expect("something to recover");
+        let times: Vec<String> = some.steps.iter().map(|s| clock::format(s.at)).collect();
+        assert_eq!(times, ["D1 19:30"]);
+        assert_eq!((some.held_up, some.ends_first), (None, true));
+        assert_eq!(steps_taken(&mut world), some.steps);
     }
 
     #[test]

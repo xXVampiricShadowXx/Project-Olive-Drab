@@ -234,6 +234,13 @@ fn a_seat_gets_the_same_messages_whatever_the_enemy_is_called() {
         ] {
             assert!(all.contains(part), "{seat}'s day had no {part}");
         }
+        // A preview may say what the unit would recover, too.
+        assert!(
+            disguised.iter().any(|m| {
+                m.starts_with("{\"type\":\"preview\"") && m.contains("\"recovery\":{\"steps\":[{")
+            }),
+            "{seat} asked for no order that brings something back"
+        );
     }
 }
 
