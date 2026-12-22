@@ -5,22 +5,24 @@
 //! everything about the enemy that a side cannot know changed: the
 //! enemy's unit names and callsigns, its orders' names and purposes, its
 //! ways and its side's name, and orders the enemy gives where nobody sees.
-//! A seat's messages must come out the same, byte for byte. Anything
-//! that let the hidden part through would change them.
+//! A seat's messages must come out the same, byte for byte, and so must
+//! the previews it asks for. Anything that let the hidden part through
+//! would change them.
 
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::{SEED, rename, scenario};
-use olive_drab_server::protocol::{Status, ToClient, Update, View};
+use olive_drab_server::protocol::{Preview, Status, ToClient, Update, View};
 use olive_drab_server::view::Feed;
 use olive_drab_sim::clock::{self, Time};
-use olive_drab_sim::field::scenario::{ActionKind, OnContactText, OrderText};
+use olive_drab_sim::field::scenario::{ActionKind, AfterContact, OnContactText, OrderText};
 use olive_drab_sim::field::world::Event;
 use olive_drab_sim::field::{Scenario, World};
 use olive_drab_sim::orders::Response;
 use olive_drab_sim::units::Side;
+use olive_drab_terrain::DM_PER_M;
 
 /// What renamed the enemy, in all its new names.
 const TAG: &str = "Kestrel";
@@ -45,10 +47,45 @@ fn given(time: &str, side: Side, unit: &str, action: ActionKind) -> Given {
     }
 }
 
+/// How often a seat asks for previews: every four hours of world time.
+const ASKS_EVERY: u32 = 4 * 3600;
+
+/// What a seat hears when it asks what each of its units would do with two
+/// orders: to move 700 m towards the middle of the map, and to hold.
+fn previews(world: &World, side: Side) -> Vec<ToClient> {
+    let (width, height) = world.scenario().terrain.frame().size_dm();
+    let mut out = Vec::new();
+    for unit in View::of(world, side).units {
+        let nearer = |at: f64, size: i32| {
+            let at = (at * f64::from(DM_PER_M)).round() as i32;
+            at + (size / 2 - at).signum() * 500 * DM_PER_M
+        };
+        let mut move_in = OrderText::new(&unit.id, ActionKind::Move);
+        let to = [nearer(unit.at.x, width), nearer(unit.at.y, height)];
+        move_in.to = Some(world.grid(to));
+        let hold = OrderText::new(&unit.id, ActionKind::Hold);
+        for order in [move_in, hold] {
+            let reference = out.len() as u64;
+            out.push(match world.draft(side, order) {
+                Ok(draft) => ToClient::Preview {
+                    reference,
+                    preview: Box::new(Preview::of(&draft)),
+                },
+                Err(e) => ToClient::PreviewRefused {
+                    reference,
+                    reason: e.to_string(),
+                },
+            });
+        }
+    }
+    out
+}
+
 /// Plays a world to its end, as a server would for a seat of `side`,
 /// and returns every message the seat gets, as JSON: a snapshot at the
 /// start, then an update each `every` seconds of world time and after
-/// each order given, whenever anything changed.
+/// each order given, whenever anything changed, and the previews it asks
+/// for now and then.
 fn messages(scenario: Scenario, side: Side, every: u32, orders: &[Given]) -> Vec<String> {
     let mut world = World::from_scenario(scenario);
     let mut feed = Feed::new(side);
@@ -72,6 +109,9 @@ fn messages(scenario: Scenario, side: Side, every: u32, orders: &[Given]) -> Vec
         world.advance_to(t);
         if let Some(u) = feed.update(&world) {
             out.push(json(ToClient::Update(Box::new(u))));
+        }
+        if t.seconds_since(world.start()).is_multiple_of(ASKS_EVERY) {
+            out.extend(previews(&world, side).into_iter().map(json));
         }
     }
     out
@@ -110,8 +150,8 @@ fn assert_same(seat: Side, a: &[String], b: &[String]) {
 }
 
 /// Orders the commanders give during the Sejny day, on top of its
-/// script: an instruction for contact, a move, observing and
-/// reorganizing, from both sides.
+/// script: instructions for contact and for after it, moves, observing
+/// and reorganizing, from both sides.
 fn day_orders() -> Vec<Given> {
     let mut orders = vec![
         given("D1 08:20", Side::Russia, "R3", ActionKind::Hold),
@@ -126,7 +166,15 @@ fn day_orders() -> Vec<Given> {
     });
     let mut moving = given("D1 10:30", Side::Nato, "N4", ActionKind::Move);
     moving.order.to = Some("FE 5290 9620".into());
+    moving.order.after_contact = Some(AfterContact::Wait);
     orders.push(moving);
+    // This one meets the enemy on its way.
+    let mut meeting = given("D1 11:30", Side::Nato, "N7", ActionKind::Move);
+    meeting.order.to = Some("FE 5742 9788".into());
+    orders.push(meeting);
+    let mut going_on = given("D1 09:15", Side::Russia, "R1", ActionKind::Instruct);
+    going_on.order.after_contact = Some(AfterContact::GoOn);
+    orders.push(going_on);
     orders.sort_by_key(|g| g.at);
     orders
 }
@@ -158,14 +206,22 @@ fn a_seat_gets_the_same_messages_whatever_the_enemy_is_called() {
         };
         assert!(all.contains(own), "{seat} got no {own}");
         // The day had a side's contacts in it, with an exchange fought
-        // and a unit near one, orders that waited, units that recovered
-        // and units on objectives: none of it told the seat a name.
+        // and a unit near one, orders that waited, with what would become
+        // of them, moves that a contact held up, units that recovered,
+        // that stood on objectives or that found no way out, and previews
+        // of moves past reported enemies and of where a unit would fall
+        // back to: none of it told the seat a name.
         for part in [
             "\"contacts\":[{",
             "\"next_exchange\":",
             "\"last\":{",
             "\"near\":[{",
             "\"waiting\":{",
+            "\"outlook\":{",
+            "\"interrupted\":{",
+            "\"passes\":[{",
+            "\"fall_back\":{",
+            "\"no_way_out\":",
             "\"recovery\":{\"steps\":[{",
             "\"units\":[{\"unit\":",
             "\"source\":\"contact ",
@@ -326,6 +382,7 @@ fn a_seat_gets_its_own_log_numbered_in_order() {
         let log = match message {
             ToClient::Snapshot(s) => s.log,
             ToClient::Update(u) => u.log,
+            ToClient::Preview { .. } | ToClient::PreviewRefused { .. } => continue,
             other => panic!("{other:?}"),
         };
         for e in log {

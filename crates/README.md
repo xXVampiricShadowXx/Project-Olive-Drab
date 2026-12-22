@@ -68,10 +68,13 @@ crates/
         route.rs           finding a route, and how long it takes
         sight.rs           who sees whom (J2 on the map)
         picture.rs         each side's reports and picture of the enemy
-        contact.rs         contacts, exchanges and falling back (J1, J6)
+        contact.rs         contacts and exchanges (J1)
+        retreat.rs         where a unit falls back to, and why it finds nowhere (J6)
+        resume.rs          what becomes of a move that a contact held up
         control.rs         objectives, who holds them, and the result (C1 to C5)
         recovery.rs        readiness and strength coming back out of contact (S13)
         situation.rs       a side's open contacts, and what its units wait to do
+        preview.rs         what an order would do, before it is given
         scenario.rs        reading a scenario on a terrain map, and the ways on and off it
         world.rs           orders, moving units, coming and going, and looking about
         log.rs             the event log, and who may see each entry
@@ -426,6 +429,10 @@ and posture, and the contact it is still in.
   route that keeps away from the enemy. With nowhere to go, a unit that
   withdraws stays, and one that gives ground loses a strength step
   instead.
+- A contact pauses the moves of its units. Once it is over, a unit goes
+  on with its move unless enemy units are near the rest of its way (S9),
+  or its order says what it does: `after_contact` has it go on whatever
+  is near, or wait for its next order. The log says which, and why.
 - A contact ends once no two of its units have been engaged for a
   minute, and not while one of them is still falling back. A moment out
   of sight does not end the fight. Units out of each other's reach do
@@ -636,15 +643,19 @@ nato N4 hold on contact hold withdraw at depleted withdraw to FE 5300 9800
 nato N3 observe on contact withdraw
 nato N5 reorganize
 nato N6 leave road 653 west, toward Suwałki
+nato N2 move FE 5371 9758 after contact wait
+nato N1 instruct on contact withdraw
 ```
 
 `hold`, `observe` and `reorganize` keep the unit where it is. Observing,
 it sees farther; reorganizing, it gets back its readiness sooner, then
 its strength, but sees less far (see
 [Watching and recovery placeholders](#watching-and-recovery-placeholders)).
-An order can go on with `via REF`, `taking MINUTES`, `on contact
-RESPONSE`, then `withdraw at STRENGTH` and `withdraw to REF`, `as NAME`
-and `purpose TEXT`: the fields of a scenario's order (see
+`instruct` changes only what the unit does on and after contact: it goes
+on with what it is doing. An order can go on with `via REF`, `taking
+MINUTES`, `on contact RESPONSE`, then `withdraw at STRENGTH` and
+`withdraw to REF`, `after contact go on` or `after contact wait`, `as
+NAME` and `purpose TEXT`: the fields of a scenario's order (see
 [Write a scenario](#write-a-scenario)). A line of JSON, such as
 `{"side":"nato","order":{"unit":"N1","action":"hold"}}`, works too.
 `units` lists the units now, `help` says all this, and `quit` stops the
@@ -779,7 +790,18 @@ holds:
   unseen changes nothing here before the next exchange, when each side is
   told whom its units fought;
 - the public log entries and its own, numbered in its own log, so that
-  the numbers say nothing of the entries it doesn't get.
+  the numbers say nothing of the entries it doesn't get;
+- what an order to one of its units would do, when a player asks before
+  giving it: the way it would take and how long, the enemy it would pass,
+  and where it would fall back to. The engine works that out as it would
+  carry the order out ([preview.rs](sim/src/field/preview.rs)), but by the
+  side's own reports of the enemy, so it is wrong where they are;
+- why a unit of its own that was to fall back found nowhere to go, and
+  what would become of a move that a contact paused. Both go by the side's
+  reports too. The engine decides by where the enemy units in the contact
+  really are, so a unit can stay though by its side's reports there was a
+  way out. Then the side is told no more than that the enemy is not where
+  its reports put it.
 
 Nothing else reaches a seat: not the enemy's units, names, callsigns,
 orders or ways, not who saw whom, not the dice's seed, and not the
@@ -810,15 +832,18 @@ test gives orders to an enemy unit that the side never sees, at odd
 seconds, and checks that the side's messages don't change. A third has
 that unit set off at an odd second, unseen, while the world is quiet,
 and checks that the side's reports of the enemy it does see come at the
-same seconds. Three more check that a side is told what the types of its
-own units can do and nothing of any other type, that its log is numbered
-in order, and that a fresh snapshot agrees with the updates before it. In
-the engine, [situation.rs](sim/src/field/situation.rs) checks that a side
-learns of an enemy unit that joins a contact unseen only at the next
-exchange, and [world.rs](sim/src/field/world.rs) that whatever happens at
-odd seconds, reports and contacts come on the beat, and that two
-enemy units first seen together, or two contacts opened together, come
-in the scenario's order only about half the time, over 40 seeds.
+same seconds. In all three, the seat also asks every four hours what a
+move and an order to hold would do for each of its units, and must get
+the same answers. Three more check that a side is told what the types of
+its own units can do and nothing of any other type, that its log is
+numbered in order, and that a fresh snapshot agrees with the updates
+before it. In the engine, [situation.rs](sim/src/field/situation.rs)
+checks that a side learns of an enemy unit that joins a contact unseen
+only at the next exchange, and [world.rs](sim/src/field/world.rs) that
+whatever happens at odd seconds, reports and contacts come on the beat,
+and that two enemy units first seen together, or two contacts opened
+together, come in the scenario's order only about half the time, over 40
+seeds.
 
 Over the network, in [crates/server/tests/gate.rs](server/tests/gate.rs),
 two bots play the Sejny day against each other, one on each side, at an
@@ -912,12 +937,14 @@ stands `at` a grid reference. An order's `action` is `move`, with `to`,
 optional `via` points and `at_least_minutes`, or `hold`, `observe` or
 `reorganize`, which stop the unit where it is: a unit that observes sees
 farther, and one that reorganizes gets back its readiness and strength
-out of contact. Its `on_contact` instruction takes a grid reference as
-`withdraw_to`. Units see and fight each other, by the response windows
-in `timing` and the band, consequences and default responses in
-`judgment`, with dice from the `seed`. A scenario that says
-`contact = false` tests movement alone and needs none of the three, as
-in the [Sejny movement script](../data/scenarios/sejny-movement.toml).
+out of contact. An order to `instruct` only changes the unit's
+instructions, `on_contact` and `after_contact`. The `on_contact`
+instruction takes a grid reference as `withdraw_to`. Units see and fight
+each other, by the response windows in `timing` and the band,
+consequences and default responses in `judgment`, with dice from the
+`seed`. A scenario that says `contact = false` tests movement alone and
+needs none of the three, as in the
+[Sejny movement script](../data/scenarios/sejny-movement.toml).
 
 On a terrain map, each side may also list its **ways** on and off the
 map, as `[[sides.nato.ways]]` tables, each with a `name` and either `at`,
@@ -947,7 +974,7 @@ bar mark when.
 |---|---|
 | `at` | When the order arrives, such as `"12:00"`. |
 | `unit` | The unit's id. |
-| `action` | `move`, `prepare`, `observe` or `hold`. On a terrain map, `move`, `hold`, `observe`, `reorganize` or `leave`. |
+| `action` | `move`, `prepare`, `observe` or `hold`. On a terrain map, `move`, `hold`, `observe`, `reorganize`, `leave` or `instruct`. |
 | `to`, `route` | For a move: where to, and every sector entered on the way. Without a route, the engine takes the fastest one. |
 | `unknown_route` | `true` adds the 30 minutes for an unknown route. |
 | `at_least_minutes` | A slower, deliberate move that takes at least this long. |
@@ -955,6 +982,7 @@ bar mark when.
 | `by` | For `leave`, on a terrain map: the name of one of the side's ways. |
 | `on_arrival` | `hold` or `prepare` once the move ends. |
 | `on_contact` | The standing instruction: a `response` (`hold`, `probe`, `attack`, `prepare`, `reserve`, `commit` or `withdraw`), and optionally `withdraw_at`, a strength such as `"depleted"`, and `withdraw_to`, a sector, or a grid reference on a terrain map. |
+| `after_contact` | On a terrain map, for `move`, `leave` or `instruct`: what becomes of a move that a contact pauses. `go_on` has it go on once the contact is over, and `wait` has the unit wait for its next order. Without it, the engine decides (S9). |
 | `purpose` | The commander's intent, in words. |
 | `id` | Optional. Without it, orders are numbered per unit: `N1-1`, `N1-2`. |
 
@@ -1070,7 +1098,7 @@ format it does not know.
 |---|---|
 | [Timing](../docs/reference/prototype/timing.md): the scenario clock, the movement aid, action times, conditions | [clock.rs](sim/src/clock.rs), [movement.rs](sim/src/movement.rs), [world.rs](sim/src/world.rs) |
 | [Map and terrain](../docs/reference/prototype/map-and-terrain.md): sectors, terrain, the river, control pairs | [map.rs](sim/src/map.rs) |
-| [Contact and combat](../docs/reference/prototype/contact-and-combat.md): triggers, response windows, the resolution sequence, consequences, reports | [contact.rs](sim/src/contact.rs), [observe.rs](sim/src/observe.rs), [dice.rs](sim/src/dice.rs), [judgment.rs](sim/src/judgment.rs); on a terrain map [field/contact.rs](sim/src/field/contact.rs), [field/sight.rs](sim/src/field/sight.rs), [field/picture.rs](sim/src/field/picture.rs) |
+| [Contact and combat](../docs/reference/prototype/contact-and-combat.md): triggers, response windows, the resolution sequence, consequences, reports | [contact.rs](sim/src/contact.rs), [observe.rs](sim/src/observe.rs), [dice.rs](sim/src/dice.rs), [judgment.rs](sim/src/judgment.rs); on a terrain map [field/contact.rs](sim/src/field/contact.rs), [field/retreat.rs](sim/src/field/retreat.rs), [field/resume.rs](sim/src/field/resume.rs), [field/sight.rs](sim/src/field/sight.rs), [field/picture.rs](sim/src/field/picture.rs) |
 | [Control and victory](../docs/reference/prototype/control-and-victory.md): control pairs, town control, the result | [control.rs](sim/src/control.rs), [world.rs](sim/src/world.rs); on a terrain map, objectives in their place, [field/control.rs](sim/src/field/control.rs) |
 | [Scenario](../docs/reference/prototype/scenario.md): sides, units, starting zones | [scenario.rs](sim/src/scenario.rs), [brackenford-day1.toml](../data/scenarios/brackenford-day1.toml) |
 
@@ -1148,15 +1176,17 @@ sector" in J4 means that the ground the two units cover touches.
 |---|---|---|
 | J1 on the map | When units are in contact | A contact opens when the ground two enemy units cover touches, closer than half their two footprints added up (close contact, 15-minute window), or when an armed unit sees an enemy at "reported" or better within its weapons' reach (routine, 30 minutes). A side whose picture put none of the enemy's units in it within 1 km of where they are, at "suspected" or better, is caught by surprise. Two units stay engaged while their two footprints added up still reach from one to the other, or while one sees the other within its weapons' reach at "suspected" or better. A contact ends once no two of its units have been engaged for a minute (S9), and not while one of them is still falling back. Broken units never start or hold a contact. |
 | J2 on the map | Who sees whom, and how sure | A unit sees an enemy no farther than its sight distance, times the enemy's size, times its cover (1 in the open, 0.2 among trees, 0.3 among buildings), times 0.5 if it stands still, times the weather's sight. Nothing on the map may block the line from the watcher's eyes to the top of the enemy. Within a third of that distance the sighting is confirmed, within two thirds reported, and beyond that suspected. A unit fighting in the watcher's contact counts as moving. A report gives the enemy's place to 10 m when confirmed, 100 m when reported and 1 km when suspected, and ages as on the sector map. |
-| J6 on the map | Where a unit falls back to | About 500 m away from the enemy: to the place its instruction names, if its side knows of no enemy within 500 m of it and the way there keeps clear of the enemy; otherwise back the way it came, if it has come at least 250 m; otherwise to the best of 16 places around it, one every 22.5 degrees, preferring the end among trees or buildings, then nearest a unit of its own side that stands farther from the enemy, then farthest from the enemy. The route may be at most twice as long, must end at least 250 m away and farther than now from every enemy unit in its contact, and keeps 500 m from every enemy its side knows of, or comes no more than 50 m nearer one already closer. |
+| J6 on the map | Where a unit falls back to | About 500 m away from the enemy: to the place its instruction names, if its side knows of no enemy within 500 m of it and the way there keeps clear of the enemy; otherwise back the way it came, if it has come at least 250 m; otherwise to the best of 16 places around it, one every 22.5 degrees, preferring the end among trees or buildings, then nearest a unit of its own side that stands farther from the enemy, then farthest from the enemy. The route may be at most twice as long, must end at least 250 m away and farther than now from every enemy unit in its contact, and keeps 500 m from every enemy its side knows of, or comes no more than 50 m nearer one already closer. When a unit finds nowhere to go, its side is told what shut each way, as far as it knows. |
 | S7 | Sight | How far each type sees a moving vehicle platoon in the open in clear weather: trucks 1 km, infantry 1.5 km, carriers and the patrol boat 2 km, tanks 3 km. Infantry makes half the target a vehicle does, a patrol boat 0.8. Eyes stand 1.7 m above the ground on foot and 2.5 to 3 m in vehicles and boats; targets stand from 1.5 m tall on foot to 3 m for trucks. Heavy rain halves sight, and poor visibility cuts it to 15%. A side hears again of an enemy in view when it starts or stops moving, is seen more surely, or has moved 500 m. |
 | S8 | Weapons | Infantry 600 m, the patrol boat 800 m, wheeled carriers 1 km, tracked carriers 1.5 km, tanks 2 km. Trucks have no weapons to fight with: they never start a contact by sight, and withdraw from one unless told otherwise. |
-| S9 | Contact on the map | A unit falls back about 500 m. A contact ends once no two of its units have been engaged for 60 seconds; until then, an exchange that comes due waits until two are engaged again. When a contact ends, a move it paused closes instead of going on if the rest of the route passes within 500 m of an enemy the side knows of, or of an enemy unit the unit fought, unless the unit was attacking. A broken unit holds, and any order waiting for the contact to end closes. |
+| S9 | Contact on the map | A unit falls back about 500 m. A contact ends once no two of its units have been engaged for 60 seconds; until then, an exchange that comes due waits until two are engaged again. When a contact ends, a move it paused closes instead of going on if the rest of the route passes within 500 m of an enemy the side knows of, or of an enemy unit the unit fought, unless the unit was attacking; and the move of a unit that probed closes as it probes. An order can say otherwise with its `after_contact`: go on, whatever enemy is near and after a probe too, or wait for the next order. Whatever it says, a broken unit stays where it is, and an order that would move it closes; and a move closes when the unit gives ground, withdraws, or is beaten off as it attacks. |
 
 The logic is in [sight.rs](sim/src/field/sight.rs) (J2),
-[picture.rs](sim/src/field/picture.rs) (reports) and
-[contact.rs](sim/src/field/contact.rs) (J1 and J6), and the stats in
-[stats.rs](sim/src/field/stats.rs).
+[picture.rs](sim/src/field/picture.rs) (reports),
+[contact.rs](sim/src/field/contact.rs) (J1),
+[retreat.rs](sim/src/field/retreat.rs) (J6) and
+[resume.rs](sim/src/field/resume.rs) (a move after a contact), and the
+stats in [stats.rs](sim/src/field/stats.rs).
 
 ### Objective placeholders
 
@@ -1275,7 +1305,8 @@ owner to decide.
     leads into a sector with a reported enemy and the unit was not
     attacking. Then the order closes and the unit holds.
 16. A probe takes the place of the unit's move: after the exchange, the
-    move order closes.
+    move order closes. On a terrain map, an order can say that the move
+    goes on (question 40).
 17. A unit told to stay in reserve stays out of the exchange while other
     units of its side are committed.
 18. Dice rolls and the result are shown to both sides. The band and its
@@ -1380,9 +1411,12 @@ and its way out run east into Lithuania or west, deeper into Poland.
 40. When a contact ends, each paused move goes on, unless the unit was
     not attacking and the rest of its route passes within 500 m of an
     enemy its side knows of, or of an enemy unit it fought. A broken
-    unit holds where it is, or where it fell back to, and any order
-    waiting for the contact to end closes, even one its commander sent
-    during the contact.
+    unit holds where it is, or where it fell back to, and an order that
+    would move it closes, even one its commander sent during the
+    contact. The rule owner decided on 22 December 2026 that an order can
+    say otherwise: that the move goes on, or that the unit waits for its
+    next order. Is this still the right call for an order that says
+    neither?
 41. When a unit in one contact comes into contact with a unit in
     another, the two contacts become one, with the older number, the
     shorter response window and the earlier next exchange.

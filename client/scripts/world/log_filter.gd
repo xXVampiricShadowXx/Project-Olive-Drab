@@ -44,7 +44,7 @@ const EVENTS := {
 	],
 	OBJECTIVES: ["objectives_held", "objective_changed", "day_result", "secondary_conditions"],
 	ORDERS: [
-		"move_ordered", "hold_ordered", "observe_ordered", "reorganize_ordered", "already_there",
+		"move_ordered", "hold_ordered", "observe_ordered", "reorganize_ordered", "instructed", "already_there",
 		"order_waits", "order_returned", "order_resumed", "order_closed", "falling_back", "crossed",
 		"arrived", "entered_map", "left_map", "readiness_recovered", "strength_recovered",
 		"reorganize_finished", "still_moving",

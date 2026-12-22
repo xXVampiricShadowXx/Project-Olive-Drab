@@ -7,14 +7,17 @@
 //! objective Russia does not hold, to attack what it meets there. NATO's
 //! sends each idle unit to the nearest objective, to hold it and watch.
 //! Both answer each contact report that waits on one of their units, and
-//! leave a unit be for a while after each order. Every purpose it writes
-//! names the bot's side, such as `Russian bot: take ...`, so that a test
-//! can look for it where it must never be.
+//! leave a unit be for a while after each order. Russia's bot has its
+//! moves go on after a contact, and NATO's leaves that to the engine.
+//! Every purpose a bot writes names its side, such as `Russian bot: take
+//! ...`, so that a test can look for it where it must never be. To put the
+//! server's previews to the test, a bot asks for one of each move it makes,
+//! and only counts the answers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use olive_drab_sim::field::scenario::{ActionKind, OnContactText, OrderText};
+use olive_drab_sim::field::scenario::{ActionKind, AfterContact, OnContactText, OrderText};
 use olive_drab_sim::orders::Response;
 use olive_drab_sim::units::{Side, Strength};
 
@@ -40,6 +43,10 @@ pub struct Tally {
     /// Log entries whose number did not follow the one before.
     pub gaps: u64,
     pub contact_reports: u64,
+    /// Previews asked for, and those that came or were refused.
+    pub asked: u64,
+    pub previews: u64,
+    pub no_preview: u64,
 }
 
 /// A bot in a seat.
@@ -48,6 +55,8 @@ pub struct Bot {
     /// The units the seat commands; empty for all of its side's.
     units: Vec<String>,
     objectives: Vec<Site>,
+    /// What the server takes beyond what the protocol began with.
+    takes: Vec<String>,
     view: View,
     last_seq: u64,
     /// The world time until which each unit is left be.
@@ -71,6 +80,7 @@ impl Bot {
             side: seated.seat.side,
             units: seated.seat.units.clone(),
             objectives: seated.snapshot.objectives.clone(),
+            takes: seated.takes.clone(),
             view: seated.snapshot.view.clone(),
             last_seq: 0,
             rest: BTreeMap::new(),
@@ -104,6 +114,12 @@ impl Bot {
         self.pending.len()
     }
 
+    /// Whether the server takes something newer than the protocol's first
+    /// version ([`crate::protocol::TAKES`]).
+    pub fn may(&self, what: &str) -> bool {
+        self.takes.iter().any(|t| t == what)
+    }
+
     fn mine(&self, unit: &str) -> bool {
         self.units.is_empty() || self.units.iter().any(|u| u == unit)
     }
@@ -133,6 +149,8 @@ impl Bot {
                 self.tally.refused += 1;
                 self.last_refusal = Some(reason.clone());
             }
+            ToClient::Preview { .. } => self.tally.previews += 1,
+            ToClient::PreviewRefused { .. } => self.tally.no_preview += 1,
             _ => {}
         }
     }
@@ -172,9 +190,18 @@ impl Bot {
             if busy.contains(&unit) {
                 continue;
             }
-            let mut order = OrderText::new(&unit, ActionKind::Hold);
+            // The unit goes on with what it does, once out of the contact.
+            let action = if self.may("instruct") {
+                ActionKind::Instruct
+            } else {
+                ActionKind::Hold
+            };
+            let mut order = OrderText::new(&unit, action);
             order.on_contact = Some(self.instruction());
             order.purpose = format!("{}: stand and fight", self.name());
+            if action == ActionKind::Instruct {
+                order.after_contact = self.after_contact();
+            }
             self.rest.insert(unit.clone(), now + REST_S);
             orders.push(order);
         }
@@ -228,6 +255,11 @@ impl Bot {
         }
     }
 
+    /// What becomes of the bot's moves after a contact.
+    fn after_contact(&self) -> Option<AfterContact> {
+        (self.side == Side::Russia && self.may("after_contact")).then_some(AfterContact::GoOn)
+    }
+
     /// What an idle unit does next.
     fn next_order(&self, unit: &Unit) -> OrderText {
         let distance = |site: &Site| (site.at.x - unit.at.x).hypot(site.at.y - unit.at.y);
@@ -249,6 +281,7 @@ impl Bot {
             Some(site) if distance(site) > ON_IT_M => {
                 let mut order = OrderText::new(&unit.id, ActionKind::Move);
                 order.to = Some(site.at.grid.clone());
+                order.after_contact = self.after_contact();
                 order.purpose = match self.side {
                     Side::Nato => format!("{}: hold {}", self.name(), site.name),
                     Side::Russia => format!("{}: take {}", self.name(), site.name),
@@ -278,6 +311,10 @@ pub fn play(client: &mut Client, bot: &mut Bot, record: &mut dyn FnMut(&str)) ->
             bot.take(&message);
         }
         for (reference, order) in bot.decide() {
+            if order.action == ActionKind::Move && bot.may("preview") {
+                bot.tally.asked += 1;
+                client.preview(reference, order.clone())?;
+            }
             client.order(reference, order)?;
         }
     }

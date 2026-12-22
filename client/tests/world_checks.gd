@@ -28,10 +28,14 @@ func run() -> void:
 	_check_seat_store()
 	_check_words()
 	_check_card_words()
+	_check_interrupted_words()
 	_check_contacts()
 	_check_objective_words()
 	_check_drafts()
+	_check_new_instructions()
+	_check_preview_words()
 	_check_alerts()
+	_check_stopped_alerts()
 	_check_log_filter()
 
 
@@ -85,8 +89,9 @@ func check_orders_panel(tree: SceneTree) -> void:
 	check.call(sent.size() == 1 and sent[0] == {"unit": "N1", "action": "move", "to": "FE 0123 0678"}, "the panel sends the order: %s" % [sent])
 	panel.sent(7)
 	check.call(panel.status_text().begins_with("Sent."), "the panel says the order went")
-	check.call(panel.take_answer(9, true, "N1-9") == "", "an answer to no order sent from here is let be")
-	check.call(panel.take_answer(7, true, "N1-1") == "N1", "the answer is for the unit's order")
+	check.call(panel.take_answer(9, true, "N1-9") == null, "an answer to no order sent from here is let be")
+	var answered := panel.take_answer(7, true, "N1-1")
+	check.call(answered != null and answered.unit == "N1" and answered.action == "move", "the answer is for the unit's order")
 	check.call(panel.status_text().begins_with("Order N1-1 taken at 08:"), "the panel says the order was taken, and when: %s" % panel.status_text())
 	check.call(panel.draft.action == "", "a taken order makes room for the next")
 	panel.place(Vector2(1234.5, 6789.1))
@@ -108,8 +113,131 @@ func check_orders_panel(tree: SceneTree) -> void:
 	)
 	panel.cancel()
 	check.call(panel.draft.action == "" and panel.draft.response == "", "Esc starts the order again")
+	await _check_panel_preview(tree, panel, state)
+	await _check_panel_in_contact(tree, panel, state)
 	panel.queue_free()
 	await tree.process_frame
+
+
+## What the panel asks the server of the order being written, and what it
+## makes of the answer.
+func _check_panel_preview(tree: SceneTree, panel: OrdersPanel, state: WorldState) -> void:
+	var asked: Array[Dictionary] = []
+	panel.preview_requested.connect(func(order: Dictionary) -> void: asked.append(order))
+	panel.place(Vector2(1234.5, 6789.1))
+	await tree.create_timer(0.5).timeout
+	check.call(asked.is_empty() and panel.preview_text() == "", "a server that gives no previews is not asked for one: %s" % [asked])
+	state.takes = Messages.TAKES
+	panel.cancel()
+	panel.show_unit(state, FRAME, "N1")
+	await tree.create_timer(0.5).timeout
+	check.call(asked.is_empty() and panel.preview_text() == "", "nor is there anything to ask of an order not written yet: %s" % [asked])
+	panel.place(Vector2(1234.5, 6789.1))
+	panel.draft.response = "hold"
+	panel.draft.purpose = "Screen the bridge"
+	panel.draft.after_contact = "wait"
+	panel.refresh()
+	check.call(panel.preview_text() == "Working out what it would do…", "the panel says that it is asking: %s" % panel.preview_text())
+	check.call(asked.is_empty(), "it doesn't ask at every step of the order")
+	await tree.create_timer(0.5).timeout
+	check.call(
+		asked == ([{"unit": "N1", "action": "move", "to": "FE 0123 0678"}] as Array[Dictionary]),
+		"it asks where the unit would go, without what makes no difference to that: %s" % [asked]
+	)
+	panel.asked(21)
+	panel.take_preview(20, Messages.preview(), "")
+	check.call(panel.preview.is_empty(), "an answer to an older question is let be")
+	panel.take_preview(21, Messages.preview(), "")
+	check.call(
+		panel.preview.has("route") and panel.preview_text().begins_with("2.4 km: there at ") and panel.preview_text().contains(", in 38 min (38 s for you)"),
+		"it says what the order would do, from now: %s" % panel.preview_text()
+	)
+	panel.draft.response = "attack"
+	panel.draft.purpose = ""
+	panel.refresh()
+	check.call(panel.preview.has("route"), "what makes no difference to the way leaves the answer be")
+	# Where it withdraws to counts too, whatever its response is.
+	panel.draft.set_withdraw_to(Vector2(10.0, 20.0))
+	panel.refresh()
+	check.call(panel.preview.is_empty(), "a change to where it goes lets go of the last answer")
+	await tree.create_timer(0.5).timeout
+	check.call(
+		asked.size() == 2 and asked[1].on_contact == {"response": "withdraw", "withdraw_to": "FE 0001 0002"},
+		"it asks again, with where the unit would withdraw to: %s" % [asked]
+	)
+	panel.asked(22)
+	panel.take_preview(22, {}, "too many questions at once")
+	check.call(panel.preview_text() == "No preview: too many questions at once.", "it says why there is no answer: %s" % panel.preview_text())
+	# News of the enemy may change the answer, and so does time.
+	panel.take_changes({"units": [], "enemies": ["enemy 1"], "holds": [], "contacts": false})
+	await tree.create_timer(1.3).timeout
+	check.call(asked.size() == 3, "it asks again once the side learns more: %d" % asked.size())
+	panel.take_changes({"units": ["N2"], "enemies": [], "holds": [], "contacts": false})
+	await tree.create_timer(1.3).timeout
+	check.call(asked.size() == 3, "but not for what makes no difference: %d" % asked.size())
+	panel.cancel()
+	check.call(panel.preview_text() == "" and not panel.preview.has("route"), "an order started again has no preview")
+
+
+## A unit in contact, whose move waits: the panel starts with new
+## instructions for it, and lets the player choose what becomes of the
+## move.
+func _check_panel_in_contact(tree: SceneTree, panel: OrdersPanel, state: WorldState) -> void:
+	var fighting := {
+		"status": "on_map",
+		"at": {"x": 100.0, "y": 200.0, "grid": "FE 0010 0020"},
+		"contact": 3.0,
+		"waiting": {"order": "N1-1", "action": "move", "to": {"grid": "FE 0100 0200"}, "paused": true, "owes_s": 900},
+	}
+	state.take_update({"type": "update", "units": [Messages.unit("N1", fighting)], "contacts": [Messages.contact(3)]}, 2000)
+	panel.show_unit(state, FRAME, "")
+	panel.show_unit(state, FRAME, "N1")
+	await tree.process_frame
+	check.call(panel.draft.action == "instruct", "a unit in contact gets new instructions, unless the player says otherwise: %s" % panel.draft.action)
+	check.call(_shown_text(panel).contains("Its order to move to FE 0100 0200 still waits."), "the panel says that they leave its move be: %s" % _shown_text(panel))
+	var choices := _shown_options(panel)
+	check.call(choices.has(OrdersPanel.AFTER_CONTACT_NAMES[""]), "and offers what becomes of the move after the contact: %s" % [choices])
+	panel.draft.stand("hold")
+	panel.refresh()
+	check.call(_shown_text(panel).contains("This replaces its order to move to FE 0100 0200, which waits."), "an order to hold ends the move, and the panel says so")
+	check.call(not _shown_options(panel).has(OrdersPanel.AFTER_CONTACT_NAMES[""]), "a unit that holds has no move to go on with: %s" % [_shown_options(panel)])
+	# A server from before the client leaves out what it doesn't know.
+	state.takes = []
+	panel.show_unit(state, FRAME, "")
+	panel.show_unit(state, FRAME, "N1")
+	await tree.process_frame
+	check.call(panel.draft.action == "hold", "an older server's unit in contact is ordered to hold: %s" % panel.draft.action)
+	check.call(
+		not _shown_buttons(panel).has("Carry on") and not _shown_options(panel).has(OrdersPanel.AFTER_CONTACT_NAMES[""]),
+		"and what the server doesn't take is not offered: %s" % [_shown_buttons(panel)]
+	)
+
+
+## What a panel's labels say, of those that show.
+static func _shown_text(panel: Control) -> String:
+	var said := PackedStringArray()
+	for label: Label in panel.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree():
+			said.append(label.text.replace("\u00a0", " "))
+	return "\n".join(said)
+
+
+## What a panel's buttons say, of those that show.
+static func _shown_buttons(panel: Control) -> Array[String]:
+	var said: Array[String] = []
+	for button: Button in panel.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree():
+			said.append(button.text)
+	return said
+
+
+## What is chosen in a panel's lists, of those that show.
+static func _shown_options(panel: Control) -> Array[String]:
+	var said: Array[String] = []
+	for option: OptionButton in panel.find_children("*", "OptionButton", true, false):
+		if option.is_visible_in_tree():
+			said.append(option.text)
+	return said
 
 
 func _check_snapshot() -> void:
@@ -384,6 +512,59 @@ func _check_card_words() -> void:
 	check.call(Describe.nearest(state, worn, 30000.0).begins_with("No report"), "a report too old to go by isn't one")
 
 
+## What becomes of an order that a contact held up: what would, what
+## did, and why.
+func _check_interrupted_words() -> void:
+	var move := {"order": "N1-2", "action": "move", "to": {"grid": "FE 0100 0200"}}
+	check.call(Describe.task(move) == "move to FE 0100 0200", "an order reads as what it has its unit do")
+	check.call(Describe.task({"action": "leave", "by": "Polna east"}) == "leave the map by Polna east", "an order to leave says by which way")
+	check.call(Describe.task({"action": "observe"}) == "observe", "an order to stand says how")
+	var own := Messages.unit("N1", {"status": "on_map", "at": {"x": 100.0, "y": 200.0}, "contact": 3.0})
+	check.call(Describe.outlook(own) == "", "a unit with nothing waiting says nothing of what becomes of it")
+	own.waiting = move.merged({"paused": true, "owes_s": 900, "outlook": {"goes_on": false, "cause": "enemy_near", "why": "the rest of its route passes within 500 m of enemy 1, which its side knows of"}})
+	check.call(
+		Describe.outlook(own) == "If the contact ended now, it would stay and wait for orders, because the rest of its route passes within 500 m of enemy 1, which its side knows of",
+		"a unit whose move waits says what would become of it: %s" % Describe.outlook(own)
+	)
+	own.waiting.outlook = {"goes_on": true, "cause": "told_to_go_on", "why": "its order says to go on"}
+	check.call(Describe.outlook(own) == "If the contact ended now, it would go on, because its order says to go on", "or that it would go on: %s" % Describe.outlook(own))
+	own.erase("contact")
+	check.call(Describe.outlook(own) == "It goes on because its order says to go on", "and out of its contact, that it does: %s" % Describe.outlook(own))
+	own.erase("waiting")
+	check.call(Describe.interrupted(own, 30000.0) == "" and not Describe.waits_for_orders(own), "a unit whose order no contact held up says nothing of one")
+	own.interrupted = move.merged({"at": 29100, "goes_on": false, "cause": "gave_ground", "why": "it gave ground"})
+	check.call(
+		Describe.interrupted(own, 30000.0) == "Its order to move to FE 0100 0200 ended at 08:05, because it gave ground",
+		"a unit says what ended its order: %s" % Describe.interrupted(own, 30000.0)
+	)
+	check.call(Describe.waits_for_orders(own), "and it waits for its next one")
+	var state := WorldState.new()
+	state.take_snapshot(Messages.snapshot(), 1000)
+	check.call("Waits for orders: a contact ended its last one" in Describe.unit(state, FRAME, own, 30000.0), "which the map's tip says too")
+	own.interrupted.merge({"goes_on": true, "cause": "attacking", "why": "it was attacking"}, true)
+	check.call(
+		Describe.interrupted(own, 30000.0) == "Its order to move to FE 0100 0200 went on at 08:05, after its contact, because it was attacking",
+		"or that the order went on: %s" % Describe.interrupted(own, 30000.0)
+	)
+	check.call(not Describe.waits_for_orders(own), "a unit whose order went on waits for nothing")
+	# What it was told to do after a contact counts while it has somewhere
+	# to go, other than back from an enemy.
+	own.after_contact = "wait"
+	check.call(Describe.after_contact(own) == "", "a unit that goes nowhere says nothing of what it does after a contact")
+	own.route = {"points": [[29000.0, 0.0, 0.0], [30600.0, 100.0, 200.0]], "to": {"grid": "FE 0010 0020"}, "arrives": 30600}
+	check.call(
+		"If a contact stops its move, it waits for orders afterwards" in Describe.unit(state, FRAME, own, 30000.0),
+		"the tip of one on its way does: %s" % [Describe.unit(state, FRAME, own, 30000.0)]
+	)
+	own.posture = "withdrawing"
+	check.call(Describe.falls_back(own) and Describe.after_contact(own) == "", "but not of one that falls back")
+	own.waiting = move
+	own.after_contact = "go_on"
+	check.call(Describe.after_contact(own) == "If a contact stops its move, it goes on afterwards", "unless a move of its waits: %s" % Describe.after_contact(own))
+	own.waiting = {"order": "N1-4", "action": "observe"}
+	check.call(not Describe.goes_somewhere(own), "an order to observe goes nowhere")
+
+
 ## What a contact's card says.
 func _check_contacts() -> void:
 	var state := WorldState.new()
@@ -441,6 +622,12 @@ func _check_contacts() -> void:
 		== PackedStringArray(["N1 tried to withdraw: fails to withdraw and stays engaged, now depleted; loses readiness, now shaken", "N3 held: nothing changed for it"]),
 		"and what came of it for each unit: %s" % [ContactWords.results(contact)]
 	)
+	contact.last.units[0].no_way_out = "every way out leads nearer enemy 1, or passes within 500 m of it"
+	check.call(
+		ContactWords.results(contact)[0]
+		== "N1 tried to withdraw: fails to withdraw and stays engaged, now depleted; loses readiness, now shaken. Every way out leads nearer enemy 1, or passes within 500 m of it",
+		"and why a unit found nowhere to go: %s" % ContactWords.results(contact)[0]
+	)
 	check.call(
 		ContactWords.unit(state, contact, first) == "N1 (pressured, shaken) needs an instruction; last time it tried to withdraw",
 		"a unit without an instruction says what it did last time: %s" % ContactWords.unit(state, contact, first)
@@ -490,7 +677,7 @@ func _check_objective_words() -> void:
 
 func _check_drafts() -> void:
 	var standing := Messages.unit("N1", {"status": "on_map", "at": {"x": 100.0, "y": 200.0}})
-	var draft := OrderDraft.for_unit(standing)
+	var draft := OrderDraft.for_unit(standing, [])
 	check.call(draft.action == "" and draft.response == "", "a new order has nothing in it yet")
 	check.call(draft.missing(FRAME).begins_with("Choose what it should do"), "an empty order says what it needs")
 	var a := Vector2(1234.5, 6789.1)
@@ -539,7 +726,7 @@ func _check_drafts() -> void:
 			"on_contact": {"response": "reserve", "withdraw_to": {"x": 7.0, "y": 8.0, "grid": "FE 5372 9802"}},
 		}
 	)
-	draft = OrderDraft.for_unit(instructed)
+	draft = OrderDraft.for_unit(instructed, [])
 	var help := OrderDraft.action_help("reorganize", Messages.RULES)
 	check.call(
 		help.contains("readiness takes 30 min, and a step of strength 2 h.") and help.contains("sees only half as far as a unit that holds"),
@@ -551,12 +738,128 @@ func _check_drafts() -> void:
 		OrderDraft.exchange_help(Messages.RULES) == "An exchange comes every 30 min of a contact, or every 15 min at close quarters.",
 		"the help says how often exchanges come: %s" % OrderDraft.exchange_help(Messages.RULES)
 	)
-	check.call(draft.action == "hold", "a unit in contact is ordered to hold, the usual answer")
+	var limits := {
+		["", ""]: "or shaken and outnumbered.",
+		["hold", ""]: "Once broken, it withdraws.",
+		["hold", "depleted"]: "Once depleted, two steps below fresh, it withdraws.",
+		["attack", ""]: "Once depleted, it holds instead, and once broken, it withdraws.",
+		["attack", "pressured"]: "It doesn't advance while it fights. Once pressured, one step below fresh, it withdraws.",
+		["withdraw", ""]: "with a clear edge can stop it.",
+	}
+	for chosen: Array in limits:
+		var said := OrderDraft.response_help(chosen[0], chosen[1])
+		check.call(said.ends_with(limits[chosen]), "the help for %s says when it withdraws: %s" % [chosen, said])
+	check.call(OrderDraft.RESPONSES.all(func(response: String) -> bool: return OrderDraft.RESPONSE_HELP.has(response)), "every response has its help")
+	check.call(draft.action == "hold", "a unit in contact is ordered to hold, where the server takes no instructions alone")
 	check.call(
 		draft.to_order(FRAME).on_contact == {"response": "reserve", "withdraw_to": "FE 5372 9802"},
 		"a new order keeps the unit's instruction: %s" % [draft.to_order(FRAME)]
 	)
 	check.call(draft.describe(FRAME)[1] == "On contact: stay in reserve; withdraw to FE 5372 9802.", "reserve reads as words: %s" % draft.describe(FRAME)[1])
+
+
+## New instructions alone, and what becomes of a move after a contact.
+func _check_new_instructions() -> void:
+	var own := Messages.unit("N1", {"status": "on_map", "contact": 4.0, "after_contact": "go_on", "on_contact": {"response": "hold"}})
+	var draft := OrderDraft.for_unit(own, Messages.TAKES)
+	check.call(draft.action == "instruct" and draft.missing(FRAME) == "", "a unit in contact gets new instructions, the usual answer")
+	check.call(
+		draft.to_order(FRAME) == {"unit": "N1", "action": "instruct", "on_contact": {"response": "hold"}, "after_contact": "go_on"},
+		"they keep what it was told to do after a contact: %s" % [draft.to_order(FRAME)]
+	)
+	check.call(
+		draft.describe(FRAME) == PackedStringArray(["Go on with what it is doing.", "On contact: hold.", "If a contact stops its move, it goes on afterwards."]),
+		"they read as words: %s" % [draft.describe(FRAME)]
+	)
+	draft.move_to(Vector2(1234.5, 6789.1))
+	check.call(draft.to_order(FRAME).get("after_contact") == "go_on", "a move says what becomes of it after a contact")
+	draft.after_contact = ""
+	check.call(not draft.to_order(FRAME).has("after_contact"), "a move that leaves it to the unit says nothing of it")
+	draft.after_contact = "wait"
+	draft.stand("hold")
+	check.call(not draft.to_order(FRAME).has("after_contact") and not draft.can_go_on(), "nor does an order that goes nowhere")
+	check.call(OrderDraft.AFTER_CONTACT == OrderDraft.AFTER_CONTACT_HELP.keys() and OrderDraft.AFTER_CONTACT == OrdersPanel.AFTER_CONTACT_NAMES.keys(), "every choice has its name and its help")
+	check.call(
+		OrderDraft.after_contact_help("", Messages.RULES).contains("no enemy your side knows of is within 500 m of the rest of its way"),
+		"which has the rules' numbers: %s" % OrderDraft.after_contact_help("", Messages.RULES)
+	)
+
+
+## What an order would do, in words, from the server's preview.
+func _check_preview_words() -> void:
+	var state := WorldState.new()
+	state.take_snapshot(Messages.snapshot(), 1000)
+	var draft := OrderDraft.for_unit(state.unit("N1"), Messages.TAKES)
+	draft.move_to(Vector2(30.0, 40.0))
+	check.call(
+		_previewed(state, draft, Messages.preview())
+		== [
+			"2.4 km: there at 08:58, in 38 min (38 s for you), if sent now.",
+			"2.1 km on road 653; crosses the Marycha by the bridge on road 653.",
+			"It passes near enemy 1 (about 300 m), as your side last reported.",
+			"There it takes Bridge, unless an enemy is on it.",
+			"If it has to fall back from there, it goes to FE 0001 0054: away from enemy 1, to cover in woodland.",
+		],
+		"a preview says when it gets there, by what way, and what then: %s" % [_previewed(state, draft, Messages.preview())]
+	)
+	# What changes, and the line that says so.
+	var cases := [
+		[{"starts": "after_contact"}, 0, "2.4 km: there 38 min after it sets off, once its contact is over."],
+		[{"starts": "once_back", "starts_at": 31200}, 0, "2.4 km: there at 09:18. It sets off at 08:40, once it has fallen back."],
+		[{"short_by_m": 210.0}, 3, "It can get no nearer: it ends 210 m short."],
+		[{"cannot_take": "holds_no_ground"}, 3, "There it stands on Bridge, but can't take it: its kind can't take or hold objectives."],
+		[{"cannot_take": "broken"}, 3, "There it stands on Bridge, but can't take it: it is broken."],
+		[{"objectives": [0]}, 3, "There it stands on Town hall, which your side holds."],
+		[{"objectives": [0, 1]}, 3, "There it takes Town hall and Bridge, unless an enemy is on them."],
+		[{"objectives": [7]}, 3, "If it has to fall back from there, it goes to FE 0001 0054: away from enemy 1, to cover in woodland."],
+	]
+	for case: Array in cases:
+		var said := _previewed(state, draft, Messages.preview(case[0]))
+		check.call(said[case[1]] == case[2], "a preview with %s says %s, not %s" % [case[0], case[2], said])
+	var nowhere := {"from": {"x": 30.0, "y": 40.0}, "why": "every way out leads nearer enemy 1, or passes within 500 m of it"}
+	check.call(
+		_previewed(state, draft, Messages.preview({"fall_back": nowhere}))[4]
+		== "If it has to fall back from there, it finds no safe way: every way out leads nearer enemy 1, or passes within 500 m of it.",
+		"or why it would find nowhere to fall back to"
+	)
+	# An order to stand, one that would come back, and a move to where the
+	# unit is.
+	var here := {"starts": "now", "from": {"x": 100.0, "y": 200.0, "grid": "FE 0010 0020"}}
+	draft.stand("hold")
+	draft.response = "withdraw"
+	var back := {"from": here.from, "to": {"x": 0.0, "y": 0.0, "grid": "FE 0000 0000"}, "points": [], "why": "back the way it came"}
+	check.call(
+		_previewed(state, draft, here.merged({"objectives": [1], "fall_back": back}))
+		== ["Here it takes Bridge, unless an enemy is on it.", "On contact, it goes to FE 0000 0000: back the way it came."],
+		"an order to stand says what the unit is on, and where it would go: %s" % [_previewed(state, draft, here.merged({"objectives": [1], "fall_back": back}))]
+	)
+	check.call(_previewed(state, draft, here.merged({"there": true})) == ["It is there already."], "a move to where the unit is says so")
+	check.call(
+		_previewed(state, draft, here.merged({"comes_back": "it can't get to FE 0003 0004"})) == ["This order would come back: it can't get to FE 0003 0004."],
+		"an order that would come back says why"
+	)
+	# In short, for the map.
+	draft.move_to(Vector2(30.0, 40.0))
+	var arrivals := [
+		[{}, "there at 08:58"],
+		[{"starts": "after_contact"}, "there 38 min after its contact"],
+		[{"starts": "once_back", "starts_at": 31200}, "there at 09:18"],
+	]
+	for case: Array in arrivals:
+		var arrival := PreviewWords.arrival(draft, Messages.preview(case[0]), 30000.0)
+		check.call(arrival == case[1], "a preview with %s says %s on the map, not %s" % [case[0], case[1], arrival])
+	check.call(PreviewWords.arrival(draft, here, 30000.0) == "" and PreviewWords.arrival(draft, {}, 30000.0) == "", "an order that goes nowhere has no arrival")
+	draft.leave_by("Polna east")
+	check.call(_previewed(state, draft, Messages.preview({"objectives": []}))[0].begins_with("2.4 km: off the map at 08:58"), "an order to leave says when the unit is gone")
+	# The ground may be all there is to say of a way, or nothing.
+	var bare := Messages.preview({"objectives": [], "fall_back": {}})
+	bare.route.merge({"ground": "", "crossings": [], "passes": []}, true)
+	check.call(_previewed(state, draft, bare).size() == 1, "a way with nothing to say of it takes no line: %s" % [_previewed(state, draft, bare)])
+
+
+## What a preview says of a draft at 08:20, a line each.
+static func _previewed(state: WorldState, draft: OrderDraft, preview: Dictionary) -> Array:
+	return PreviewWords.lines(state, draft, preview, 30000.0).map(func(line: Array) -> String: return line[0])
 
 
 func _check_alerts() -> void:
@@ -575,8 +878,8 @@ func _check_alerts() -> void:
 	check.call(alerts.items.is_empty(), "an order that came back long ago is no alert")
 	alerts.take_entries(state, [Messages.event_entry(7, returned)], true)
 	check.call(
-		alerts.items.size() == 1 and Alerts.title(alerts.items[0]) == "Order N1-2 came back" and Alerts.text(alerts.items[0], state) == "N1: It cannot get there.",
-		"an order that came back is an alert: %s" % Alerts.text(alerts.items[0], state)
+		alerts.items.size() == 1 and Alerts.title(alerts.items[0]) == "Order N1-2 came back" and _said(alerts.items[0], state) == "N1: It cannot get there.",
+		"an order that came back is an alert: %s" % _said(alerts.items[0], state)
 	)
 	var theirs := {"type": "order_returned", "order": "N2-1", "unit": "N2", "reason": "it cannot get there"}
 	alerts.take_entries(state, [Messages.event_entry(8, theirs)], true)
@@ -595,7 +898,7 @@ func _check_alerts() -> void:
 	}
 	alerts.take_entries(state, [Messages.event_entry(9, lost)], true)
 	var alert := alerts.find("objective:Bridge")
-	check.call(Alerts.title(alert) == "Objective lost" and Alerts.text(alert, state) == "The enemy took Bridge (bridge, secondary).", "a lost objective is an alert")
+	check.call(Alerts.title(alert) == "Objective lost" and _said(alert, state) == "The enemy took Bridge (bridge, secondary).", "a lost objective is an alert")
 	check.call(alert.place.get("x") == 30.0, "an objective's alert knows where it is")
 	var contested := lost.duplicate()
 	contested.contested = true
@@ -603,13 +906,13 @@ func _check_alerts() -> void:
 	alerts.take_entries(state, [Messages.event_entry(10, contested)], true)
 	alert = alerts.find("objective:Bridge")
 	check.call(
-		alerts.items.size() == 1 and Alerts.text(alert, state) == "Your units are on Bridge (bridge, secondary), but the enemy still holds it.",
-		"an objective's alert says what happened last: %s" % Alerts.text(alert, state)
+		alerts.items.size() == 1 and _said(alert, state) == "Your units are on Bridge (bridge, secondary), but the enemy still holds it.",
+		"an objective's alert says what happened last: %s" % _said(alert, state)
 	)
 	state.take_update({"type": "update", "holds": [{"objective": 1, "holder": "russia", "contested": true, "units": [{"unit": "N1", "cannot_take": "holds_no_ground"}]}]}, 2000)
 	check.call(
-		Alerts.text(alert, state).ends_with("still holds it. N1 is on it, but its kind can't take or hold objectives."),
-		"and why the units on it don't take it: %s" % Alerts.text(alert, state)
+		_said(alert, state).ends_with("still holds it. N1 is on it, but its kind can't take or hold objectives."),
+		"and why the units on it don't take it: %s" % _said(alert, state)
 	)
 	var quiet := contested.duplicate()
 	quiet.contested = false
@@ -618,6 +921,48 @@ func _check_alerts() -> void:
 	alerts.take_entries(state, [Messages.event_entry(12, lost)], true)
 	alerts.dismiss("objective:Bridge")
 	check.call(alerts.items.is_empty(), "an alert can be put away")
+
+
+## What an alert says at 08:20.
+static func _said(alert: Dictionary, state: WorldState) -> String:
+	return Alerts.text(alert, state, 30000.0)
+
+
+## A unit whose order a contact ended waits for its next one, and says so
+## until it has it.
+func _check_stopped_alerts() -> void:
+	var state := WorldState.new()
+	state.take_snapshot(Messages.snapshot(), 1000)
+	state.seat = {"name": "1st platoon", "side": "nato", "units": ["N1"]}
+	var alerts := Alerts.new()
+	check.call(not alerts.take_units(state, state.unit_ids()) and alerts.items.is_empty(), "units with nothing wrong raise no alert")
+	var ended := {"order": "N1-2", "action": "move", "to": {"grid": "FE 0100 0200"}, "at": 29100, "goes_on": false, "cause": "told_to_wait", "why": "its order says to wait"}
+	_change(state, "N1", {"interrupted": ended})
+	check.call(alerts.take_units(state, ["N1"]), "a unit that waits for orders calls for attention")
+	check.call(
+		alerts.items.size() == 1 and Alerts.title(alerts.items[0]) == "N1 waits for orders"
+		and _said(alerts.items[0], state) == "Its order to move to FE 0100 0200 ended at 08:05, because its order says to wait.",
+		"and an alert says why it waits: %s" % _said(alerts.items[0], state)
+	)
+	check.call(not alerts.take_units(state, ["N1"]) and alerts.items.size() == 1, "once is enough")
+	alerts.order_taken("N1")
+	check.call(alerts.items.size() == 1, "an order taken doesn't end the wait before the unit has it")
+	alerts.dismiss("stopped:N1-2")
+	check.call(not alerts.take_units(state, ["N1"]) and alerts.items.is_empty(), "an alert put away stays away as the unit changes")
+	_change(state, "N1", {"interrupted": ended.merged({"order": "N1-3"}, true)})
+	check.call(alerts.take_units(state, ["N1"]) and alerts.items.size() == 1, "until another order of its ends")
+	_change(state, "N1", {})
+	check.call(not alerts.take_units(state, ["N1"]) and alerts.items.is_empty(), "with an order to carry out, it waits no more")
+	_change(state, "N1", {"interrupted": ended.merged({"goes_on": true, "why": "it was attacking"}, true)})
+	check.call(not alerts.take_units(state, ["N1"]), "a unit whose move went on waits for nothing")
+	_change(state, "N3", {"interrupted": ended})
+	check.call(not alerts.take_units(state, ["N3"]) and alerts.items.is_empty(), "nor is another seat's unit the player's to order")
+
+
+## Changes a unit of the side's, as an update would.
+static func _change(state: WorldState, id: String, fields: Dictionary) -> void:
+	var on_map := {"status": "on_map", "at": {"x": 100.0, "y": 200.0, "grid": "FE 0010 0020"}}
+	state.take_update({"type": "update", "units": [Messages.unit(id, on_map.merged(fields))]}, 2000)
 
 
 ## What each of the log's filters shows, of a contact's course.
@@ -637,13 +982,14 @@ func _check_log_filter() -> void:
 		Messages.event_entry(8, {"type": "exchange_rolled", "contact": 1}, "Contact 1's exchange is even."),
 		Messages.event_entry(9, {"type": "objective_changed"}, "The enemy took Bridge."),
 		Messages.event_entry(10, {"type": "weather"}, "It rains."),
+		Messages.event_entry(11, {"type": "instructed", "unit": "N1"}, "N1 has new instructions."),
 	]
 	var wanted := {
-		LogFilter.ALL: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-		LogFilter.UNIT: [1, 3, 5, 7],
+		LogFilter.ALL: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+		LogFilter.UNIT: [1, 3, 5, 7, 11],
 		LogFilter.CONTACTS: [3, 4, 5, 6, 7, 8],
 		LogFilter.OBJECTIVES: [9],
-		LogFilter.ORDERS: [2],
+		LogFilter.ORDERS: [2, 11],
 		LogFilter.SIGHTINGS: [1],
 	}
 	check.call(wanted.keys() == LogFilter.NAMES.keys(), "every filter is checked")

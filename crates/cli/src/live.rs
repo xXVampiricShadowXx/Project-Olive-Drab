@@ -25,7 +25,7 @@ use olive_drab_server::folder::{
 use olive_drab_sim::clock;
 use olive_drab_sim::field::World;
 use olive_drab_sim::field::journal::Line;
-use olive_drab_sim::field::scenario::{ActionKind, OnContactText, OrderText};
+use olive_drab_sim::field::scenario::{ActionKind, AfterContact, OnContactText, OrderText};
 use olive_drab_sim::orders::Response;
 use olive_drab_sim::units::Side;
 use serde::Deserialize;
@@ -387,9 +387,11 @@ Orders, one a line: the side, the unit, then what it does.
   nato N3 observe on contact withdraw
   nato N5 reorganize
   nato N6 leave road 653 west, toward Suwałki
+  nato N1 instruct on contact withdraw
 Hold, observe and reorganize keep the unit where it is. Observing, it sees
 farther. Reorganizing, it gets back readiness sooner than holding, then
-strength, but sees less far.
+strength, but sees less far. Instruct changes only what the unit does on
+and after contact: it goes on with what it is doing.
 An order can go on with:
   via REF               pass this grid reference on the way; give it again
                         for more
@@ -397,6 +399,9 @@ An order can go on with:
   on contact RESPONSE   its instruction for contact: hold, probe, attack,
                         prepare, reserve, commit or withdraw; then, if you
                         like, withdraw at STRENGTH and withdraw to REF
+  after contact go on   what becomes of a move that a contact pauses: it
+  after contact wait    goes on, or the unit waits for its next order;
+                        without either, the unit decides
   as NAME               the order's name; without it, N1-1, N1-2 and so on
   purpose TEXT          the commander's intent, to the end of the line
 Put a way's name in double quotes if it holds one of those words.
@@ -423,10 +428,10 @@ struct OrderJson {
 }
 
 /// The orders a unit can be given, in words.
-const ORDERS: &str = "move, hold, observe, reorganize or leave";
+const ORDERS: &str = "move, hold, observe, reorganize, leave or instruct";
 
 /// Words that start a part of a typed order.
-const KEYWORDS: [&str; 6] = ["via", "taking", "on", "as", "purpose", "withdraw"];
+const KEYWORDS: [&str; 7] = ["via", "taking", "on", "after", "as", "purpose", "withdraw"];
 
 /// Splits a line into words; text in double quotes is one word, and is
 /// never a keyword.
@@ -513,6 +518,7 @@ pub(crate) fn parse_command(line: &str) -> Result<Command, String> {
         "observe" => ActionKind::Observe,
         "reorganize" | "reorganise" => ActionKind::Reorganize,
         "leave" => ActionKind::Leave,
+        "instruct" => ActionKind::Instruct,
         other => return Err(format!("\"{other}\" is not an order: {ORDERS}")),
     };
     let rest: Vec<(&str, bool)> = rest.collect();
@@ -548,7 +554,7 @@ pub(crate) fn parse_command(line: &str) -> Result<Command, String> {
             order.by = Some(by);
             i = j;
         }
-        ActionKind::Hold | ActionKind::Observe | ActionKind::Reorganize => {}
+        ActionKind::Hold | ActionKind::Observe | ActionKind::Reorganize | ActionKind::Instruct => {}
     }
     while let Some(&(word, _)) = rest.get(i) {
         i += 1;
@@ -616,6 +622,18 @@ pub(crate) fn parse_command(line: &str) -> Result<Command, String> {
                     }
                     _ => return Err("write withdraw at STRENGTH or withdraw to REF".into()),
                 }
+            }
+            "after" => {
+                let words = (next(i), next(i + 1), next(i + 2));
+                let (after, taken) = match (words.0.as_deref(), words.1.as_deref()) {
+                    (Some("contact"), Some("go")) if words.2.as_deref() == Some("on") => {
+                        (AfterContact::GoOn, 3)
+                    }
+                    (Some("contact"), Some("wait")) => (AfterContact::Wait, 2),
+                    _ => return Err("write after contact go on or after contact wait".into()),
+                };
+                order.after_contact = Some(after);
+                i += taken;
             }
             "as" => {
                 let name = rest.get(i).ok_or("give the order's name after as")?.0;
@@ -757,6 +775,16 @@ mod tests {
         let mut observe = OrderText::new("N3", ActionKind::Observe);
         observe.on_contact = hold.on_contact.clone();
         assert_eq!(o, observe);
+        let (_, o) = order(
+            "nato N1 move FE 5371 9758 after contact go on on contact hold purpose Take the bridge.",
+        );
+        assert_eq!(o.to.as_deref(), Some("FE 5371 9758"));
+        assert_eq!(o.after_contact, Some(AfterContact::GoOn));
+        assert_eq!(o.on_contact.map(|c| c.response), Some(Response::Hold));
+        assert_eq!(o.purpose, "Take the bridge.");
+        let (_, o) = order("nato N1 instruct on contact withdraw after contact wait");
+        assert_eq!(o.action, ActionKind::Instruct);
+        assert_eq!(o.after_contact, Some(AfterContact::Wait));
         for line in ["nato N5 reorganize", "nato N5 Reorganise"] {
             assert_eq!(order(line).1, OrderText::new("N5", ActionKind::Reorganize));
         }
@@ -779,11 +807,11 @@ mod tests {
             ("nato", "name the unit after the side"),
             (
                 "nato N1",
-                "say what the unit does: move, hold, observe, reorganize or leave",
+                "say what the unit does: move, hold, observe, reorganize, leave or instruct",
             ),
             (
                 "nato N1 dig",
-                "\"dig\" is not an order: move, hold, observe, reorganize or leave",
+                "\"dig\" is not an order: move, hold, observe, reorganize, leave or instruct",
             ),
             (
                 "nato N1 move",
@@ -800,6 +828,10 @@ mod tests {
             (
                 "nato N1 hold withdraw at depleted",
                 "withdraw at and withdraw to come after on contact",
+            ),
+            (
+                "nato N1 move FE 5371 9758 after contact rest",
+                "write after contact go on or after contact wait",
             ),
             (
                 "nato N1 hold dig in",

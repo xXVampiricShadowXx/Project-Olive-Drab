@@ -18,6 +18,9 @@ signal changed(what: Dictionary)
 signal left(reason: String)
 ## The answer to an order sent with [method send_order].
 signal order_answered(reference: int, taken: bool, text: String)
+## The answer to a question asked with [method ask_preview]: the preview,
+## or, with an empty one, the reason there is none.
+signal preview_answered(reference: int, preview: Dictionary, reason: String)
 
 ## How long to wait before each try to take the seat again, in seconds;
 ## the last for every try after.
@@ -50,6 +53,7 @@ func _ready() -> void:
 	_link.snapshot_received.connect(_on_snapshot)
 	_link.update_received.connect(_on_update)
 	_link.order_answered.connect(order_answered.emit)
+	_link.preview_answered.connect(preview_answered.emit)
 	_link.ended.connect(_on_ended)
 	_retry = Timer.new()
 	_retry.one_shot = true
@@ -85,6 +89,13 @@ func send_order(order: Dictionary) -> int:
 	return _link.send_order(order) if connected else 0
 
 
+## Asks what an order would do, without giving it, and gives back the
+## number the answer will carry, or 0 while the seat is not held or when
+## the server does not take the question.
+func ask_preview(order: Dictionary) -> int:
+	return _link.ask_preview(order) if connected and state.takes.has("preview") else 0
+
+
 func _start(server_address: String, seat_token: String, player_name: String) -> void:
 	leave()
 	state = WorldState.new()
@@ -105,6 +116,7 @@ func _open_with_token() -> void:
 
 func _on_welcomed(message: Dictionary) -> void:
 	world_name = str(message.get("world", ""))
+	state.takes = message.get("takes", [])
 
 
 func _on_seated(seat: Dictionary, new_token: String) -> void:

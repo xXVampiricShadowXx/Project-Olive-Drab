@@ -40,12 +40,16 @@ func _ready() -> void:
 	row.add_child(away)
 
 
-## Shows an alert, and what it says now.
-func write(state: WorldState, now_alert: Dictionary) -> void:
+## Shows an alert, and what it says at the world's time `t`.
+func write(state: WorldState, now_alert: Dictionary, t: float) -> void:
 	alert = now_alert
-	var colour := Look.ERROR if alert.get("kind", "") == "returned" or alert.get("lost", false) else Look.HEADING
+	var colour := Look.HEADING
+	if alert.get("kind", "") == "returned" or alert.get("lost", false):
+		colour = Look.ERROR
+	elif alert.get("kind", "") == "stopped":
+		colour = Look.CONTACT
 	_edge.border_color = colour
 	_title.add_theme_color_override("font_color", colour)
 	_title.text = Alerts.title(alert)
-	_words.text = Alerts.text(alert, state)
+	_words.text = Look.unbroken(Alerts.text(alert, state, t))
 	_show.tooltip_text = "Pick the unit and show it on the map." if alert.has("unit") else "Show it on the map."

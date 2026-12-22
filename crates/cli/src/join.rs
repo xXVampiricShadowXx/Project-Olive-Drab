@@ -236,9 +236,11 @@ Orders, one a line, for the seat's units: the unit, then what it does.
   {unit} observe on contact withdraw
   {unit} reorganize
   {unit} leave {way}
+  {unit} instruct on contact withdraw
 Hold, observe and reorganize keep the unit where it is. Observing, it sees
 farther. Reorganizing, it gets back readiness sooner than holding, then
-strength, but sees less far.
+strength, but sees less far. Instruct changes only what the unit does on
+and after contact: it goes on with what it is doing.
 An order can go on with:
   via REF               pass this grid reference on the way; give it again
                         for more
@@ -246,6 +248,9 @@ An order can go on with:
   on contact RESPONSE   its instruction for contact: hold, probe, attack,
                         prepare, reserve, commit or withdraw; then, if you
                         like, withdraw at STRENGTH and withdraw to REF
+  after contact go on   what becomes of a move that a contact pauses: it
+  after contact wait    goes on, or the unit waits for its next order;
+                        without either, the unit decides
   purpose TEXT          the commander's intent, to the end of the line
 The server names each order. Put a way's name in double quotes if it holds
 one of those words.
@@ -340,7 +345,10 @@ fn console(
                         "the server let this connection go: {reason}"
                     )));
                 }
-                ToClient::Welcome { .. } | ToClient::Seated { .. } => {}
+                ToClient::Welcome { .. }
+                | ToClient::Seated { .. }
+                | ToClient::Preview { .. }
+                | ToClient::PreviewRefused { .. } => {}
             }
             out.flush()?;
         }

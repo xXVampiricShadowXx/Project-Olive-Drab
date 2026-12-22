@@ -15,6 +15,11 @@ const BODY := 16
 const SMALL := 14
 const HEADING_SIZE := 17
 
+## How wide a scroll bar is. A list of text that scrolls keeps this much
+## free for its bar at all times: text that wrapped anew whenever the bar
+## came or went would leave empty lines behind.
+const SCROLL_BAR := 8
+
 const BACKGROUND := Color(0.11, 0.12, 0.11, 0.96)
 ## Behind menus and tips, which open over panels.
 const MENU := Color(0.17, 0.185, 0.165)

@@ -97,6 +97,20 @@ pub struct OnContact {
     pub withdraw_to: Option<Point>,
 }
 
+/// What a unit does with a move that a contact paused, once it is out of
+/// the contact (S9). An order that doesn't say leaves it to the engine:
+/// the move goes on unless the rest of its route passes near an enemy
+/// unit, or the unit probed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AfterContact {
+    /// The move goes on, whatever enemy its route passes, and after a
+    /// probe too. A broken unit still stops.
+    GoOn,
+    /// The move closes, and the unit waits for its next order.
+    Wait,
+}
+
 /// A unit as the scenario places it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UnitSetup {
@@ -168,6 +182,8 @@ pub struct Order {
     /// The standing instruction for contact while this order is the
     /// unit's last.
     pub on_contact: Option<OnContact>,
+    /// What becomes of the move if a contact pauses it.
+    pub after_contact: Option<AfterContact>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -196,6 +212,9 @@ pub enum Action {
         via: Vec<Point>,
         at_least_minutes: Option<u32>,
     },
+    /// Go on with what it is doing, under new instructions: for contact,
+    /// and for a move that a contact pauses.
+    Instruct,
 }
 
 #[derive(Deserialize)]
@@ -280,6 +299,8 @@ pub enum ActionKind {
     Observe,
     Reorganize,
     Leave,
+    /// Changes the unit's instructions, and nothing else.
+    Instruct,
 }
 
 /// A standing instruction for contact, as written.
@@ -321,6 +342,8 @@ pub struct OrderText {
     pub purpose: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_contact: Option<OnContactText>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_contact: Option<AfterContact>,
 }
 
 impl OrderText {
@@ -336,6 +359,7 @@ impl OrderText {
             at_least_minutes: None,
             purpose: String::new(),
             on_contact: None,
+            after_contact: None,
         }
     }
 }
@@ -362,6 +386,8 @@ struct OrderFile {
     purpose: String,
     #[serde(default)]
     on_contact: Option<OnContactText>,
+    #[serde(default)]
+    after_contact: Option<AfterContact>,
 }
 
 impl OrderFile {
@@ -376,6 +402,7 @@ impl OrderFile {
             at_least_minutes: self.at_least_minutes,
             purpose: self.purpose,
             on_contact: self.on_contact,
+            after_contact: self.after_contact,
         };
         (self.at, text)
     }
@@ -767,6 +794,7 @@ impl Scenario {
             at_least_minutes,
             purpose,
             on_contact,
+            after_contact,
             ..
         } = text;
         let what = format!("order {id}");
@@ -775,11 +803,24 @@ impl Scenario {
                 "{what} names a way with `by`, which only an order to leave takes"
             )));
         }
+        let unfought = "but units do not see or fight each other in this scenario";
+        if self.contact.is_none() {
+            if action == ActionKind::Instruct {
+                return Err(Error::new(format!(
+                    "{what} gives instructions for contact, {unfought}"
+                )));
+            }
+            if after_contact.is_some() {
+                return Err(Error::new(format!(
+                    "{what} says what the unit does after a contact, {unfought}"
+                )));
+            }
+        }
         let on_contact = match on_contact {
             None => None,
             Some(_) if self.contact.is_none() => {
                 return Err(Error::new(format!(
-                    "{what} gives an on_contact instruction, but units do not see or fight each other in this scenario"
+                    "{what} gives an on_contact instruction, {unfought}"
                 )));
             }
             Some(c) => Some(OnContact {
@@ -850,11 +891,24 @@ impl Scenario {
                         "{what} {verb} where the unit stands, so it takes no `at_least_minutes`"
                     )));
                 }
+                if after_contact.is_some() {
+                    return Err(Error::new(format!(
+                        "{what} {verb} where the unit stands, so it takes no `after_contact`: a contact has no move of its to pause"
+                    )));
+                }
                 match action {
                     ActionKind::Hold => Action::Hold,
                     ActionKind::Observe => Action::Observe,
                     _ => Action::Reorganize,
                 }
+            }
+            ActionKind::Instruct => {
+                if to.is_some() || !via.is_empty() || at_least_minutes.is_some() {
+                    return Err(Error::new(format!(
+                        "{what} only changes the unit's instructions, so it takes no `to`, `via` or `at_least_minutes`"
+                    )));
+                }
+                Action::Instruct
             }
         };
         Ok(Order {
@@ -863,6 +917,7 @@ impl Scenario {
             action,
             purpose,
             on_contact,
+            after_contact,
         })
     }
 }
@@ -925,11 +980,12 @@ mod tests {
                 withdraw_at: Some(Strength::Depleted),
                 withdraw_to: Some("FE 4838 9356".into()),
             }),
+            after_contact: Some(AfterContact::GoOn),
         };
         let json = serde_json::to_string(&text).expect("it writes");
         assert_eq!(
             json,
-            r#"{"unit":"N1","id":"out","action":"leave","by":"Polna east","via":["FE 4810 9310"],"at_least_minutes":5,"purpose":"Get out over the bridge.","on_contact":{"response":"withdraw","withdraw_at":"depleted","withdraw_to":"FE 4838 9356"}}"#
+            r#"{"unit":"N1","id":"out","action":"leave","by":"Polna east","via":["FE 4810 9310"],"at_least_minutes":5,"purpose":"Get out over the bridge.","on_contact":{"response":"withdraw","withdraw_at":"depleted","withdraw_to":"FE 4838 9356"},"after_contact":"go_on"}"#
         );
         assert_eq!(serde_json::from_str::<OrderText>(&json).ok(), Some(text));
         // A short order writes only what it says.

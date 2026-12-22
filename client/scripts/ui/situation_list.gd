@@ -2,7 +2,7 @@
 ## What is going on, down the left of the map: a card for each contact
 ## the side's units are in, and the alerts. Contacts in which a unit waits
 ## for an instruction come first, the soonest exchange at the top; then
-## the alerts, orders that came back before objectives; then the other
+## the alerts, about orders before those about objectives; then the other
 ## contacts. It scrolls once there is more than the screen has room for.
 class_name SituationList
 extends ScrollContainer
@@ -16,13 +16,14 @@ signal alert_shown(alert: Dictionary)
 ## The player put an alert away.
 signal alert_dismissed(key: String)
 
-const WIDTH := 370.0
+## How wide it is: its cards, and room for a scroll bar beside them.
+const WIDTH := 370.0 + Look.SCROLL_BAR
 ## The narrowest it goes to stay clear of the orders panel.
 const LEAST_WIDTH := 280.0
 ## The most alerts on show at once; the rest wait their turn.
 const MOST_ALERTS := 4
 ## Which kinds of alert come first.
-const FIRST := {"returned": 0, "objective": 1}
+const FIRST := {"returned": 0, "stopped": 1, "objective": 2}
 ## How often everything is written again, in seconds, since the time left
 ## to an exchange runs down and reports get older.
 const WORDS_EVERY := 0.25
@@ -44,6 +45,7 @@ var _since_words := 0.0
 func _ready() -> void:
 	theme = Look.theme()
 	horizontal_scroll_mode = SCROLL_MODE_DISABLED
+	vertical_scroll_mode = SCROLL_MODE_RESERVE
 	_rows = VBoxContainer.new()
 	_rows.size_flags_horizontal = SIZE_EXPAND_FILL
 	_rows.add_theme_constant_override("separation", 6)
@@ -83,7 +85,7 @@ func show_situation(state: WorldState, alerts: Array[Dictionary]) -> void:
 		order.append(_card(int(contact.get("id", 0))))
 	_arrange(order)
 	for alert in on_show:
-		(_alert_rows[alert.key] as AlertRow).write(state, alert)
+		(_alert_rows[alert.key] as AlertRow).alert = alert
 	_write()
 
 
@@ -133,7 +135,7 @@ func _write() -> void:
 		(_cards[number] as ContactCard).write(_state, now)
 	for key: String in _alert_rows:
 		var row: AlertRow = _alert_rows[key]
-		row.write(_state, row.alert)
+		row.write(_state, row.alert, now)
 
 
 func _soonest_first(contacts: Array[Dictionary]) -> Array[Dictionary]:
@@ -147,8 +149,8 @@ func _soonest_first(contacts: Array[Dictionary]) -> Array[Dictionary]:
 	return sorted
 
 
-## The alerts on show: orders that came back, then objectives, each the
-## newest first.
+## The alerts on show: orders that came back, units that wait for orders,
+## then objectives, each the newest first.
 func _first_alerts(alerts: Array[Dictionary]) -> Array[Dictionary]:
 	var places: Array[int] = []
 	for i in alerts.size():

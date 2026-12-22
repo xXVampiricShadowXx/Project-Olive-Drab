@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## How the picked unit stands, in the side panel: the steps it has left
 ## of strength, readiness and position, what it is doing and where it is
-## going, its contact and its instruction for it, the order that waits,
-## what it can count on to recover, and the nearest report of the enemy.
+## going, its contact and its instruction for it, the order that waits and
+## what becomes of it, what became of the last one a contact held up, what
+## it can count on to recover, and the nearest report of the enemy.
 class_name UnitCard
 extends VBoxContainer
 
@@ -102,6 +103,10 @@ func _what_it_does(state: WorldState, frame: Dictionary, own: Dictionary, t: flo
 		var there := float(route.get("arrives", 0))
 		var to := str((route.get("to", {}) as Dictionary).get("grid", ""))
 		said["route"] = ["Going to %s: there at %s, %s" % [to, WorldState.clock_text(there, t), state.until_text(there, t)], Look.TEXT]
+	if Describe.waits_for_orders(own):
+		said["interrupted"] = ["%s. It waits for orders" % Describe.interrupted(own, t), Look.CONTACT]
+	else:
+		said["interrupted"] = [Describe.interrupted(own, t), Look.TEXT]
 	var instruction := Describe.on_contact(own.get("on_contact", {}))
 	if own.has("contact"):
 		var number := int(own.contact)
@@ -114,7 +119,14 @@ func _what_it_does(state: WorldState, frame: Dictionary, own: Dictionary, t: flo
 		said["instruction"] = [instruction, Look.TEXT]
 	else:
 		said["instruction"] = ["No instruction for contact", Look.DIM]
-	said["waiting"] = [Describe.waiting(state, own, t), Look.TEXT]
+	# An order that waits says what becomes of it, if that is in question.
+	var waiting := Describe.waiting(state, own, t)
+	var outlook := Describe.outlook(own)
+	if outlook != "":
+		waiting += ". %s" % outlook
+	else:
+		said["after_contact"] = [Describe.after_contact(own), Look.TEXT]
+	said["waiting"] = [waiting, Look.TEXT]
 	said["recovery"] = [Describe.recovery(state, own, t), Look.TEXT]
 	var can := state.kind_of(own)
 	if not can.get("holds_ground", true):

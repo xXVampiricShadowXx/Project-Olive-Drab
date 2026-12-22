@@ -118,18 +118,25 @@ of them contested, wins.
   list on the right, to pick it and open the orders panel. The card under
   the list says how it stands, what it is doing, and when it recovers.
 - **Move** a unit: right-click where it should go. Shift + right-click
-  adds a place to pass on the way. Then press Enter, or **Send order**.
-  The panel also makes it **Hold**, **Observe** or **Reorganize** where
-  it is, or **Leave** the map.
+  adds a place to pass on the way. The map draws the way it would take,
+  and the panel says when it would get there, which enemy it would pass,
+  and whether it could take an objective there. Then press Enter, or
+  **Send order**. The panel also makes it **Hold**, **Observe** or
+  **Reorganize** where it is, or **Leave** the map.
 - **Say what it does on contact**, in the panel, before it meets the
   enemy: hold, probe, attack, prepare, stay in reserve, commit or
-  withdraw. The panel says what the one you choose means.
+  withdraw. The panel says what the one you choose means. **Afterwards**
+  says whether the unit goes on with its move once the contact is over, or
+  waits for you.
 - **Answer contacts.** Each contact your units are in has a card at the
   top left: who is in it, what each of your units is told to do, what the
   last exchange did, and how long until the next. An orange edge means one
   of your units needs an instruction before then. Click the unit, pick a
-  response in the orders panel, and send it. A unit without one fights on
-  the default response.
+  response in the orders panel, and send it: **Carry on**, which the panel
+  starts with, changes only what the unit is told to do. A unit without an
+  instruction fights on the default response.
+- **Give the next order** when an alert says that a unit waits for orders:
+  a contact ended its move, and the alert says why.
 - **The enemy** is the red diamonds: your side's reports of what it has
   seen, which fade as they get old.
 - **Objectives** are blue where you hold them and red where the enemy

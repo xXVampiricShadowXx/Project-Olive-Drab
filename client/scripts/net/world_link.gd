@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## A connection to a world server, by WebSocket, as the protocol
 ## (docs/reference/protocol.md) describes: `hello`, then `join`, then the
-## server's snapshot and updates, and the seat's orders.
+## server's snapshot and updates, the seat's orders, and its questions of
+## what an order would do.
 ##
 ## It only carries messages: it reads each one from the server and says
 ## so by a signal, and it writes the client's. What they mean is for
@@ -20,6 +21,9 @@ signal update_received(update: Dictionary)
 ## The answer to an order: taken, with the order's name, or refused,
 ## with the reason.
 signal order_answered(reference: int, taken: bool, text: String)
+## The answer to a question of what an order would do: the `preview`, or,
+## with an empty one, the reason there is none.
+signal preview_answered(reference: int, preview: Dictionary, reason: String)
 ## The connection ended: the server refused it, it was lost, or it was
 ## closed. `reason` says which, in words. `refused` is true when the
 ## server refused it, so trying again the same way will not help.
@@ -82,12 +86,14 @@ func close() -> void:
 ## Sends an order for one of the seat's units, and gives back the
 ## number its answer will carry, or 0 if the link is not seated.
 func send_order(order: Dictionary) -> int:
-	if phase != Phase.SEATED:
-		return 0
-	var reference := _next_ref
-	_next_ref += 1
-	_send({"type": "order", "ref": reference, "order": order})
-	return reference
+	return _send_with_order("order", order)
+
+
+## Asks what an order would do, without giving it, and gives back the
+## number the answer will carry, or 0 if the link is not seated. Only a
+## server whose `welcome` takes `preview` knows the question.
+func ask_preview(order: Dictionary) -> int:
+	return _send_with_order("preview", order)
 
 
 ## An address as the player typed it, made whole: `ws://` in front if it
@@ -152,6 +158,17 @@ func _finish() -> void:
 	ended.emit(reason, _refused)
 
 
+## Sends a message about an order, and gives back the number its answer
+## will carry, or 0 if the link is not seated.
+func _send_with_order(type: String, order: Dictionary) -> int:
+	if phase != Phase.SEATED:
+		return 0
+	var reference := _next_ref
+	_next_ref += 1
+	_send({"type": type, "ref": reference, "order": order})
+	return reference
+
+
 func _send(message: Dictionary) -> void:
 	_socket.send_text(JSON.stringify(message))
 
@@ -181,6 +198,10 @@ func _receive(text: String) -> void:
 			order_answered.emit(int(message.get("ref", 0)), true, str(message.get("order", "")))
 		"order_refused":
 			order_answered.emit(int(message.get("ref", 0)), false, str(message.get("reason", "")))
+		"preview":
+			preview_answered.emit(int(message.get("ref", 0)), message.get("preview", {}), "")
+		"preview_refused":
+			preview_answered.emit(int(message.get("ref", 0)), {}, str(message.get("reason", "")))
 		_:
 			# A message of a kind the client does not know: a later server
 			# may send more than this client reads, so pass over it.

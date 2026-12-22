@@ -121,6 +121,15 @@ fn two_bots_play_a_sejny_day_over_the_network_and_neither_learns_what_it_may_not
             p.side,
             p.tally
         );
+        // Each bot asked what its moves would do, and the server had time
+        // to say so while the day ran. A question it had no answer for yet
+        // went out with the world.
+        assert!(
+            p.tally.previews > 0 && p.tally.previews + p.tally.no_preview <= p.tally.asked,
+            "{}: {:?}",
+            p.side,
+            p.tally
+        );
         assert!(
             p.tally.contact_reports > 0,
             "{} fought: {:?}",

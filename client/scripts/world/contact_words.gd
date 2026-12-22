@@ -106,7 +106,8 @@ static func last(state: WorldState, contact: Dictionary, t: float) -> String:
 
 
 ## What each of the side's units did in the last exchange, and what came
-## of it for the unit.
+## of it for the unit; and why it found nowhere to fall back to, if it
+## didn't.
 static func results(contact: Dictionary) -> PackedStringArray:
 	var lines := PackedStringArray()
 	for fought: Dictionary in _last_units(contact):
@@ -114,6 +115,8 @@ static func results(contact: Dictionary) -> PackedStringArray:
 		for effect: Variant in fought.get("effects", []):
 			effects.append(str(effect).replace(": now ", ", now "))
 		var came := "; ".join(effects) if not effects.is_empty() else "nothing changed for it"
+		if fought.has("no_way_out"):
+			came += ". %s" % Describe.sentence(str(fought.no_way_out))
 		lines.append("%s %s: %s" % [fought.get("unit", ""), _did(fought), came])
 	return lines
 
