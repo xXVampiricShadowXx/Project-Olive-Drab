@@ -19,7 +19,9 @@
 //!   its own labels, when the next exchange comes, and what the last one
 //!   did to its own units;
 //! - the log entries for it and the public ones, numbered in its own
-//!   log, so that the numbers say nothing of the entries it doesn't see.
+//!   log, so that the numbers say nothing of the entries it doesn't see;
+//! - what an order to one of its units would do, worked out from the same
+//!   things ([`olive_drab_sim::field::preview`]).
 //!
 //! Nothing else reaches a seat: not the enemy's units, names, orders or
 //! ways, not who saw whom, not the dice's seed, and not the master
@@ -37,16 +39,21 @@ use olive_drab_sim::clock;
 use olive_drab_sim::dice::Relationship;
 use olive_drab_sim::field::World;
 use olive_drab_sim::field::picture::Sighting;
-use olive_drab_sim::field::recovery::Recovery as Outlook;
+use olive_drab_sim::field::preview::{Draft, Goes, Starts as DraftStarts};
+use olive_drab_sim::field::recovery::Recovery as UnitRecovery;
+use olive_drab_sim::field::resume::{Interrupted as UnitInterrupted, Verdict};
+use olive_drab_sim::field::route::Route as WorldRoute;
+use olive_drab_sim::field::scenario::short_ref;
 use olive_drab_sim::field::situation::{SideContact, SideExchange, WaitingOrder};
 use olive_drab_sim::field::world::{Entry, Stance as UnitStance, Unit as WorldUnit};
 use olive_drab_sim::units::Side;
-use olive_drab_terrain::{DM_PER_M, Point, Tier};
+use olive_drab_terrain::{DM_PER_M, Point, Terrain, Tier};
 
 use crate::protocol::{
-    Clock, Contact, Edge, Enemy, Exchange, Fought, Frame, Hold, HoldChange, Instruction, Kind,
-    Left, LogEntry, Near, Recovery, RecoveryStep, Route, Rules, SideInfo, Site, Snapshot, Spot,
-    Square, Stance, Standing, Status, Unit, Update, View, Waiting, Way, WorldInfo,
+    Clock, Contact, Edge, Enemy, Exchange, FallBack, Fought, Frame, Hold, HoldChange, Instruction,
+    Interrupted, Kind, Left, LogEntry, Near, Outlook, Passing, PlannedRoute, Preview, Recovery,
+    RecoveryStep, Route, Rules, SideInfo, Site, Snapshot, Spot, Square, Stance, Standing, Starts,
+    Status, Unit, Update, View, Waiting, Way, WorldInfo,
 };
 
 /// Metres east and north of the map's south-west corner, to the
@@ -62,13 +69,32 @@ fn tenths(x: f64) -> f64 {
 }
 
 /// A place on the map, with its grid reference to 10 m.
-fn spot(world: &World, p: Point) -> Spot {
+fn spot_on(terrain: &Terrain, p: Point) -> Spot {
     let (x, y) = metres(p);
     Spot {
         x,
         y,
-        grid: world.grid(p),
+        grid: short_ref(terrain, p),
     }
+}
+
+/// A place on the world's map.
+fn spot(world: &World, p: Point) -> Spot {
+    spot_on(&world.scenario().terrain, p)
+}
+
+/// A route's points, as `[seconds, x, y]`, for a unit that sets off at
+/// second `start`.
+fn timed(route: &WorldRoute, start: f64) -> Vec<[f64; 3]> {
+    route
+        .points
+        .iter()
+        .zip(&route.times)
+        .map(|(p, t)| {
+            let (x, y) = metres(*p);
+            [tenths(start + t), x, y]
+        })
+        .collect()
 }
 
 impl View {
@@ -139,23 +165,11 @@ fn unit(world: &World, u: &WorldUnit) -> Unit {
     } else {
         Status::OnMap
     };
-    let route = u.current().map(|leg| {
-        let start = f64::from(leg.start.seconds());
-        Route {
-            order: leg.order.clone(),
-            to: spot(world, leg.route.end()),
-            arrives: leg.end().seconds(),
-            points: leg
-                .route
-                .points
-                .iter()
-                .zip(&leg.route.times)
-                .map(|(p, t)| {
-                    let (x, y) = metres(*p);
-                    [tenths(start + t), x, y]
-                })
-                .collect(),
-        }
+    let route = u.current().map(|leg| Route {
+        order: leg.order.clone(),
+        to: spot(world, leg.route.end()),
+        arrives: leg.end().seconds(),
+        points: timed(&leg.route, f64::from(leg.start.seconds())),
     });
     let at = match u.current() {
         Some(leg) => leg.route.start(),
@@ -183,18 +197,20 @@ fn unit(world: &World, u: &WorldUnit) -> Unit {
             withdraw_at: c.withdraw_at,
             withdraw_to: c.withdraw_to.map(|p| spot(world, p)),
         }),
+        after_contact: u.after_contact,
         arrives: u.arrives.map(|t| t.seconds()),
         left: u.left.as_ref().map(|d| Left {
             at: d.at.seconds(),
             way: d.way.clone(),
         }),
-        waiting: u.waiting_order().map(|w| waiting(world, w)),
+        waiting: u.waiting_order().map(|w| waiting(world, u, w)),
+        interrupted: u.interrupted.as_ref().map(|i| interrupted(world, i)),
         recovery: world.recovery(u).map(recovery),
     }
 }
 
 /// A unit's order that waits to start.
-fn waiting(world: &World, w: WaitingOrder) -> Waiting {
+fn waiting(world: &World, u: &WorldUnit, w: WaitingOrder) -> Waiting {
     Waiting {
         order: w.order,
         action: w.action,
@@ -203,11 +219,33 @@ fn waiting(world: &World, w: WaitingOrder) -> Waiting {
         paused: w.paused,
         owes_s: w.owes_s,
         starts: w.starts.map(|t| t.seconds()),
+        outlook: world.outlook(u).map(outlook),
+    }
+}
+
+/// What becomes of an order that a contact held up.
+fn outlook(v: Verdict) -> Outlook {
+    Outlook {
+        goes_on: v.goes_on,
+        cause: v.cause,
+        why: v.why,
+    }
+}
+
+/// What became of a unit's order that a contact held up.
+fn interrupted(world: &World, i: &UnitInterrupted) -> Interrupted {
+    Interrupted {
+        order: i.order.clone(),
+        action: i.action,
+        to: i.to.map(|p| spot(world, p)),
+        by: i.by.clone(),
+        at: i.at.seconds(),
+        outcome: outlook(i.verdict.clone()),
     }
 }
 
 /// What a unit can count on to recover.
-fn recovery(r: Outlook) -> Recovery {
+fn recovery(r: UnitRecovery) -> Recovery {
     Recovery {
         steps: r
             .steps
@@ -261,6 +299,7 @@ fn exchange(x: SideExchange) -> Exchange {
                 unit: u.unit,
                 response: u.response,
                 effects: u.effects,
+                no_way_out: u.no_way_out,
             })
             .collect(),
     }
@@ -287,6 +326,65 @@ fn enemy(world: &World, s: &Sighting) -> Enemy {
         reported: s.reported_at.seconds(),
         moving: s.moving,
         in_view: s.in_view,
+    }
+}
+
+impl Preview {
+    /// Works out what an order would do. This can take a second or two for
+    /// a long route.
+    pub fn of(draft: &Draft) -> Preview {
+        let terrain = &draft.scenario().terrain;
+        let shown = draft.preview();
+        let (starts, starts_at) = match shown.starts {
+            DraftStarts::Now => (Starts::Now, None),
+            DraftStarts::AfterContact(_) => (Starts::AfterContact, None),
+            DraftStarts::OnceBack(at) => (Starts::OnceBack, Some(at.seconds())),
+        };
+        let mut preview = Preview {
+            starts,
+            starts_at,
+            from: spot_on(terrain, shown.from),
+            comes_back: None,
+            route: None,
+            there: false,
+            short_by_m: None,
+            objectives: shown.objectives,
+            cannot_take: shown.cannot_take,
+            fall_back: shown.fall_back.map(|f| FallBack {
+                from: spot_on(terrain, f.from),
+                to: f.route.as_ref().map(|r| spot_on(terrain, r.end())),
+                points: f.route.as_ref().map_or_else(Vec::new, |r| timed(r, 0.0)),
+                why: f.why,
+            }),
+        };
+        match shown.goes {
+            Goes::Nowhere => {}
+            Goes::ComesBack(reason) => preview.comes_back = Some(reason),
+            Goes::There { short_by_m } => {
+                preview.there = true;
+                preview.short_by_m = short_by_m.map(f64::round);
+            }
+            Goes::Moves(way) => {
+                preview.short_by_m = way.short_by_m.map(f64::round);
+                preview.route = Some(PlannedRoute {
+                    to: spot_on(terrain, way.route.end()),
+                    length_m: way.route.length_m().round(),
+                    takes_s: way.route.seconds().ceil() as u32,
+                    points: timed(&way.route, 0.0),
+                    ground: way.ground,
+                    crossings: way.crossings,
+                    passes: way
+                        .passes
+                        .into_iter()
+                        .map(|p| Passing {
+                            enemy: p.enemy,
+                            m: p.m.round(),
+                        })
+                        .collect(),
+                });
+            }
+        }
+        preview
     }
 }
 

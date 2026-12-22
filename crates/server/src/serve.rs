@@ -11,8 +11,13 @@
 //!   are taken, and written down, one at a time in the order they came.
 //! - The **listener** takes each new connection and starts its thread.
 //! - Each **connection's thread** reads its client's messages, answers
-//!   `hello` itself, hands `join` and orders to the world's thread, and
-//!   sends the client what the world's thread hands it.
+//!   `hello` itself, hands `join`, orders and previews to the world's
+//!   thread, and sends the client what the other threads hand it.
+//! - The **planner's thread** works previews of orders out. Finding a
+//!   route across the map takes a second or two, and the world can't wait
+//!   that long. So the world's thread only takes from the world what a
+//!   preview needs ([`World::draft`]), and the planner does the rest. It
+//!   takes the connections in turn, and of each only the newest question.
 //!
 //! The newest connection to a seat wins: an older one is told so, and
 //! closed. A message the server cannot read, or one out of turn, gets
@@ -28,7 +33,7 @@
 //! itself, since whether a name is taken would say something of the
 //! enemy's orders.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -40,6 +45,7 @@ use std::time::{Duration, Instant};
 use olive_drab_sim::clock::{self, Time};
 use olive_drab_sim::field::World;
 use olive_drab_sim::field::journal::Line;
+use olive_drab_sim::field::preview::Draft;
 use olive_drab_sim::field::scenario::OrderText;
 use olive_drab_sim::units::Side;
 use tungstenite::protocol::frame::coding::CloseCode;
@@ -48,8 +54,8 @@ use tungstenite::{Message, WebSocket};
 
 use crate::client::waited;
 use crate::folder::{Journal, next_check_after, real_now, world_time};
-use crate::protocol::{PROTOCOL, SeatInfo, ToClient, ToServer};
-use crate::seats::Seats;
+use crate::protocol::{PROTOCOL, Preview, SeatInfo, TAKES, ToClient, ToServer};
+use crate::seats::{Seat, Seats};
 use crate::view::Feed;
 use crate::{Error, Result};
 
@@ -75,6 +81,9 @@ const MAX_CLIENT_MESSAGE: usize = 64 << 10;
 /// after that.
 const ORDERS_BURST: f64 = 20.0;
 const ORDERS_PER_SECOND: f64 = 10.0;
+/// The same for previews of orders.
+const PREVIEWS_BURST: f64 = 10.0;
+const PREVIEWS_PER_SECOND: f64 = 5.0;
 
 /// What a server needs to run a world.
 pub struct Setup {
@@ -134,6 +143,11 @@ enum Request {
         reference: u64,
         order: OrderText,
     },
+    Preview {
+        conn: u64,
+        reference: u64,
+        order: OrderText,
+    },
     Gone {
         conn: u64,
     },
@@ -153,7 +167,15 @@ enum Request {
     Stop,
 }
 
-/// What the world's thread hands a connection's thread.
+/// A preview for the planner to work out.
+struct Question {
+    conn: u64,
+    reference: u64,
+    draft: Draft,
+    to: Sender<Out>,
+}
+
+/// What the other threads hand a connection's thread.
 enum Out {
     /// A message to send.
     Text(String),
@@ -190,7 +212,11 @@ impl Server {
             world: setup.world.name().to_string(),
             server: crate::program(),
         });
-        let live = Live::new(setup, notes_to);
+        let (planner, questions) = mpsc::channel();
+        thread::Builder::new()
+            .name("planner".into())
+            .spawn(move || plan(&questions))?;
+        let live = Live::new(setup, notes_to, planner);
         let world = thread::Builder::new()
             .name("world".into())
             .spawn(move || live.run(&inbox))?;
@@ -308,6 +334,40 @@ fn stopped() -> Error {
 
 fn json(message: &ToClient) -> String {
     serde_json::to_string(message).expect("a message always writes")
+}
+
+/// The planner: works previews out, one at a time, until the world's
+/// thread is gone. A connection keeps its turn when a newer question of
+/// its takes the place of one that waits.
+fn plan(questions: &Receiver<Question>) {
+    let mut waiting: VecDeque<Question> = VecDeque::new();
+    loop {
+        if waiting.is_empty() {
+            match questions.recv() {
+                Ok(question) => waiting.push_back(question),
+                Err(_) => return,
+            }
+        }
+        for question in questions.try_iter() {
+            match waiting.iter_mut().find(|w| w.conn == question.conn) {
+                Some(older) => {
+                    let older = std::mem::replace(older, question);
+                    let _ = older.to.send(Out::Text(json(&ToClient::PreviewRefused {
+                        reference: older.reference,
+                        reason: "a newer question took its place".into(),
+                    })));
+                }
+                None => waiting.push_back(question),
+            }
+        }
+        if let Some(question) = waiting.pop_front() {
+            let preview = Box::new(Preview::of(&question.draft));
+            let _ = question.to.send(Out::Text(json(&ToClient::Preview {
+                reference: question.reference,
+                preview,
+            })));
+        }
+    }
 }
 
 /// The listener: a thread for each new connection.
@@ -485,6 +545,7 @@ impl Read<'_> {
                     protocol: PROTOCOL,
                     server: self.hello.server.clone(),
                     world: self.hello.world.clone(),
+                    takes: TAKES.map(String::from).to_vec(),
                 })))
             }
             (
@@ -520,11 +581,54 @@ impl Read<'_> {
                     .map_err(gone)?;
                 Ok(None)
             }
+            (Stage::Seated, ToServer::Preview { reference, order }) => {
+                self.requests
+                    .send(Request::Preview {
+                        conn: self.conn,
+                        reference,
+                        order,
+                    })
+                    .map_err(gone)?;
+                Ok(None)
+            }
             (Stage::Hello, _) => Err("say hello first".into()),
             (Stage::Join, _) => Err("join a seat first".into()),
             (Stage::Joining, _) => Err("wait for the answer to join".into()),
             (Stage::Seated, _) => Err("this connection has its seat already".into()),
         }
+    }
+}
+
+/// How much of something a connection may still ask for: it fills up with
+/// time.
+struct Allowance {
+    left: f64,
+    burst: f64,
+    per_second: f64,
+    filled: Instant,
+}
+
+impl Allowance {
+    fn new(burst: f64, per_second: f64) -> Allowance {
+        Allowance {
+            left: burst,
+            burst,
+            per_second,
+            filled: Instant::now(),
+        }
+    }
+
+    /// Whether it may ask for one now.
+    fn has_one(&mut self) -> bool {
+        let now = Instant::now();
+        let filled = now.duration_since(self.filled).as_secs_f64() * self.per_second;
+        self.left = (self.left + filled).min(self.burst);
+        self.filled = now;
+        self.left >= 1.0
+    }
+
+    fn take_one(&mut self) {
+        self.left -= 1.0;
     }
 }
 
@@ -535,9 +639,19 @@ struct Conn {
     feed: Feed,
     to: Sender<Out>,
     last_sent: Instant,
-    /// How many orders it may give now: it fills up with time.
-    allowance: f64,
-    filled: Instant,
+    orders: Allowance,
+    previews: Allowance,
+}
+
+/// Why a seat can't give an order at all, whatever the world says of it.
+fn not_the_seats(seat: &Seat, order: &OrderText) -> Option<String> {
+    if order.id.is_some() {
+        Some("an order may not carry an id: the server names each order itself".to_string())
+    } else if !seat.commands(&order.unit) {
+        Some(format!("{} is not one of this seat's units", order.unit))
+    } else {
+        None
+    }
 }
 
 /// The world's thread.
@@ -553,10 +667,11 @@ struct Live {
     ended: bool,
     stuck: BTreeSet<String>,
     notes: Sender<String>,
+    planner: Sender<Question>,
 }
 
 impl Live {
-    fn new(setup: Setup, notes: Sender<String>) -> Live {
+    fn new(setup: Setup, notes: Sender<String>, planner: Sender<Question>) -> Live {
         let next_check = next_check_after(setup.world.now());
         Live {
             world: setup.world,
@@ -569,6 +684,7 @@ impl Live {
             ended: false,
             stuck: BTreeSet::new(),
             notes,
+            planner,
         }
     }
 
@@ -692,6 +808,11 @@ impl Live {
                 reference,
                 order,
             } => self.order(conn, reference, order)?,
+            Request::Preview {
+                conn,
+                reference,
+                order,
+            } => self.preview(conn, reference, order),
             Request::Gone { conn } => {
                 if let Some(c) = self.conns.remove(&conn) {
                     let seat = &self.seats.seats[c.seat];
@@ -818,7 +939,6 @@ impl Live {
         let _ = to.send(Out::Seated);
         let _ = to.send(Out::Text(json(&ToClient::Seated { seat: info, token })));
         let _ = to.send(Out::Text(json(&ToClient::Snapshot(Box::new(snapshot)))));
-        let now = Instant::now();
         self.conns.insert(
             conn,
             Conn {
@@ -826,9 +946,9 @@ impl Live {
                 peer,
                 feed,
                 to,
-                last_sent: now,
-                allowance: ORDERS_BURST,
-                filled: now,
+                last_sent: Instant::now(),
+                orders: Allowance::new(ORDERS_BURST, ORDERS_PER_SECOND),
+                previews: Allowance::new(PREVIEWS_BURST, PREVIEWS_PER_SECOND),
             },
         );
         self.note(note);
@@ -839,21 +959,12 @@ impl Live {
         let Some(c) = self.conns.get_mut(&conn) else {
             return Ok(());
         };
-        let now = Instant::now();
-        c.allowance = (c.allowance
-            + now.duration_since(c.filled).as_secs_f64() * ORDERS_PER_SECOND)
-            .min(ORDERS_BURST);
-        c.filled = now;
         let seat = &self.seats.seats[c.seat];
         let side = seat.side;
-        let refusal = if c.allowance < 1.0 {
-            Some("too many orders at once: wait a moment".to_string())
-        } else if order.id.is_some() {
-            Some("an order may not carry an id: the server names each order itself".to_string())
-        } else if !seat.commands(&order.unit) {
-            Some(format!("{} is not one of this seat's units", order.unit))
+        let refusal = if c.orders.has_one() {
+            not_the_seats(seat, &order)
         } else {
-            None
+            Some("too many orders at once: wait a moment".to_string())
         };
         let to = c.to.clone();
         let answer = |m: ToClient| {
@@ -863,7 +974,7 @@ impl Live {
             answer(ToClient::OrderRefused { reference, reason });
             return Ok(());
         }
-        c.allowance -= 1.0;
+        c.orders.take_one();
         self.advance();
         match self.world.give(side, order.clone()) {
             Ok(name) => {
@@ -887,6 +998,47 @@ impl Live {
             }),
         }
         Ok(())
+    }
+
+    /// Hands the planner a question about what an order would do, with what
+    /// it needs of the world, or refuses it for the reason the order would
+    /// be refused for.
+    fn preview(&mut self, conn: u64, reference: u64, order: OrderText) {
+        let Some(c) = self.conns.get_mut(&conn) else {
+            return;
+        };
+        let seat = &self.seats.seats[c.seat];
+        let side = seat.side;
+        let refusal = if c.previews.has_one() {
+            not_the_seats(seat, &order)
+        } else {
+            Some("too many questions at once: wait a moment".to_string())
+        };
+        let to = c.to.clone();
+        let refuse = |reason: String| {
+            let refused = ToClient::PreviewRefused { reference, reason };
+            let _ = to.send(Out::Text(json(&refused)));
+        };
+        if let Some(reason) = refusal {
+            refuse(reason);
+            return;
+        }
+        c.previews.take_one();
+        self.advance();
+        match self.world.draft(side, order) {
+            Ok(draft) => {
+                let question = Question {
+                    conn,
+                    reference,
+                    draft,
+                    to: to.clone(),
+                };
+                if self.planner.send(question).is_err() {
+                    refuse("the server can't work it out now".into());
+                }
+            }
+            Err(e) => refuse(e.to_string()),
+        }
     }
 
     fn seat_states(&self) -> Vec<SeatState> {
@@ -944,5 +1096,68 @@ impl Live {
             }
         }
         Ok(code)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use olive_drab_sim::field::Scenario;
+    use olive_drab_sim::field::scenario::ActionKind;
+
+    use super::*;
+
+    #[test]
+    fn the_planner_takes_connections_in_turn_and_the_newest_question_of_each() {
+        let day = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../data/scenarios")
+            .join("sejny-contact.toml");
+        let world = World::from_scenario(Scenario::load(&day).expect("the scenario loads"));
+        let draft = world
+            .draft(Side::Nato, OrderText::new("N1", ActionKind::Hold))
+            .expect("a draft");
+        let (ask, questions) = mpsc::channel();
+        let (to, answers) = mpsc::channel();
+        for (conn, reference) in [(1, 10), (2, 20), (1, 11), (3, 30), (2, 21), (1, 12)] {
+            let question = Question {
+                conn,
+                reference,
+                draft: draft.clone(),
+                to: to.clone(),
+            };
+            ask.send(question).expect("the planner listens");
+        }
+        drop((ask, to));
+        plan(&questions);
+
+        // Each question gets one answer: whether it was worked out.
+        let said: Vec<(u64, bool)> = answers
+            .iter()
+            .map(|out| {
+                let Out::Text(text) = out else {
+                    panic!("not a message");
+                };
+                match serde_json::from_str(&text).expect("it reads") {
+                    ToClient::Preview { reference, .. } => (reference, true),
+                    ToClient::PreviewRefused { reference, reason } => {
+                        assert_eq!(reason, "a newer question took its place");
+                        (reference, false)
+                    }
+                    other => panic!("{other:?}"),
+                }
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (10, false),
+                (20, false),
+                (11, false),
+                (12, true),
+                (21, true),
+                (30, true)
+            ]
+        );
     }
 }

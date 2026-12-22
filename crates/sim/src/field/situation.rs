@@ -71,6 +71,9 @@ pub struct SideResult {
     pub response: Response,
     /// Each consequence, as the log words it.
     pub effects: Vec<String>,
+    /// Why it found nowhere to fall back to, as far as the side knows, if
+    /// it didn't.
+    pub no_way_out: Option<String>,
 }
 
 /// A side's own unit near a contact it is not in.
@@ -127,7 +130,7 @@ impl Unit {
     /// The order of its that waits to start, if there is one.
     pub fn waiting_order(&self) -> Option<WaitingOrder> {
         let (action, to, by, paused) = match self.waiting.as_ref()? {
-            Waiting::Paused { order, rest } => {
+            Waiting::Paused { order, rest, .. } => {
                 let leaves_by = self
                     .leaving
                     .as_ref()
@@ -146,6 +149,7 @@ impl Unit {
                 Action::Observe => (ActionKind::Observe, None, None, false),
                 Action::Reorganize => (ActionKind::Reorganize, None, None, false),
                 Action::Leave { by, .. } => (ActionKind::Leave, None, Some(by.clone()), false),
+                Action::Instruct => unreachable!("new instructions never wait"),
             },
         };
         Some(WaitingOrder {
@@ -155,7 +159,11 @@ impl Unit {
             by,
             paused,
             owes_s: self.owed_s,
-            starts: self.start_due.map(|s| s.due),
+            // A new contact holds it up again.
+            starts: self
+                .start_due
+                .filter(|_| self.contact.is_none() && !self.falling_back)
+                .map(|s| s.due),
         })
     }
 }
@@ -195,6 +203,7 @@ impl World {
                                 unit: self.units[by.unit].id.clone(),
                                 response: by.response,
                                 effects: by.effects.clone(),
+                                no_way_out: by.no_way_out.clone(),
                             })
                             .collect(),
                     }),

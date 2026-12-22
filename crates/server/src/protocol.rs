@@ -10,14 +10,18 @@
 //! The protocol has a version, [`PROTOCOL`]. A client says which version
 //! it speaks in its first message, and the server refuses one it does
 //! not speak. A change that an older client would misread gets a new
-//! version; adding a field that clients may pass over does not.
+//! version; adding a field that clients may pass over does not. The
+//! server passes over nothing: it refuses a message or a field it does
+//! not know. So `welcome` lists what it takes beyond what version 1 began
+//! with, [`TAKES`], and a client keeps the rest to itself.
 //!
 //! Everything a seat receives comes from its side's view of the world
 //! ([`crate::view`]): what that side may know, and nothing else.
 
 use olive_drab_sim::field::control::CannotTake;
 use olive_drab_sim::field::recovery::HeldUp;
-use olive_drab_sim::field::scenario::{ActionKind, OrderText};
+use olive_drab_sim::field::resume::Cause;
+use olive_drab_sim::field::scenario::{ActionKind, AfterContact, OrderText};
 use olive_drab_sim::field::situation::Apart;
 use olive_drab_sim::field::stats::{Moves, Water};
 use olive_drab_sim::judgment::Sight;
@@ -29,6 +33,11 @@ use serde::{Deserialize, Serialize};
 
 /// The protocol's version.
 pub const PROTOCOL: u32 = 1;
+
+/// What the server takes beyond what version 1 began with: the
+/// `after_contact` of an order, orders to `instruct`, and the message
+/// `preview`.
+pub const TAKES: [&str; 3] = ["after_contact", "instruct", "preview"];
 
 /// A message from a client to the server.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -60,6 +69,13 @@ pub enum ToServer {
         reference: u64,
         order: OrderText,
     },
+    /// Asks what an order would do, without giving it. The order and its
+    /// `ref` are as in `order`.
+    Preview {
+        #[serde(rename = "ref")]
+        reference: u64,
+        order: OrderText,
+    },
 }
 
 /// A message from the server to a client.
@@ -73,6 +89,9 @@ pub enum ToClient {
         server: String,
         /// The world's name.
         world: String,
+        /// What it takes beyond what the version began with: [`TAKES`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        takes: Vec<String>,
     },
     /// The server goes no further with this connection, and says why.
     /// It closes the connection after this.
@@ -98,6 +117,19 @@ pub enum ToClient {
     },
     /// The order with this `ref` was refused, and nothing changed.
     OrderRefused {
+        #[serde(rename = "ref")]
+        reference: u64,
+        reason: String,
+    },
+    /// What the order asked about under this `ref` would do.
+    Preview {
+        #[serde(rename = "ref")]
+        reference: u64,
+        preview: Box<Preview>,
+    },
+    /// There is no preview under this `ref`: the order would be refused
+    /// for this reason, or a newer question took this one's place.
+    PreviewRefused {
         #[serde(rename = "ref")]
         reference: u64,
         reason: String,
@@ -320,6 +352,10 @@ pub struct Unit {
     /// Its standing instruction for contact.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_contact: Option<Instruction>,
+    /// What becomes of a move of its that a contact pauses. Absent when
+    /// its order leaves that to the engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_contact: Option<AfterContact>,
     /// When it comes onto the map, while it has not yet: seconds since
     /// 00:00 on Day 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -332,6 +368,10 @@ pub struct Unit {
     /// it to pass.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting: Option<Waiting>,
+    /// What became of its last order that a contact held up: until its next
+    /// order or, for a move that went on, until the unit is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interrupted: Option<Interrupted>,
     /// What it can count on to recover, while it has something to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery: Option<Recovery>,
@@ -409,6 +449,40 @@ pub struct Waiting {
     /// 00:00 on Day 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts: Option<u32>,
+    /// What would become of it if the contact ended now, as far as the side
+    /// knows; or, once it is certain, why it goes on. Absent when it simply
+    /// starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outlook: Option<Outlook>,
+}
+
+/// What becomes of an order that a contact held up.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Outlook {
+    /// Whether it goes on, rather than close.
+    pub goes_on: bool,
+    pub cause: Cause,
+    /// The cause in words, such as `its order says to wait`.
+    pub why: String,
+}
+
+/// An order that a contact held up, once it was settled.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Interrupted {
+    /// The order's name.
+    pub order: String,
+    pub action: ActionKind,
+    /// Where a move goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Spot>,
+    /// The way off the map an order to leave takes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// When it was settled, in seconds since 00:00 on Day 1.
+    pub at: u32,
+    /// Whether it went on, rather than close, and why.
+    #[serde(flatten)]
+    pub outcome: Outlook,
 }
 
 /// What a unit that is worn down can count on to recover.
@@ -544,6 +618,10 @@ pub struct Fought {
     /// What came of it for the unit, in words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<String>,
+    /// Why it found nowhere to fall back to, as far as the side knows, if
+    /// it was to and stayed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_way_out: Option<String>,
 }
 
 /// One of the side's units near a contact it is not in.
@@ -555,6 +633,105 @@ pub struct Near {
     pub enemy: String,
     /// Why it isn't fighting that enemy.
     pub apart: Apart,
+}
+
+/// What an order would do, as far as the unit's side knows. It holds for
+/// the moment it was asked: the world runs on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Preview {
+    pub starts: Starts,
+    /// For an order that starts [`Starts::OnceBack`], when the unit is
+    /// there: seconds since 00:00 on Day 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at: Option<u32>,
+    /// Where the unit sets off from, or stands.
+    pub from: Spot,
+    /// Why the order would come back, if it would.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comes_back: Option<String>,
+    /// The move it would make. Absent for an order to stand, or for new
+    /// instructions alone, for one that would come back, and for a unit
+    /// that is where the order sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<PlannedRoute>,
+    /// Whether it is a move, and the unit is there already.
+    #[serde(default)]
+    pub there: bool,
+    /// How far from where the order sends it the unit ends, in metres, when
+    /// it can get no nearer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_by_m: Option<f64>,
+    /// The objectives it would stand on then, by their places in
+    /// [`Snapshot::objectives`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objectives: Vec<usize>,
+    /// Why it couldn't take them, if it couldn't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cannot_take: Option<CannotTake>,
+    /// Where it would fall back to if it had to: from where it stands while
+    /// it is in a contact, and otherwise from where the order takes it.
+    /// Absent when the question doesn't arise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fall_back: Option<FallBack>,
+}
+
+/// When an order starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Starts {
+    /// At once.
+    Now,
+    /// Once the unit's contact ends.
+    AfterContact,
+    /// Once the unit has got where it is falling back to.
+    OnceBack,
+}
+
+/// The route a move would take.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlannedRoute {
+    /// Where it ends.
+    pub to: Spot,
+    pub length_m: f64,
+    /// How long it takes, in seconds.
+    pub takes_s: u32,
+    /// Each point where the route starts, bends or changes pace, as
+    /// `[seconds since the unit set off, x, y]`.
+    pub points: Vec<[f64; 3]>,
+    /// The ground it mostly covers, such as `2.1 km on road 653`.
+    pub ground: String,
+    /// Each river or lake it crosses and how, in order, such as `crosses
+    /// the Marycha by the bridge on road 653`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub crossings: Vec<String>,
+    /// The enemy units it passes within [`Rules::fall_back_m`] of, where
+    /// the side's reports put them, in the order it passes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub passes: Vec<Passing>,
+}
+
+/// An enemy unit that a route passes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Passing {
+    /// The side's own label for it.
+    pub enemy: String,
+    /// How near the route comes to where the side's report puts it, in
+    /// metres.
+    pub m: f64,
+}
+
+/// Where a unit would fall back to.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FallBack {
+    pub from: Spot,
+    /// Where it would go. Absent when nowhere is safe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Spot>,
+    /// The way there, as in [`PlannedRoute::points`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<[f64; 3]>,
+    /// Why there, or why nowhere is safe, in words.
+    pub why: String,
 }
 
 /// What changed for a side since the last snapshot or update. Each list

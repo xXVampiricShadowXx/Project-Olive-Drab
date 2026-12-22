@@ -52,6 +52,7 @@
 //!   are numbered in an order drawn from the seed too.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use olive_drab_terrain::Point;
 use olive_drab_terrain::query::distance_m;
@@ -61,9 +62,14 @@ use super::control::Control;
 use super::light::Light;
 pub use super::log::{ContactId, Entry, Event, NextLight};
 use super::picture::Picture;
+use super::preview::Plan;
 use super::recovery::Rest;
+use super::resume::{Interrupted, Verdict};
 use super::route::{Description, Mover, Route, distance, duration};
-use super::scenario::{Action, ContactRules, OnContact, Order, OrderText, Scenario, short_ref};
+use super::scenario::{
+    Action, ActionKind, AfterContact, ContactRules, OnContact, Order, OrderText, Scenario,
+    short_ref,
+};
 use super::sight::{Glance, Motion, line_of_sight, size_up};
 use super::stats::UnitType;
 use crate::Error;
@@ -107,10 +113,16 @@ pub struct Unit {
     pub contact: Option<ContactId>,
     /// Its standing instruction for contact, from its last order.
     pub on_contact: Option<OnContact>,
+    /// What becomes of a move of its that a contact pauses, from its last
+    /// order. Without it, the engine decides ([`super::resume`]).
+    pub after_contact: Option<AfterContact>,
     /// Its response in the last exchange of its current contact.
     pub(super) last_response: Option<Response>,
     /// An order waiting for its contact to end.
     pub(super) waiting: Option<Waiting>,
+    /// What became of its last order that a contact held up, until its next
+    /// order, or until the move that went on is done.
+    pub interrupted: Option<Interrupted>,
     /// Seconds the waiting order owes before it starts: time costs (J4).
     pub(super) owed_s: u32,
     /// The scheduled start of the waiting order, while only the time it
@@ -160,6 +172,7 @@ impl Stance {
             Action::Observe => Stance::Observe,
             Action::Reorganize => Stance::Reorganize,
             Action::Hold | Action::Move { .. } | Action::Leave { .. } => Stance::Hold,
+            Action::Instruct => unreachable!("new instructions leave a unit's stance alone"),
         }
     }
 }
@@ -185,8 +198,14 @@ pub(super) struct Start {
 /// An order waiting for a unit's contact to end.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Waiting {
-    /// A move a contact paused: the rest of its route.
-    Paused { order: String, rest: Route },
+    /// A move a contact paused: the rest of its route and, once the
+    /// contact has ended and only the time it cost holds the move up, why
+    /// it goes on.
+    Paused {
+        order: String,
+        rest: Route,
+        verdict: Option<Verdict>,
+    },
     /// An order that arrived during the contact.
     Pending(Order),
 }
@@ -267,6 +286,18 @@ impl Unit {
                     .length_m()
             })
             .sum()
+    }
+
+    /// The ground it has covered up to `t`, for any `t` from the start of
+    /// its current move on: where it started, then each point where its way
+    /// starts or bends.
+    pub(super) fn came(&self, t: Time) -> Vec<Point> {
+        let mut path = vec![self.start];
+        for leg in self.legs.iter().filter(|leg| leg.start <= t) {
+            let done = leg.route.until(f64::from(t.seconds_since(leg.start)));
+            path.extend(done.points);
+        }
+        path
     }
 
     /// The unit's track, for the replay: each point where it starts,
@@ -364,7 +395,9 @@ pub(super) enum Wake {
 
 /// A scenario on a terrain map, running.
 pub struct World {
-    pub(super) scenario: Scenario,
+    /// Shared with the previews of orders worked out beside the world
+    /// ([`super::preview`]). Nothing changes it.
+    pub(super) scenario: Arc<Scenario>,
     pub(super) now: Time,
     pub(super) units: Vec<Unit>,
     pub(super) queue: BTreeMap<(Time, u64), Wake>,
@@ -445,8 +478,10 @@ impl World {
                 posture: Posture::Holding,
                 contact: None,
                 on_contact: None,
+                after_contact: None,
                 last_response: None,
                 waiting: None,
+                interrupted: None,
                 owed_s: 0,
                 start_due: None,
                 falling_back: false,
@@ -485,7 +520,7 @@ impl World {
             control,
             order_ids,
             secret_order,
-            scenario,
+            scenario: Arc::new(scenario),
         };
 
         // The end comes first at its moment, then the weather and the
@@ -628,6 +663,19 @@ impl World {
     /// is taken and comes back in the log, as a scripted order would.
     pub fn give(&mut self, side: Side, text: OrderText) -> crate::Result<String> {
         self.advance_to(self.now);
+        let (_, order) = self.read(side, text)?;
+        let id = order.id.clone();
+        self.order_ids.insert(id.clone());
+        self.order(order, false);
+        self.look_on_next_beat();
+        self.check_rest();
+        self.record_states();
+        Ok(id)
+    }
+
+    /// Checks an order from one side's commander, and reads it: the unit it
+    /// is for, and the order under its name.
+    pub(super) fn read(&self, side: Side, text: OrderText) -> crate::Result<(usize, Order)> {
         if self.ended {
             return Err(Error::new(format!(
                 "the scenario ended at {}",
@@ -670,13 +718,7 @@ impl World {
                 .find(|id| !self.order_ids.contains(id))
                 .expect("some number is free"),
         };
-        let order = self.scenario.read_order(text, id.clone())?;
-        self.order_ids.insert(id.clone());
-        self.order(order, false);
-        self.look_on_next_beat();
-        self.check_rest();
-        self.record_states();
-        Ok(id)
+        Ok((unit, self.scenario.read_order(text, id)?))
     }
 
     // --- Read access -------------------------------------------------
@@ -1127,6 +1169,7 @@ impl World {
             distance(distance_m(end, asked))
         });
         let order = leg.order.clone();
+        u.interrupted.take_if(|i| i.order == order);
         u.at = end;
         u.moving = None;
         u.posture = u.stance.posture();
@@ -1196,7 +1239,13 @@ impl World {
         };
         let rest = leg.planned.after(f64::from(now.seconds_since(leg.start)));
         let order = self.stop(unit).expect("it was moving");
-        self.units[unit].waiting = Some(Waiting::Paused { order, rest });
+        let u = &mut self.units[unit];
+        u.interrupted = None;
+        u.waiting = Some(Waiting::Paused {
+            order,
+            rest,
+            verdict: None,
+        });
     }
 
     /// Starts the order waiting for a unit's contact to end, once any
@@ -1214,13 +1263,21 @@ impl World {
             return;
         }
         match self.units[unit].waiting.take().expect("checked above") {
-            Waiting::Paused { order, rest } => self.resume(unit, order, rest),
+            Waiting::Paused {
+                order,
+                rest,
+                verdict,
+            } => {
+                let verdict = verdict.expect("settled as the contact ended");
+                self.resume(unit, order, rest, verdict);
+            }
             Waiting::Pending(order) => self.order(order, true),
         }
     }
 
-    /// Resumes a paused move along the rest of its route.
-    fn resume(&mut self, unit: usize, order: String, rest: Route) {
+    /// Resumes a paused move along the rest of its route. `verdict` says
+    /// why it goes on.
+    fn resume(&mut self, unit: usize, order: String, rest: Route, verdict: Verdict) {
         if rest.length_m() < 1.0 {
             // Paused within a metre of its end, it is there. A unit on its
             // way off the map leaves it now, as on arriving.
@@ -1244,6 +1301,18 @@ impl World {
             .as_ref()
             .filter(|(o, _)| *o == order)
             .map(|(_, way)| way.clone());
+        let went_on = Interrupted {
+            order: order.clone(),
+            action: if leaves_by.is_some() {
+                ActionKind::Leave
+            } else {
+                ActionKind::Move
+            },
+            to: Some(leg.route.end()),
+            by: leaves_by.clone(),
+            at: self.now,
+            verdict: verdict.clone(),
+        };
         let event = Event::OrderResumed {
             order,
             unit: self.units[unit].id.clone(),
@@ -1252,10 +1321,13 @@ impl World {
             takes: duration(leg.route.seconds()),
             arrives: clock::format(leg.end()),
             leaves_by,
+            cause: verdict.cause,
+            because: verdict.why,
         };
         self.log(Visibility::Side(self.units[unit].side), event);
         self.start_leg(unit, leg, &description);
         let u = &mut self.units[unit];
+        u.interrupted = Some(went_on);
         u.posture = Posture::Moving;
         u.preparation = Preparation::Unprepared;
     }
@@ -1268,9 +1340,9 @@ impl World {
 
     // --- Orders ----------------------------------------------------------
 
-    /// Carries out an order now. `after_contact` is set for an order that
-    /// waited for its unit's contact to end.
-    fn order(&mut self, order: Order, after_contact: bool) {
+    /// Carries out an order now. `waited` is set for an order that waited
+    /// for its unit's contact to end.
+    fn order(&mut self, order: Order, waited: bool) {
         let unit = self
             .units
             .iter()
@@ -1291,10 +1363,17 @@ impl World {
             self.log(Visibility::Side(side), event);
             return;
         }
-        // An order replaces the unit's last one, with its instruction for
-        // contact, and any order to leave the map.
+        // An order replaces the unit's last one, with its instructions, and
+        // any order to leave the map. One that only gives new instructions
+        // leaves the rest of the last one alone.
         self.units[unit].on_contact = order.on_contact.clone();
+        self.units[unit].after_contact = order.after_contact;
+        if order.action == Action::Instruct {
+            self.instruct(unit, order);
+            return;
+        }
         self.units[unit].leaving = None;
+        self.units[unit].interrupted = None;
 
         if self.units[unit].contact.is_some() || self.units[unit].falling_back {
             self.order_in_contact(unit, order);
@@ -1322,16 +1401,12 @@ impl World {
         } = order;
         match action {
             Action::Hold | Action::Observe | Action::Reorganize => {
-                if !after_contact {
+                if !waited {
                     let event = self.stand_ordered(&action, id, name, here, replaces);
                     self.log(Visibility::Side(side), event);
                 }
             }
-            Action::Move {
-                to,
-                via,
-                at_least_minutes,
-            } => match self.plan(unit, here, &via, to, at_least_minutes) {
+            Action::Move { ref via, .. } => match self.plan(unit, here, &action) {
                 Err(reason) => {
                     let event = Event::OrderReturned {
                         order: id,
@@ -1340,7 +1415,7 @@ impl World {
                     };
                     self.log(Visibility::Side(side), event);
                 }
-                Ok((route, _)) if route.length_m() < 1.0 => {
+                Ok(Plan { to, route, .. }) if route.length_m() < 1.0 => {
                     let short_by = (!route.reached).then(|| distance(distance_m(here, to)));
                     let event = Event::AlreadyThere {
                         order: id,
@@ -1352,64 +1427,65 @@ impl World {
                     };
                     self.log(Visibility::Side(side), event);
                 }
-                Ok((route, description)) => {
-                    let leg = Leg {
-                        order: id,
-                        start: self.now,
-                        planned: route.clone(),
-                        route,
-                    };
-                    self.set_off(unit, leg, to, &via, &description, replaces, None);
-                }
+                Ok(plan) => self.set_off(unit, id, plan, via, replaces, None),
             },
             Action::Leave {
-                by,
-                via,
-                at_least_minutes,
-            } => {
-                let way = self.scenario.ways[&side]
-                    .iter()
-                    .find(|w| w.name == by)
-                    .expect("the scenario checked the way")
-                    .clone();
-                let to = way.nearest(here);
-                match self.plan(unit, here, &via, to, at_least_minutes) {
-                    Err(reason) => {
-                        let event = Event::OrderReturned {
-                            order: id,
-                            unit: name,
-                            reason,
-                        };
-                        self.log(Visibility::Side(side), event);
-                    }
-                    Ok((route, _)) if !route.reached => {
-                        let reason = format!(
-                            "it can get no nearer than {} to {}, at {}, so it cannot leave the map there",
-                            distance(distance_m(route.end(), to)),
-                            by,
-                            self.grid(to)
-                        );
-                        let event = Event::OrderReturned {
-                            order: id,
-                            unit: name,
-                            reason,
-                        };
-                        self.log(Visibility::Side(side), event);
-                    }
-                    Ok((route, _)) if route.length_m() < 1.0 => self.leave_map(unit, id, by),
-                    Ok((route, description)) => {
-                        let leg = Leg {
-                            order: id.clone(),
-                            start: self.now,
-                            planned: route.clone(),
-                            route,
-                        };
-                        self.set_off(unit, leg, to, &via, &description, replaces, Some(&by));
-                        self.units[unit].leaving = Some((id, by));
-                    }
+                ref by, ref via, ..
+            } => match self.plan(unit, here, &action) {
+                Err(reason) => {
+                    let event = Event::OrderReturned {
+                        order: id,
+                        unit: name,
+                        reason,
+                    };
+                    self.log(Visibility::Side(side), event);
                 }
-            }
+                Ok(plan) if plan.route.length_m() < 1.0 => {
+                    self.leave_map(unit, id, by.clone());
+                }
+                Ok(plan) => {
+                    self.set_off(unit, id.clone(), plan, via, replaces, Some(by));
+                    self.units[unit].leaving = Some((id, by.clone()));
+                }
+            },
+            Action::Instruct => unreachable!("new instructions were given above"),
         }
+    }
+
+    /// Gives a unit new instructions, which it has already: they take the
+    /// place of those that an order waiting for its contact to end carries
+    /// too. The unit goes on with everything else: its move, the order
+    /// that waits, or how it stands.
+    fn instruct(&mut self, unit: usize, order: Order) {
+        if let Some(Waiting::Pending(waiting)) = &mut self.units[unit].waiting {
+            waiting.on_contact = order.on_contact.clone();
+            waiting.after_contact = order.after_contact;
+        }
+        let event = Event::Instructed {
+            order: order.id,
+            unit: order.unit,
+            on_contact: order.on_contact.map(|c| self.answer_text(&c)),
+            after_contact: order.after_contact,
+        };
+        self.log(Visibility::Side(self.units[unit].side), event);
+    }
+
+    /// An instruction for contact in words, such as `hold, and withdraw
+    /// once depleted, to FE 5374 9773`.
+    fn answer_text(&self, c: &OnContact) -> String {
+        let mut text = c.response.label().to_string();
+        let withdraws = c.response == Response::Withdraw;
+        if let Some(limit) = c.withdraw_at.filter(|_| !withdraws) {
+            text += &format!(", and withdraw once {}", limit.label());
+        }
+        if let Some(to) = c.withdraw_to {
+            text += &if withdraws || c.withdraw_at.is_some() {
+                format!(", to {}", self.grid(to))
+            } else {
+                format!(", withdrawing to {} if it must", self.grid(to))
+            };
+        }
+        text
     }
 
     /// A unit comes onto the map, by the nearest of its side's ways.
@@ -1442,7 +1518,9 @@ impl World {
         });
         u.leaving = None;
         u.waiting = None;
+        u.interrupted = None;
         u.on_contact = None;
+        u.after_contact = None;
         u.owed_s = 0;
         u.start_due = None;
         let (id, side, at) = (u.id.clone(), u.side, u.at);
@@ -1536,6 +1614,7 @@ impl World {
             Action::Observe => format!("observes from where it {place}"),
             Action::Reorganize => format!("reorganizes where it {place}"),
             Action::Leave { by, .. } => format!("leaves the map by {by}"),
+            Action::Instruct => unreachable!("new instructions never wait"),
         };
         let event = Event::OrderWaits {
             order: order.id.clone(),
@@ -1548,37 +1627,35 @@ impl World {
         self.log(Visibility::Side(side), event);
     }
 
-    /// Finds a unit's route in the weather of the moment.
-    fn plan(
-        &self,
-        unit: usize,
-        here: Point,
-        via: &[Point],
-        to: Point,
-        at_least_minutes: Option<u32>,
-    ) -> Result<(Route, Description), String> {
-        let mover = self.mover(unit);
-        let mut route = mover.route(here, via, to)?;
-        if let Some(minutes) = at_least_minutes {
-            route.slow_to(f64::from(minutes) * 60.0);
-        }
-        let description = mover.describe(&route, &self.scenario.terrain);
-        Ok((route, description))
+    /// Where an order to move or to leave the map takes a unit that sets
+    /// off from `here` now, or why the order comes back.
+    fn plan(&self, unit: usize, here: Point, action: &Action) -> Result<Plan, String> {
+        let side = self.units[unit].side;
+        self.scenario.plan(&self.mover(unit), side, here, action)
     }
 
     /// Starts a unit on a move: to leave the map by a way, when
     /// `leaves_by` names one.
-    #[allow(clippy::too_many_arguments)]
     fn set_off(
         &mut self,
         unit: usize,
-        leg: Leg,
-        to: Point,
+        order: String,
+        plan: Plan,
         via: &[Point],
-        description: &Description,
         replaces: Option<String>,
         leaves_by: Option<&str>,
     ) {
+        let Plan {
+            to,
+            route,
+            description,
+        } = plan;
+        let leg = Leg {
+            order,
+            start: self.now,
+            planned: route.clone(),
+            route,
+        };
         let stops_short = (!leg.route.reached).then(|| {
             let asked = *leg.route.asked.last().expect("a route goes somewhere");
             format!(
@@ -1604,7 +1681,7 @@ impl World {
         };
         let side = self.units[unit].side;
         self.log(Visibility::Side(side), event);
-        self.start_leg(unit, leg, description);
+        self.start_leg(unit, leg, &description);
         let u = &mut self.units[unit];
         u.posture = Posture::Moving;
         u.preparation = Preparation::Unprepared;
@@ -2920,7 +2997,7 @@ mod tests {
         world.units[n1].at = there;
 
         // Once it may go on, it leaves the map.
-        world.start_waiting(n1);
+        world.after_contact(n1, &[], false);
         let left = world.units[n1].left.as_ref().expect("N1 left the map");
         assert_eq!(
             (left.way.as_str(), left.order.as_str()),

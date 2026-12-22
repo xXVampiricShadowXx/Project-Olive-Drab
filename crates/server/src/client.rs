@@ -46,6 +46,9 @@ pub struct Seated {
     /// it.
     pub token: Option<String>,
     pub snapshot: Snapshot,
+    /// What the server takes beyond what the protocol's version began with
+    /// ([`crate::protocol::TAKES`]).
+    pub takes: Vec<String>,
 }
 
 /// A connection to a server.
@@ -55,6 +58,7 @@ pub struct Client {
     pub world: String,
     /// What the server calls itself, such as `olive-drab 0.1.0`.
     pub server: String,
+    takes: Vec<String>,
 }
 
 impl Client {
@@ -87,15 +91,22 @@ impl Client {
             ws,
             world: String::new(),
             server: String::new(),
+            takes: Vec::new(),
         };
         connection.send(&ToServer::Hello {
             protocol: PROTOCOL,
             client: client.to_string(),
         })?;
         match connection.answer()? {
-            ToClient::Welcome { world, server, .. } => {
+            ToClient::Welcome {
+                world,
+                server,
+                takes,
+                ..
+            } => {
                 connection.world = world;
                 connection.server = server;
+                connection.takes = takes;
                 Ok(connection)
             }
             ToClient::Refused { reason } => Err(Error::new(format!("refused: {reason}"))),
@@ -127,6 +138,7 @@ impl Client {
                 seat,
                 token,
                 snapshot: *snapshot,
+                takes: self.takes.clone(),
             }),
             other => Err(unexpected(&other)),
         }
@@ -136,6 +148,13 @@ impl Client {
     /// same `reference`, comes later among the messages.
     pub fn order(&mut self, reference: u64, order: OrderText) -> Result<()> {
         self.send(&ToServer::Order { reference, order })
+    }
+
+    /// Asks what an order would do, without giving it. The answer, under
+    /// the same `reference`, comes later among the messages. Only for a
+    /// server that takes `preview` ([`Seated::takes`]).
+    pub fn preview(&mut self, reference: u64, order: OrderText) -> Result<()> {
+        self.send(&ToServer::Preview { reference, order })
     }
 
     /// The next message from the server, waiting at most `wait`: the

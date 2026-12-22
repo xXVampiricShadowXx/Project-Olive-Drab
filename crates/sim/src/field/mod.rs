@@ -59,11 +59,14 @@
 //! | Routes, slope and the time a move takes | [`route`] |
 //! | Who sees whom (J2) | [`sight`] |
 //! | Each side's reports and picture of the enemy | [`picture`] |
-//! | When a contact starts (J1), its exchanges, falling back (J6) | [`contact`] |
+//! | When a contact starts (J1), and its exchanges | [`contact`] |
+//! | Where a unit falls back to (J6) | [`retreat`] |
+//! | What becomes of a move that a contact held up | [`resume`] |
 //! | Objectives, who holds them, the day's result, fire on protected sites (C1 to C5) | [`control`] |
 //! | Recovery out of contact: readiness and strength (S13) | [`recovery`] |
 //! | Scenario files on a terrain map, and each side's ways on and off it | [`scenario`] |
 //! | A side's open contacts, and what its units wait to do, as its commander may know them | [`situation`] |
+//! | What an order would do, before it is given | [`preview`] |
 //! | Orders, moving units, coming onto the map and leaving it, looking about, how closely units watch (S12) | [`world`] |
 //! | The event log, and who may see each entry | [`log`] |
 //! | Saving a world as its orders, and playing it again | [`journal`] |
@@ -76,7 +79,10 @@ pub mod journal;
 pub mod light;
 pub mod log;
 pub mod picture;
+pub mod preview;
 pub mod recovery;
+pub mod resume;
+pub mod retreat;
 pub mod route;
 pub mod scenario;
 pub mod sight;

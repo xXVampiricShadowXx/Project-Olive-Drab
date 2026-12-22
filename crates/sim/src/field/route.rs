@@ -250,11 +250,14 @@ impl<'a> Mover<'a> {
             (hi - lo + SQRT_2 * lo) * cell_m * self.min_pace
         };
         let key = |f: f64| (f as f32).to_bits();
-        let mut g = vec![f32::INFINITY; n];
-        let mut came = vec![u32::MAX; n];
+        // All three start at zero, which the system hands out without
+        // touching the memory: a short search then costs only the cells it
+        // comes to, not the whole map's. `came` holds the cell before each,
+        // plus one; 0 marks a cell not reached yet, whose `g` says nothing.
+        let mut g = vec![0.0_f32; n];
+        let mut came = vec![0_u32; n];
         let mut done = vec![false; n];
         let mut queue = BinaryHeap::new();
-        g[start] = 0.0;
         queue.push(Reverse((key(estimate(start)), start as u32)));
         let mut nearest = (usize::MAX, start);
         while let Some(Reverse((_, i))) = queue.pop() {
@@ -295,9 +298,9 @@ impl<'a> Mover<'a> {
                     continue;
                 };
                 let next = g[i] + t as f32;
-                if next < g[j] {
+                if came[j] == 0 || next < g[j] {
                     g[j] = next;
-                    came[j] = i as u32;
+                    came[j] = i as u32 + 1;
                     queue.push(Reverse((key(f64::from(next) + estimate(j)), j as u32)));
                 }
             }
@@ -644,7 +647,7 @@ fn chain(came: &[u32], start: usize, end: usize) -> Vec<usize> {
     let mut cells = vec![end];
     let mut at = end;
     while at != start {
-        at = came[at] as usize;
+        at = came[at] as usize - 1;
         cells.push(at);
     }
     cells.reverse();

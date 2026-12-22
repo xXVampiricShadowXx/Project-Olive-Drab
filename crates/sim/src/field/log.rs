@@ -12,6 +12,8 @@ use serde::Serialize;
 
 use super::control::{ByTier, Outcome, Preservation, Tally};
 use super::light::Light;
+use super::resume::Cause;
+use super::scenario::AfterContact;
 use crate::clock::Time;
 use crate::dice::{Category, Relationship};
 use crate::events::{Visibility, capitalized, list};
@@ -266,6 +268,9 @@ pub enum Event {
         contact: ContactId,
         unit: UnitId,
         effect: String,
+        /// Why the unit found nowhere to fall back to, as far as its side
+        /// knows, when it didn't.
+        no_way_out: Option<String>,
     },
     /// A unit gives ground or withdraws out of a contact (J6).
     FallingBack {
@@ -289,6 +294,19 @@ pub enum Event {
         arrives: String,
         /// The way it leaves the map by, for an order to leave.
         leaves_by: Option<String>,
+        /// Why the move goes on after the contact that paused it.
+        cause: Cause,
+        because: String,
+    },
+    /// New instructions for a unit, which goes on with what it is doing.
+    Instructed {
+        order: String,
+        unit: UnitId,
+        /// Its instruction for contact, such as `hold, and withdraw once
+        /// depleted`.
+        on_contact: Option<String>,
+        /// What becomes of a move of its that a contact pauses.
+        after_contact: Option<AfterContact>,
     },
     /// A unit comes onto the map by one of its side's ways.
     EnteredMap {
@@ -348,6 +366,9 @@ pub enum Event {
         order: String,
         unit: UnitId,
         reason: String,
+        cause: Cause,
+        /// Where the order would have moved the unit.
+        to: Option<String>,
     },
     Disengaged {
         contact: ContactId,
@@ -512,6 +533,7 @@ impl Event {
             | Event::FallingBack { unit, .. }
             | Event::ContactLeft { unit, .. }
             | Event::OrderResumed { unit, .. }
+            | Event::Instructed { unit, .. }
             | Event::OrderClosed { unit, .. }
             | Event::EnteredMap { unit, .. }
             | Event::LeftMap { unit, .. } => Some(unit),
@@ -817,6 +839,7 @@ impl Event {
                 contact,
                 unit,
                 effect,
+                ..
             } => format!("Contact {contact}: {unit} {effect}."),
             Event::FallingBack {
                 order,
@@ -851,6 +874,7 @@ impl Event {
                 takes,
                 arrives,
                 leaves_by,
+                ..
             } => {
                 let mut text = format!(
                     "{unit} resumed order {order}: {} to go to {to}, in {takes}, arriving at {arrives}",
@@ -860,6 +884,28 @@ impl Event {
                     text += &format!(", to leave the map by {way}");
                 }
                 text + "."
+            }
+            Event::Instructed {
+                order,
+                unit,
+                on_contact,
+                after_contact,
+            } => {
+                let mut text = format!(
+                    "Order {order} accepted: {unit} goes on with what it is doing, under new instructions."
+                );
+                text += &match on_contact {
+                    Some(answer) => format!(" In contact it will {answer}."),
+                    None => " It has no instruction for contact.".to_string(),
+                };
+                match after_contact {
+                    Some(AfterContact::GoOn) => text += " After a contact its move goes on.",
+                    Some(AfterContact::Wait) => {
+                        text += " After a contact it waits for its next order.";
+                    }
+                    None => {}
+                }
+                text
             }
             Event::EnteredMap { unit, at, way } => {
                 format!("{unit} comes onto the map at {at}, by {way}.")
@@ -906,6 +952,7 @@ impl Event {
                 order,
                 unit,
                 reason,
+                ..
             } => format!("{unit}'s order {order} was closed: {reason}."),
             Event::Disengaged { contact, reason } => format!("Contact {contact} ended: {reason}."),
             Event::StillMoving { units } => format!(
