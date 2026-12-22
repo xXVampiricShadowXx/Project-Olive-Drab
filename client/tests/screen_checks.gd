@@ -5,10 +5,7 @@
 extends RefCounted
 
 const Messages := preload("res://tests/messages.gd")
-## The display settings and the seats file these checks write, and
-## remove.
-const DISPLAY := "user://check-display.cfg"
-const SEATS := "user://check-screen-seats.cfg"
+const Tools := preload("res://tests/tools.gd")
 
 var check: Callable
 var _tree: SceneTree
@@ -43,18 +40,18 @@ func _check_text_sizes() -> void:
 
 
 func _check_display_kept() -> void:
-	_forget_files()
-	var settings := DisplaySettings.new(DISPLAY)
+	var path := Tools.folder("display").path_join("display.cfg")
+	var settings := DisplaySettings.new(path)
 	check.call(settings.picked == 0.0 and not settings.full_screen, "at first, the text follows the screen")
 	settings.pick(1.5)
 	settings.toggle_full_screen()
-	settings = DisplaySettings.new(DISPLAY)
+	settings = DisplaySettings.new(path)
 	check.call(settings.picked == 1.5 and settings.full_screen, "the display settings are kept")
 	var config := ConfigFile.new()
 	config.set_value("display", "text_size", 9.0)
-	config.save(DISPLAY)
-	check.call(DisplaySettings.new(DISPLAY).picked == 0.0, "a size not on offer follows the screen instead")
-	_forget_files()
+	config.save(path)
+	check.call(DisplaySettings.new(path).picked == 0.0, "a size not on offer follows the screen instead")
+	Tools.clear(path.get_base_dir())
 
 
 ## The view of the map: it keeps to the map's edges, and tells clicks
@@ -107,6 +104,14 @@ func check_camera(tree: SceneTree) -> void:
 	check.call(camera.position == still, "a point that shows already moves nothing")
 	await _check_two_panels(camera)
 	camera.covered = []
+	# With something written at its foot, the view shows things above that.
+	camera.foot_px = 50.0
+	camera.show_all()
+	var south := camera.world_to_screen(Vector2(5000, 10000)).y
+	check.call(south < view.end.y - 50.0 and south > view.end.y - 100.0, "the whole map shows above the view's foot: %s" % south)
+	camera.centre_on(Vector2(5000, 10000), 2.0)
+	check.call(camera.shows(Vector2(5000, 10000)), "and so does a point at the map's south edge: %s" % camera.world_to_screen(Vector2(5000, 10000)))
+	camera.foot_px = 0.0
 	camera.centre_on(Vector2(5000, 5000), 1.0)
 
 	var heard: Array[MouseButton] = []
@@ -179,11 +184,10 @@ func _check_two_panels(camera: MapCamera) -> void:
 ## contacts and alerts.
 func check_world_screen(tree: SceneTree, map: MapData) -> void:
 	_tree = tree
-	_forget_files()
+	var files := Tools.folder("screen")
 	await _use_window(Vector2i(2560, 1440))
 	var main: Node = (load("res://main.tscn") as PackedScene).instantiate()
-	main.set("seat_store_path", SEATS)
-	main.set("display_path", DISPLAY)
+	main.set("kept_in", files)
 	tree.root.add_child(main)
 	await tree.process_frame
 	var session: Session = main.get_node("Session")
@@ -194,6 +198,8 @@ func check_world_screen(tree: SceneTree, map: MapData) -> void:
 	session.joined.emit()
 	await tree.process_frame
 	check.call(main.call("playing"), "the main screen shows a world")
+	await _check_guide(main, files)
+	_check_waiting_clock(main, session)
 	await _check_display_keys(main)
 	await _check_unit_list(main, session)
 	_check_log(main, session)
@@ -201,11 +207,63 @@ func check_world_screen(tree: SceneTree, map: MapData) -> void:
 	await _check_situation(main, session, map)
 	await _check_card_heights(main, session)
 	await _check_previewed_way(main, session, map)
+	_check_crowded_units(main, session, map)
 	await _check_layouts(main)
+	await _check_first_screen(main, files)
 	main.queue_free()
 	tree.root.content_scale_factor = 1.0
 	await tree.process_frame
-	_forget_files()
+	Tools.clear(files)
+
+
+## The guide opens by itself in a player's first world, until they close
+## it.
+func _check_guide(main: Node, files: String) -> void:
+	var list: SituationList = main.get_node("Screen/SituationList")
+	var guide := list.guide
+	check.call(list.showing() == (["guide"] as Array[String]), "the guide opens in the first world: %s" % [list.showing()])
+	check.call(guide.full_text().begins_with("Look around (1 of 6)"), "without a mission or a clock to start, it leaves those out: %s" % guide.full_text())
+	check.call(not guide.was_seen(), "it is not seen until it is closed")
+	_click(_button(guide, "×"))
+	check.call(list.showing().is_empty() and guide.was_seen(), "the player can close it: %s" % [list.showing()])
+	check.call(FileAccess.file_exists(files.path_join("guide.cfg")), "and the client remembers that")
+	# In a new world of their own, it is short, and closes by itself.
+	var state := _waiting_world({})
+	guide.brief(state)
+	main.call("_show_situation")
+	check.call(guide.full_text() == "Your mission (1 of 2)\nHold the town.", "to somebody who knows it, it tells the mission: %s" % guide.full_text())
+	guide.next()
+	check.call(guide.full_text().begins_with("Start the clock (2 of 2)\nThe enemy waits"), "and that the clock waits: %s" % guide.full_text())
+	state.take_update({"type": "update", "clock": {"now": 28800, "begun": true}}, Time.get_ticks_msec())
+	await _settle()
+	check.call(not guide.is_open(), "and it closes once the clock runs")
+
+
+## The top bar in a world that has not begun says when it begins, or whom
+## it waits for; its host has the button that starts its clock.
+func _check_waiting_clock(main: Node, session: Session) -> void:
+	var bar: TopBar = main.get_node("Screen/TopBar")
+	var begin: Button = bar.find_children("*", "Button", true, false).filter(
+		func(button: Button) -> bool: return button.text == "Start the clock"
+	)[0]
+	bar.show_world(_waiting_world({"begins_in_s": 7230}), "A test")
+	check.call(bar.clock_text() == "D1 08:00, begins in 2 h 00 min" and not begin.visible, "a world that begins later says when: %s" % bar.clock_text())
+	bar.show_world(_waiting_world({}), "A test")
+	check.call(bar.clock_text() == "D1 08:00, waits for its host to begin" and not begin.visible, "or that its host starts it: %s" % bar.clock_text())
+	bar.show_world(_waiting_world({}), "A test", true)
+	check.call(bar.clock_text() == "D1 08:00" and begin.visible, "and its host can: %s" % bar.clock_text())
+	bar.show_world(session.state, session.world_name)
+	check.call(bar.clock_text().begins_with("D1 08:2") and not begin.visible, "a world that runs says the time: %s" % bar.clock_text())
+
+
+## A world whose clock has not started.
+static func _waiting_world(clock: Dictionary) -> WorldState:
+	var snapshot := Messages.snapshot()
+	snapshot.side.mission = "Hold the town."
+	snapshot.view.clock = {"now": 28800, "time": "D1 08:00", "ended": false, "begun": false}.merged(clock)
+	var state := WorldState.new()
+	state.take_snapshot(snapshot, Time.get_ticks_msec())
+	return state
 
 
 func _check_display_keys(main: Node) -> void:
@@ -496,6 +554,42 @@ static func _long_preview() -> Dictionary:
 	return preview
 
 
+## Units close together: those on the map lie over those still to come,
+## and their labels keep clear of each other and of every unit.
+func _check_crowded_units(main: Node, session: Session, map: MapData) -> void:
+	var overlay: WorldOverlay = main.get_node("Screen/WorldOverlay")
+	var camera: MapCamera = main.get_node("MapCamera")
+	main.call("_select", "")
+	camera.show_all()
+	var here := {"x": 7000.0, "y": 2000.0, "grid": "FE 0700 0200"}
+	var beside := {"x": 7000.0 + 12.0 / camera.px_per_m(), "y": 2000.0, "grid": "FE 0712 0200"}
+	_update(
+		session,
+		{
+			"units": [
+				Messages.unit("N11", {"status": "on_map", "at": here}),
+				Messages.unit("N12", {"status": "on_map", "at": beside}),
+				Messages.unit("N13", {"status": "coming", "at": here, "arrives": 36000}),
+				Messages.unit("N14", {"status": "coming", "at": {"x": 7000.0, "y": 1000.0, "grid": "FE 0700 0100"}, "arrives": 36000}),
+			]
+		}
+	)
+	var at := camera.world_to_screen(map.to_world(7000.0, 2000.0))
+	var left := at - Vector2(UnitSymbol.WIDTH / 2.0 - 2.0, 0.0)
+	check.call(overlay.unit_at(at) == "N12" and overlay.unit_at(left) == "N11", "a unit on the map lies over one still to come: %s, %s" % [overlay.unit_at(at), overlay.unit_at(left)])
+	var labels := overlay.label_places()
+	check.call(labels.has("N11") and labels.has("N12") and labels.has("N14"), "units close together have their labels: %s" % labels)
+	check.call(not labels.has("N13"), "but not one still to come that lies under another")
+	var rooms: Array = labels.values()
+	for i in rooms.size():
+		check.call(camera.visible_rect().encloses(rooms[i]), "a label keeps to the view: %s" % rooms[i])
+		check.call(not rooms.slice(i + 1).any((rooms[i] as Rect2).intersects), "and clear of the others: %s" % labels)
+	main.call("_select", "N11")
+	check.call(overlay.unit_at(at) == "N11", "the picked one lies on top: %s" % overlay.unit_at(at))
+	var gone := ["N11", "N12", "N13", "N14"].map(func(id: String) -> Dictionary: return Messages.unit(id, {"status": "left", "at": here}))
+	_update(session, {"units": gone})
+
+
 ## At every size of screen and text, the panels keep to the screen, and
 ## clear of each other, with the longest order the panel can show.
 func _check_layouts(main: Node) -> void:
@@ -532,6 +626,39 @@ func _check_layouts(main: Node) -> void:
 		var fields: ScrollContainer = orders.find_children("*", "ScrollContainer", true, false)[0]
 		var whole: float = (fields.get_child(0) as Control).size.y
 		check.call(fields.size.y >= whole - 0.5 or above < 150.0, "what they hold shows whole where there is room: %s, %s of %s" % [where, fields.size.y, whole])
+	display.pick(0.0)
+
+
+## The first screen, with worlds to go on with, seats to take again and a
+## lot to say, keeps to the screen at every size of screen and text.
+func _check_first_screen(main: Node, files: String) -> void:
+	var display: DisplaySettings = main.call("display")
+	var join: JoinScreen = main.get_node("Screen/JoinScreen")
+	var solo := SoloWorlds.new(files.path_join("solo"))
+	var store := SeatStore.new(files.path_join("seats.cfg"))
+	for i in 5:
+		var folder := solo.new_folder()
+		DirAccess.make_dir_recursive_absolute(folder)
+		solo.remember(folder, {"world": "Sejny, a whole day", "side": "nato" if i % 2 == 0 else "russia", "began": 1000000, "ends": 4000000000 if i > 0 else 1050400})
+		store.remember("ws://100.64.0.%d:7820" % i, "token", {"name": "NATO 1", "side": "nato"}, "Sejny, a whole day", "Alex")
+	main.set("_store", store)
+	main.call("leave", "")
+	var long := "Another version of Olive Drab made this world, and this one makes something else of what has happened in it. You can go on anyway: its past is then as this version has it, and some things may stand otherwise than you left them."
+	for case: Array in [[Vector2i(3840, 2160), 2.0], [Vector2i(1920, 1080), 1.0], [Vector2i(1920, 1080), 1.5], [Vector2i(1366, 705), 1.0], [Vector2i(1280, 720), 1.0]]:
+		await _use_window(case[0])
+		display.pick(case[1])
+		for status: String in ["", long]:
+			join.show_status(status)
+			await _settle()
+			var where := "%s at %s" % [case[0], case[1]]
+			var screen := _tree.root.get_visible_rect()
+			var whole := join.get_global_rect()
+			check.call(screen.encloses(whole), "the first screen keeps to the screen: %s, %s in %s" % [where, whole, screen])
+			check.call(whole.size.x == JoinScreen.WIDTH, "and to its width: %s, %s" % [where, whole])
+			for begins: String in ["Start a new day", "Go on", "Join", "Take it again", "Display"]:
+				check.call(whole.encloses(_button(join, begins).get_global_rect()), "with %s on it: %s" % [begins, where])
+			for list: ScrollContainer in join.find_children("*", "ScrollContainer", true, false):
+				check.call(list.size.y >= 100.0, "its lists have room: %s, %s" % [where, list.size])
 	display.pick(0.0)
 
 
@@ -618,8 +745,3 @@ func _press_key(key: Key, held := KEY_NONE) -> void:
 		event.alt_pressed = held == KEY_ALT
 		event.pressed = down
 		_tree.root.push_input(event, true)
-
-
-func _forget_files() -> void:
-	for path: String in [DISPLAY, SEATS]:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

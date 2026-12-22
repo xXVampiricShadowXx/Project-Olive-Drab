@@ -2,11 +2,14 @@
 ## The client's main screen: the map, and over it a world the player
 ## joins, as their side knows it.
 ##
-## It opens on the join screen, over the map. Joined, it shows the side's
-## units and its reports of the enemy on the map, who holds each
-## objective, the world's clock, light and weather across the top, the
-## side's units and log down the right, and the contacts its units are in
-## and the alerts down the left.
+## It opens on the first screen, over the map: the player starts a world to
+## play alone, which the client then has the olive-drab program run on this
+## computer, or joins one that somebody serves. Joined, it shows the side's
+## units and its reports of the enemy on the map, who holds each objective,
+## the world's clock, light and weather across the top, the side's units
+## and log down the right, and the guide, the contacts its units are in and
+## the alerts down the left.
+##
 ## Drag to pan; zoom with the mouse wheel, a touchpad's pinch, or + and
 ## -; Home shows the whole map again. Pointing at anything says what it
 ## is, and clicking a unit picks it. The orders panel gives the picked
@@ -15,7 +18,8 @@
 ## text bigger or smaller.
 ##
 ## Started with `-- --server ADDRESS --invite CODE`, and `--name NAME`
-## if wanted, it joins that world at once.
+## if wanted, it joins that world at once. With `-- --solo nato`, or
+## `russia`, it starts a world to play alone on that side.
 extends Node2D
 
 ## How close the map comes to show a contact, in screen pixels to a metre.
@@ -26,13 +30,14 @@ const GAP := 10.0
 ## on.
 const MAP_ABOVE_ORDERS := 120.0
 
-## Where the seats this player took are kept, and the display's settings.
-## Checks keep theirs apart.
-var seat_store_path := SeatStore.PATH
-var display_path := DisplaySettings.PATH
+## The folder that holds what the client keeps: the seats this player took,
+## the worlds they play alone, that they saw the guide, and the display's
+## settings. Checks keep theirs apart.
+var kept_in := "user://"
 
 var _map: MapData
 var _store: SeatStore
+var _solo: SoloWorlds
 var _display: DisplaySettings
 var _playing := false
 var _alerts := Alerts.new()
@@ -40,6 +45,7 @@ var _alerts := Alerts.new()
 @onready var _view: MapView = $MapView
 @onready var _camera: MapCamera = $MapCamera
 @onready var _session: Session = $Session
+@onready var _local: LocalWorld = $LocalWorld
 @onready var _overlay: MapOverlay = $Screen/MapOverlay
 @onready var _world_overlay: WorldOverlay = $Screen/WorldOverlay
 @onready var _top_bar: TopBar = $Screen/TopBar
@@ -51,7 +57,7 @@ var _alerts := Alerts.new()
 
 
 func _ready() -> void:
-	_display = DisplaySettings.new(display_path)
+	_display = DisplaySettings.new(_kept(DisplaySettings.PATH))
 	_display.apply_to(get_window())
 	_top_bar.display.settings = _display
 	_join_screen.display.settings = _display
@@ -65,9 +71,10 @@ func _ready() -> void:
 		_show_message(_map.error)
 		return
 	_view.setup(_map)
+	_overlay.setup(_map, _camera)
+	_camera.foot_px = _overlay.corner_height()
 	_camera.frame_map(Vector2(_map.width_m, _map.height_m))
 	_camera.make_current()
-	_overlay.setup(_map, _camera)
 	_world_overlay.setup(_map, _camera, _overlay)
 	_world_overlay.orders = _orders
 	_world_overlay.side_panel = _side_panel
@@ -78,8 +85,15 @@ func _ready() -> void:
 	_camera.view_changed.connect(_on_view_changed)
 	_camera.clicked.connect(_on_map_clicked)
 	get_viewport().size_changed.connect(_on_screen_resized)
-	_store = SeatStore.new(seat_store_path)
-	_session.store = _store
+	_store = SeatStore.new(_kept(SeatStore.PATH))
+	_solo = SoloWorlds.new(_kept(SoloWorlds.PATH))
+	_situation.guide.path = _kept(GuideCard.PATH)
+	_situation.guide.camera = _camera
+	_situation.guide.orders = _orders
+	_situation.guide.closed.connect(_show_situation)
+	_local.serving.connect(_on_serving)
+	_local.begun.connect(_on_begun)
+	_local.ended.connect(_on_local_ended)
 	_session.status_changed.connect(_on_status)
 	_session.joined.connect(_on_joined)
 	_session.changed.connect(_on_changed)
@@ -90,7 +104,12 @@ func _ready() -> void:
 	_join_screen.rejoin_requested.connect(_on_rejoin_requested)
 	_join_screen.forget_requested.connect(_on_forget_requested)
 	_join_screen.look_requested.connect(_look_at_map)
+	_join_screen.solo.start_requested.connect(play_alone)
+	_join_screen.solo.go_on_requested.connect(_on_go_on_requested)
+	_join_screen.solo.remove_requested.connect(_on_remove_requested)
 	_top_bar.button_pressed.connect(_on_top_bar_button)
+	_top_bar.begin_pressed.connect(_local.begin)
+	_top_bar.guide_pressed.connect(_on_guide_pressed)
 	_side_panel.unit_picked.connect(_on_unit_picked)
 	_side_panel.unit_shown.connect(_on_unit_shown)
 	_orders.send_requested.connect(_on_send_requested)
@@ -104,23 +123,32 @@ func _ready() -> void:
 	_join_from_command_line()
 
 
+## Starts a new world on this computer, to play alone on a side, `nato` or
+## `russia`.
+func play_alone(side: String) -> void:
+	_run_alone(_solo.new_folder(), side, false, "Making your world…")
+
+
 ## Joins a world with an invite code from its host.
 func join_with_invite(address: String, invite: String, player: String) -> void:
 	_join_screen.set_busy(true)
+	_session.store = _store
 	_session.join_with_invite(address, invite, player)
 
 
 ## Takes a seat again with the token the server gave for it.
 func join_with_token(address: String, token: String, player := "") -> void:
 	_join_screen.set_busy(true)
+	_session.store = _store
 	_session.join_with_token(address, token, player)
 
 
 ## Leaves the world, which runs on without the player, and goes back to
-## the join screen, saying why if there is a reason, as an error unless
-## the player chose to.
+## the first screen, saying why if there is a reason, as an error unless
+## the player chose to. The program that ran a world of their own stops.
 func leave(why := "", is_error := true) -> void:
 	_session.leave()
+	_local.stop()
 	_show_join_screen(why, is_error)
 
 
@@ -166,6 +194,12 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
+## Where the client keeps something that is at `path` among the game's own
+## files, unless [member kept_in] is another folder.
+func _kept(path: String) -> String:
+	return kept_in.path_join(path.trim_prefix("user://"))
+
+
 func _join_from_command_line() -> void:
 	var options := {}
 	var args := OS.get_cmdline_user_args()
@@ -174,6 +208,8 @@ func _join_from_command_line() -> void:
 			options[args[i].trim_prefix("--")] = args[i + 1]
 	if options.has("server") and options.has("invite"):
 		join_with_invite(options.server, options.invite, options.get("name", ""))
+	elif options.get("solo", "") in SoloPanel.SIDES:
+		play_alone(options.solo)
 
 
 func _show_join_screen(status: String, is_error := true) -> void:
@@ -189,6 +225,7 @@ func _show_join_screen(status: String, is_error := true) -> void:
 	_join_screen.show()
 	_join_screen.set_busy(false)
 	_join_screen.show_seats(_store.seats())
+	_join_screen.solo.show_worlds(_solo.worlds())
 	_join_screen.show_status(status, is_error and status != "")
 	get_window().title = "Olive Drab: %s" % _map.map_name
 	_fit_view()
@@ -211,7 +248,7 @@ func _on_joined() -> void:
 	_join_screen.hide()
 	_overlay.show_world(state)
 	_world_overlay.show_world(state)
-	_top_bar.show_world(state, _session.world_name)
+	_top_bar.show_world(state, _session.world_name, _local.running())
 	_top_bar.show()
 	_side_panel.show_world(state, _map)
 	_side_panel.show()
@@ -219,11 +256,16 @@ func _on_joined() -> void:
 	_alerts = Alerts.new()
 	_alerts.take_units(state, state.unit_ids())
 	_situation.clear()
-	_show_situation()
 	_situation.show()
 	get_window().title = "Olive Drab: %s, %s" % [_session.world_name, state.seat.get("name", "")]
 	_fit_view()
 	_camera.show_all()
+	var guide := _situation.guide
+	if not guide.was_seen() and not state.clock.get("ended", false):
+		guide.open(state, _local.running())
+	elif _local.running() and not state.begun():
+		guide.brief(state)
+	_show_situation()
 
 
 func _on_changed(what: Dictionary) -> void:
@@ -244,7 +286,70 @@ func _on_changed(what: Dictionary) -> void:
 
 
 func _on_left(reason: String) -> void:
+	_local.stop()
 	_show_join_screen(reason)
+
+
+## Runs a world on this computer for the player alone; they join it once
+## the program serves it.
+func _run_alone(folder: String, side: String, accept_changes: bool, status: String) -> void:
+	_join_screen.set_busy(true)
+	_join_screen.show_status(status)
+	_local.start(folder, side, accept_changes)
+
+
+## The program serves the player's own world: they take its seat, as in any
+## other. The seat isn't kept to take again, since the world has another
+## address and another invite code each time.
+func _on_serving(said: Dictionary) -> void:
+	_solo.remember(_local.folder, said)
+	_session.store = null
+	_session.join_with_invite(str(said.get("address", "")), str(said.get("invite", "")), "")
+
+
+func _on_begun(said: Dictionary) -> void:
+	_solo.remember(_local.folder, said)
+
+
+## The program that ran the player's own world stopped. Unless they left,
+## that ends their game, or it never began.
+func _on_local_ended(reason: String, changed: bool) -> void:
+	if reason == "":
+		return
+	var what := "Your world stopped" if _playing else "Your world didn't start"
+	leave("%s: %s." % [what, reason.trim_suffix(".")])
+	if changed:
+		_join_screen.solo.show_worlds(_solo.worlds(), _local.folder)
+		_join_screen.show_status(
+			"Another version of Olive Drab made this world, and this one makes something else of what has happened in it. You can go on anyway: its past is then as this version has it, and some things may stand otherwise than you left them.",
+			true
+		)
+
+
+func _on_go_on_requested(world: Dictionary, accept_changes: bool) -> void:
+	_run_alone(str(world.folder), str(world.get("side", "nato")), accept_changes, "Catching your world up with the time that has passed…")
+
+
+func _on_remove_requested(world: Dictionary) -> void:
+	if _local.running():
+		# The player just left a world, and the program still saves it.
+		_join_screen.set_busy(true)
+		await _local.ended
+		_join_screen.set_busy(false)
+	var error := _solo.remove(str(world.folder))
+	_join_screen.solo.show_worlds(_solo.worlds())
+	if error == OK:
+		_join_screen.show_status("The world is in your system's trash.")
+	else:
+		_join_screen.show_status("The world could not go in the trash: %s. Its folder is %s." % [error_string(error), ProjectSettings.globalize_path(str(world.folder))], true)
+
+
+func _on_guide_pressed() -> void:
+	if _situation.guide.is_open():
+		_situation.guide.close()
+	else:
+		_situation.guide.open(_session.state, _local.running())
+	_show_situation()
 
 
 func _on_status(text: String) -> void:
@@ -263,10 +368,14 @@ func _on_forget_requested(key: String) -> void:
 
 
 func _on_top_bar_button() -> void:
-	if _playing:
-		leave("You left the world. It runs on without you: take your seat again below.", false)
-	else:
+	if not _playing:
 		_show_join_screen("")
+	elif not _local.running():
+		leave("You left the world. It runs on without you: take your seat again on the right.", false)
+	elif _session.state.begun():
+		leave("You left your world. It runs on without you: go on with it on the left.", false)
+	else:
+		leave("You left your world. Its clock waits until you come back and start it.", false)
 
 
 func _on_map_clicked(point: Vector2, button: MouseButton, shift: bool) -> void:
@@ -308,7 +417,9 @@ func _on_order_answered(reference: int, taken: bool, text: String) -> void:
 		return
 	if not taken:
 		_side_panel.note("Your order for %s was refused: %s." % [order.unit, text], Look.ERROR)
-	elif order.action != "instruct":
+		return
+	_situation.guide.order_taken()
+	if order.action != "instruct":
 		# New instructions alone leave the rest as it was.
 		_alerts.order_taken(order.unit)
 		_show_situation()

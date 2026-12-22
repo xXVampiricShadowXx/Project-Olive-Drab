@@ -26,7 +26,8 @@ var takes: Array = []
 ## `tier` and `at`.
 var objectives: Array = []
 var protected: Array = []
-## The latest clock: `now`, `time` and `ended`.
+## The latest clock: `now`, `time`, `ended`, `begun`, and `begins_in_s`
+## where the world begins by itself later.
 var clock := {}
 var light := ""
 var conditions: Array = []
@@ -78,9 +79,10 @@ func take_snapshot(snapshot: Dictionary, received_ms: int) -> Array:
 	var view: Dictionary = snapshot.get("view", {})
 	clock = view.get("clock", {})
 	_clock_at_ms = received_ms
-	# A world whose clock is still at its start may not have begun: its
-	# clock runs once an update shows it moving.
-	_running = float(clock.get("now", 0)) > float(world.get("start", 0))
+	# An older server doesn't say whether the world has begun. While its
+	# clock is still at its start it may not have: it runs once an update
+	# shows it moving.
+	_running = bool(clock.get("begun", float(clock.get("now", 0)) > float(world.get("start", 0))))
 	light = str(view.get("light", ""))
 	conditions = view.get("conditions", [])
 	units = view.get("units", [])
@@ -192,6 +194,19 @@ func kind_of(own: Dictionary) -> Dictionary:
 func commands(id: String) -> bool:
 	var own: Array = seat.get("units", [])
 	return own.is_empty() or own.has(id)
+
+
+## Whether the world has begun: until then, its clock stands at its start.
+func begun() -> bool:
+	return bool(clock.get("begun", _running or clock.get("ended", false)))
+
+
+## How many real seconds are left until the world begins by itself, or -1
+## when it doesn't: it has begun, or it waits for its host.
+func begins_in(at_ms: int) -> float:
+	if begun() or not clock.has("begins_in_s"):
+		return -1.0
+	return maxf(0.0, float(clock.begins_in_s) - (at_ms - _clock_at_ms) / 1000.0)
 
 
 ## The world's time now, in seconds since 00:00 on Day 1: the last
@@ -330,13 +345,15 @@ func nearest_enemy(place: Vector2) -> Dictionary:
 	return best
 
 
-## Takes in a clock. The world runs while its clock moves; one that
-## stays put for more than a second and a half of real time, as before
-## the world begins, is not running.
+## Takes in a clock. The world runs once it has begun. An older server
+## doesn't say that, but its world runs while its clock moves: one that
+## stays put for more than a second and a half of real time is not running.
 func _take_clock(next: Dictionary, received_ms: int) -> void:
 	var before := float(clock.get("now", 0))
 	var after := float(next.get("now", 0))
-	if after > before:
+	if next.has("begun"):
+		_running = bool(next.begun)
+	elif after > before:
 		_running = true
 	elif received_ms - _clock_at_ms >= 1500:
 		_running = false

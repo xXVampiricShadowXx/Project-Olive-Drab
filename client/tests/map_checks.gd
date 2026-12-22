@@ -4,10 +4,7 @@
 ## and pans.
 extends RefCounted
 
-## The seats file and the display settings the main screen keeps in the
-## checks, apart from the player's own.
-const SEATS := "user://check-seats.cfg"
-const DISPLAY := "user://check-map-display.cfg"
+const Tools := preload("res://tests/tools.gd")
 
 var check: Callable
 
@@ -73,19 +70,19 @@ func check_missing_maps() -> void:
 	check.call(empty.error != "", "a folder with no map says so")
 
 
-## The main screen opens on the whole map, under the join screen, zooms
+## The main screen opens on the whole map, under the first screen, zooms
 ## in around a point and pans, without errors.
 func check_main_screen(tree: SceneTree) -> void:
 	# Without a window, the screen is as big as the client's window would be.
 	tree.root.size = Vector2i(1600, 900)
 	var main: Node = (load("res://main.tscn") as PackedScene).instantiate()
-	main.set("seat_store_path", SEATS)
-	main.set("display_path", DISPLAY)
+	main.set("kept_in", Tools.folder("map"))
 	tree.root.add_child(main)
 	for i in 3:
 		await tree.process_frame
 	var camera: MapCamera = main.get_node("MapCamera")
 	var view: MapView = main.get_node("MapView")
+	var overlay: MapOverlay = main.get_node("Screen/MapOverlay")
 	var start := camera.px_per_m()
 	var map_middle := camera.map_size / 2.0
 	check.call(start > 0.0 and is_equal_approx(start, camera.least_zoom()), "the screen opens on the whole map")
@@ -102,13 +99,15 @@ func check_main_screen(tree: SceneTree) -> void:
 	camera.show_all()
 	await tree.process_frame
 	check.call(is_equal_approx(camera.px_per_m(), start), "Home shows the whole map again")
-	check.call(camera.world_to_screen(map_middle).distance_to(camera.visible_rect().get_center()) < 1.0, "and puts it in the middle")
+	check.call(camera.world_to_screen(map_middle).distance_to(camera.clear_rect().get_center()) < 1.0, "and puts it in the middle")
+	var foot := camera.world_to_screen(camera.map_size).y
+	check.call(foot <= camera.visible_rect().end.y - overlay.corner_height(), "above the map's credit: %s" % foot)
 	check.call(not (view.get_node("BuildingEdges") as Node2D).visible, "far off, buildings have no outlines")
-	# It opens on the join screen; the map alone leaves room for the bar
+	# It opens on the first screen; the map alone leaves room for the bar
 	# across the top.
 	var join: JoinScreen = main.get_node("Screen/JoinScreen")
 	var bar: TopBar = main.get_node("Screen/TopBar")
-	check.call(join.visible and not bar.visible, "the screen opens on the join screen, over the map")
+	check.call(join.visible and not bar.visible, "the screen opens on the first screen, over the map")
 	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
 	var situation: SituationList = main.get_node("Screen/SituationList")
 	check.call(not orders.visible and not situation.visible, "out of a world, there are no orders, contacts or alerts")
@@ -118,6 +117,7 @@ func check_main_screen(tree: SceneTree) -> void:
 	check.call(camera.visible_rect().position.y == TopBar.HEIGHT, "the map shows below the bar")
 	bar.button_pressed.emit()
 	await tree.process_frame
-	check.call(join.visible and camera.visible_rect().position.y == 0.0, "the bar's button goes back to the join screen")
+	check.call(join.visible and camera.visible_rect().position.y == 0.0, "the bar's button goes back to the first screen")
 	main.queue_free()
 	await tree.process_frame
+	Tools.clear("user://check-map")

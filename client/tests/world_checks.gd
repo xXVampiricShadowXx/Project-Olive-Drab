@@ -6,9 +6,8 @@
 extends RefCounted
 
 const Messages := preload("res://tests/messages.gd")
+const Tools := preload("res://tests/tools.gd")
 const FRAME := Messages.FRAME
-## The seats file these checks write, and remove.
-const SEATS := "user://check-world-seats.cfg"
 
 var check: Callable
 
@@ -26,6 +25,7 @@ func run() -> void:
 	_check_seat()
 	_check_addresses()
 	_check_seat_store()
+	_check_solo_worlds()
 	_check_words()
 	_check_card_words()
 	_check_interrupted_words()
@@ -327,6 +327,17 @@ func _check_clock() -> void:
 	check.call(state.now(7000) == 28800.0, "a clock that stays put is not running")
 	state.take_update({"type": "update", "clock": {"now": 28860}}, 7000)
 	check.call(state.now(8000) == 28920.0, "a clock that moves runs on: %f" % state.now(8000))
+	# A server that says whether the world has begun is taken at its word.
+	waiting.view.clock.merge({"begun": false, "begins_in_s": 90})
+	state = WorldState.new()
+	state.take_snapshot(waiting, 1000)
+	check.call(not state.begun() and state.now(61000) == 28800.0, "a world that has not begun stands at its start")
+	check.call(state.begins_in(61000) == 30.0, "it is known how long is left until it begins: %f" % state.begins_in(61000))
+	check.call(state.begins_in(200000) == 0.0, "and never less than nothing")
+	state.take_update({"type": "update", "clock": {"now": 28800, "begun": false}}, 62000)
+	check.call(not state.begun() and state.begins_in(63000) == -1.0, "one that waits for its host begins no one knows when")
+	state.take_update({"type": "update", "clock": {"now": 28800, "begun": true}}, 91000)
+	check.call(state.begun() and state.now(92000) == 28860.0, "it runs from the moment the server says so: %f" % state.now(92000))
 
 
 func _check_routes() -> void:
@@ -389,20 +400,45 @@ func _check_addresses() -> void:
 
 
 func _check_seat_store() -> void:
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SEATS))
-	var store := SeatStore.new(SEATS)
+	var path := Tools.folder("seats").path_join("seats.cfg")
+	var store := SeatStore.new(path)
 	check.call(store.seats().is_empty(), "no seats are kept at first")
 	var seat := {"name": "A Company", "side": "nato", "units": []}
 	store.remember("ws://127.0.0.1:7820", "token-1", seat, "A test", "Alex")
 	check.call(store.token_for("ws://127.0.0.1:7820", "A Company") == "token-1", "a seat's token is kept")
 	# Taken again with the token, the server gives no new one.
 	store.remember("ws://127.0.0.1:7820", "", seat, "A test", "Alex")
-	var kept := SeatStore.new(SEATS).seats()
+	var kept := SeatStore.new(path).seats()
 	check.call(kept.size() == 1 and kept[0].token == "token-1", "the token stays when the seat is taken again")
 	check.call(kept[0].world == "A test" and kept[0].side == "nato", "a seat keeps its world and side")
 	store.forget(str(kept[0].key))
-	check.call(SeatStore.new(SEATS).seats().is_empty(), "a seat can be forgotten")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(SEATS))
+	check.call(SeatStore.new(path).seats().is_empty(), "a seat can be forgotten")
+	Tools.clear(path.get_base_dir())
+
+
+## The worlds to play alone, and how each stands.
+func _check_solo_worlds() -> void:
+	var path := Tools.folder("worlds").path_join("solo")
+	var solo := SoloWorlds.new(path)
+	check.call(solo.worlds().is_empty(), "at first there is no world to go on with")
+	var first := solo.new_folder()
+	DirAccess.make_dir_recursive_absolute(first)
+	check.call(solo.worlds().is_empty(), "a folder that no world was served from is not one")
+	solo.remember(first, {"type": "serving", "world": "A test", "side": "nato", "address": "ws://127.0.0.1:7", "invite": "QF7M-2KXD-9TWB"})
+	var second := solo.new_folder()
+	DirAccess.make_dir_recursive_absolute(second)
+	solo.remember(second, {"type": "serving", "world": "A test", "side": "russia", "began": 1000000, "ends": 1050400})
+	var kept := SoloWorlds.new(path).worlds()
+	check.call(kept.map(func(world: Dictionary) -> String: return world.folder) == [second, first], "each world has its folder, and the one played last comes first: %s" % [kept])
+	check.call(kept[1].world == "A test" and kept[1].side == "nato", "the client keeps what the program said of a world")
+	check.call(not kept[1].has("invite") and not kept[1].has("address"), "but not where it was served that time")
+	var standing := [SoloWorlds.standing(kept[1], 0.0), SoloWorlds.standing(kept[0], 1000400.0), SoloWorlds.standing(kept[0], 1050400.0)]
+	check.call(standing == ["Its clock waits for you to start it", "It runs on, and ends in 13 h 53 min", "It is over"], "a world's words follow its clock: %s" % [standing])
+	check.call(not SoloWorlds.is_over(kept[1], 9e9) and SoloWorlds.is_over(kept[0], 1050400.0), "a world that never began is never over")
+	solo.remember(first, {"type": "begun", "began": 2000000, "ends": 2050400})
+	kept = solo.worlds()
+	check.call(kept[0].folder == first and kept[0].side == "nato" and kept[0].ends == 2050400, "a world's note says when its clock started: %s" % kept[0])
+	Tools.clear(path.get_base_dir())
 
 
 func _check_words() -> void:

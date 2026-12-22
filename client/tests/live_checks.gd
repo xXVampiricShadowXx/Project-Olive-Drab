@@ -14,12 +14,9 @@
 ## and gives an order from its orders panel, which the ended world refuses.
 extends RefCounted
 
+const Tools := preload("res://tests/tools.gd")
 const SERVER := "OLIVE_DRAB_TEST_SERVER"
 const INVITE := "OLIVE_DRAB_TEST_INVITE"
-## The seats file and the display settings the main screen keeps in these
-## checks, which they remove.
-const SEATS := "user://check-live-seats.cfg"
-const DISPLAY := "user://check-live-display.cfg"
 
 var check: Callable
 
@@ -66,7 +63,7 @@ func run(tree: SceneTree) -> void:
 					odd[oddity] = true
 	)
 	first.join_with_invite(address, OS.get_environment(INVITE), "Checks")
-	await _until(tree, func() -> bool: return heard.joined or heard.left != "", 30.0)
+	await Tools.until(tree, func() -> bool: return heard.joined or heard.left != "", 30.0)
 	check.call(heard.joined, "the client joins the served world: %s" % heard.left)
 	if not heard.joined:
 		first.queue_free()
@@ -82,7 +79,7 @@ func run(tree: SceneTree) -> void:
 	await _check_orders(tree, first)
 
 	# The world runs to its end while the client takes in its updates.
-	await _until(tree, func() -> bool: return bool(state.clock.get("ended", false)) or heard.left != "", 120.0)
+	await Tools.until(tree, func() -> bool: return bool(state.clock.get("ended", false)) or heard.left != "", 120.0)
 	check.call(state.clock.get("ended", false), "the world runs to its end: %s" % heard.left)
 	check.call(heard.updates > 10, "updates came: %d" % heard.updates)
 	check.call(state.lost_entries == 0, "no log entry is lost")
@@ -99,11 +96,11 @@ func run(tree: SceneTree) -> void:
 	var again := {"joined": false}
 	second.joined.connect(func() -> void: again.joined = true)
 	second.join_with_token(address, first.token)
-	await _until(tree, func() -> bool: return again.joined, 30.0)
+	await Tools.until(tree, func() -> bool: return again.joined, 30.0)
 	check.call(again.joined, "the seat is taken again with its token")
 	if again.joined:
 		_compare(state, second.state)
-	await _until(tree, func() -> bool: return heard.left != "", 10.0)
+	await Tools.until(tree, func() -> bool: return heard.left != "", 10.0)
 	check.call(heard.left.contains("refused"), "the older connection is let go: %s" % heard.left)
 	second.leave()
 
@@ -149,7 +146,7 @@ func _check_orders(tree: SceneTree, session: Session) -> void:
 	var move := session.send_order(order)
 	var wrong := session.send_order({"unit": "Z9", "action": "hold"})
 	check.call(move > 0 and wrong > 0, "orders go while the seat is held")
-	await _until(tree, func() -> bool: return answers.has(move) and answers.has(wrong), 30.0)
+	await Tools.until(tree, func() -> bool: return answers.has(move) and answers.has(wrong), 30.0)
 	var taken: Array = answers.get(move, [false, "no answer"])
 	check.call(taken[0] and str(taken[1]).begins_with("%s-" % own.id), "the server takes the order, and names it: %s" % [taken])
 	var refused: Array = answers.get(wrong, [true, "no answer"])
@@ -166,7 +163,7 @@ func _check_orders(tree: SceneTree, session: Session) -> void:
 				said.merge(event)
 				return true
 		return false
-	await _until(tree, about_it, 30.0)
+	await Tools.until(tree, about_it, 30.0)
 	check.call(str(said.get("type", "")) == "move_ordered", "the order moves the unit: %s" % [said])
 	if said.get("type", "") == "move_ordered":
 		check.call(said.to == to.grid and said.via == [via.grid], "the unit goes where the client said: %s" % [said])
@@ -181,9 +178,9 @@ func _check_orders(tree: SceneTree, session: Session) -> void:
 	draft.response = "attack"
 	draft.after_contact = "go_on"
 	var instructions := session.send_order(draft.to_order(state.world.frame))
-	await _until(tree, func() -> bool: return answers.has(instructions), 30.0)
+	await Tools.until(tree, func() -> bool: return answers.has(instructions), 30.0)
 	check.call((answers.get(instructions, [false, "no answer"]) as Array)[0], "the server takes new instructions alone: %s" % [answers.get(instructions)])
-	await _until(tree, func() -> bool: return state.unit(str(own.id)).get("after_contact", "") == "go_on", 30.0)
+	await Tools.until(tree, func() -> bool: return state.unit(str(own.id)).get("after_contact", "") == "go_on", 30.0)
 	var instructed := state.unit(str(own.id))
 	check.call(
 		instructed.get("after_contact", "") == "go_on" and str((instructed.get("on_contact", {}) as Dictionary).get("response", "")) == "attack",
@@ -202,7 +199,7 @@ func _preview_of(tree: SceneTree, session: Session, order: Dictionary) -> Dictio
 	session.preview_answered.connect(take)
 	var asked := session.ask_preview(order)
 	check.call(asked > 0, "a question goes while the seat is held")
-	await _until(tree, func() -> bool: return heard.has(asked), 30.0)
+	await Tools.until(tree, func() -> bool: return heard.has(asked), 30.0)
 	session.preview_answered.disconnect(take)
 	var answer: Array = heard.get(asked, [{}, "no answer"])
 	check.call(not (answer[0] as Dictionary).is_empty(), "the server says what an order would do: %s" % answer[1])
@@ -332,15 +329,14 @@ func _by_label(reports: Array) -> Dictionary:
 ## The main screen takes the seat with its token, and shows the world:
 ## its units in the list, its log, and its objectives' holders.
 func _check_main_screen(tree: SceneTree, address: String, token: String, state: WorldState) -> void:
-	_forget_files()
+	var files := Tools.folder("live")
 	tree.root.size = Vector2i(1600, 900)
 	var main: Node = (load("res://main.tscn") as PackedScene).instantiate()
-	main.set("seat_store_path", SEATS)
-	main.set("display_path", DISPLAY)
+	main.set("kept_in", files)
 	tree.root.add_child(main)
 	await tree.process_frame
 	main.call("join_with_token", address, token, "Checks")
-	await _until(tree, func() -> bool: return main.call("playing"), 30.0)
+	await Tools.until(tree, func() -> bool: return main.call("playing"), 30.0)
 	check.call(main.call("playing"), "the main screen takes the seat")
 	var panel: SidePanel = main.get_node("Screen/SidePanel")
 	var bar: TopBar = main.get_node("Screen/TopBar")
@@ -361,19 +357,14 @@ func _check_main_screen(tree: SceneTree, address: String, token: String, state: 
 		await tree.process_frame
 		check.call(under != "" and panel.selected == under, "a unit can be picked on the map")
 		await _check_ended_order(tree, main, overlay.state)
-	var kept := SeatStore.new(SEATS).seats()
+	var kept := SeatStore.new(files.path_join("seats.cfg")).seats()
 	check.call(kept.size() == 1 and kept[0].token == token, "the seat is kept to take again")
 	main.call("leave", "")
 	await tree.process_frame
-	check.call(not main.call("playing") and (main.get_node("Screen/JoinScreen") as JoinScreen).visible, "leaving goes back to the join screen")
+	check.call(not main.call("playing") and (main.get_node("Screen/JoinScreen") as JoinScreen).visible, "leaving goes back to the first screen")
 	main.queue_free()
 	await tree.process_frame
-	_forget_files()
-
-
-func _forget_files() -> void:
-	for path: String in [SEATS, DISPLAY]:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	Tools.clear(files)
 
 
 ## The picked unit is given an order from the orders panel: a right-click
@@ -390,10 +381,10 @@ func _check_ended_order(tree: SceneTree, main: Node, state: WorldState) -> void:
 	var objective: Dictionary = state.objectives[0].at
 	camera.clicked.emit(map.to_world(objective.x, objective.y), MOUSE_BUTTON_RIGHT, false)
 	check.call(orders.draft.action == "move" and orders.draft.has_to, "a right-click on the map moves the picked unit there")
-	await _until(tree, func() -> bool: return orders.preview_text().begins_with("No preview"), 30.0)
+	await Tools.until(tree, func() -> bool: return orders.preview_text().begins_with("No preview"), 30.0)
 	check.call(orders.preview_text().contains("ended"), "the panel says why the ended world has no preview: %s" % orders.preview_text())
 	orders.send()
-	await _until(tree, func() -> bool: return orders.status_text().begins_with("Refused"), 30.0)
+	await Tools.until(tree, func() -> bool: return orders.status_text().begins_with("Refused"), 30.0)
 	check.call(orders.status_text().contains("ended"), "the panel says the ended world refused the order: %s" % orders.status_text())
 	check.call(panel.log_text().contains("was refused"), "the log says the order was refused")
 	# Every contact still open at the end has its card.
@@ -403,10 +394,3 @@ func _check_ended_order(tree: SceneTree, main: Node, state: WorldState) -> void:
 		check.call(card != null and card.full_text().begins_with("Contact %d" % int(contact.id)), "contact %d has a card" % int(contact.id))
 	var cards := list.showing().filter(func(key: String) -> bool: return key.begins_with("contact:"))
 	check.call(cards.size() == state.contacts.size(), "and no other contact has one: %s" % [list.showing()])
-
-
-## Waits for a condition, up to a time limit in seconds.
-func _until(tree: SceneTree, condition: Callable, limit: float) -> void:
-	var give_up := Time.get_ticks_msec() + int(limit * 1000.0)
-	while not condition.call() and Time.get_ticks_msec() < give_up:
-		await tree.process_frame
