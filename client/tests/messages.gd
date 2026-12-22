@@ -137,6 +137,30 @@ static func preview(fields := {}) -> Dictionary:
 	return made
 
 
+## How the server would sum up the day of [method snapshot]'s world, once
+## it has ended.
+static func summary() -> Dictionary:
+	return {
+		"result": {
+			"finish": "won",
+			"title": "Your side won",
+			"why": "It holds every primary objective, and none is contested.",
+			"conditions": ["Your side kept 67% of its strength and the enemy 17%: it won and preserved its force."],
+			"tiers": [
+				{"tier": "primary", "total": 1, "held": 1, "enemy": 0, "contested": 0},
+				{"tier": "secondary", "total": 1, "held": 0, "enemy": 1, "contested": 1},
+			],
+			"changed": [{"objective": 1, "how": "taken at 09:10, lost at 12:06"}],
+		},
+		"kept": {"points": 4, "of": 6},
+		"enemy_kept": {"points": 1, "of": 6},
+		"units": [
+			{"unit": "N1", "contacts": 2, "exchanges": 3, "lost": 2, "regained": 1, "moved_m": 1240},
+			{"unit": "N2", "contacts": 0, "exchanges": 0, "lost": 0, "regained": 0, "moved_m": 0},
+		],
+	}
+
+
 ## A log entry with a line of text.
 static func entry(seq: int, to: String, text: String) -> Dictionary:
 	return {"seq": seq, "at": 28800 + seq, "time": "D1 08:00", "to": to, "text": text, "event": {"type": "report"}}
@@ -145,3 +169,9 @@ static func entry(seq: int, to: String, text: String) -> Dictionary:
 ## A log entry for NATO that says what happened, at 08:20 or so.
 static func event_entry(seq: int, event: Dictionary, text := "") -> Dictionary:
 	return {"seq": seq, "at": 30000 + seq, "time": "D1 08:20", "to": "nato", "text": text, "event": event}
+
+
+## A log entry for NATO that a server also gives in plain words: none,
+## when another entry tells it.
+static func plain_entry(seq: int, event: Dictionary, text: String, plain: String) -> Dictionary:
+	return event_entry(seq, event, text).merged({"plain": plain})

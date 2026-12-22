@@ -81,21 +81,25 @@ static func unit(state: WorldState, frame: Dictionary, own: Dictionary, t: float
 	match str(own.get("status", "")):
 		"coming":
 			var comes := float(own.get("arrives", 0))
-			lines.append("Comes onto the map at %s, %s" % [WorldState.clock_text(comes, t, false), state.until_text(comes, t)])
+			var when := WorldState.clock_text(comes, t, false)
+			if state.ended():
+				lines.append("Never came: it was due at %s" % when)
+			else:
+				lines.append("Comes onto the map at %s, %s" % [when, state.until_text(comes, t)])
 			return lines
 		"left":
 			var left: Dictionary = own.get("left", {})
 			lines.append("Left the map at %s, by %s" % [WorldState.clock_text(float(left.get("at", 0)), t), left.get("way", "")])
 			return lines
 	lines.append(doing(state, frame, own, t))
-	var route: Dictionary = own.get("route", {})
-	if not route.is_empty():
-		var to: Dictionary = route.get("to", {})
-		var there := float(route.get("arrives", 0))
-		lines.append("Going to %s" % to.get("grid", ""))
-		lines.append("There at %s, %s" % [WorldState.clock_text(there, t), state.until_text(there, t)])
+	var where := going(state, own, t)
+	if where != "":
+		lines.append(where)
 	if own.has("contact"):
 		lines.append("In contact %d" % int(own.contact))
+	if state.ended():
+		# What it was to do next counts no more.
+		return lines
 	for line: String in [on_contact(own.get("on_contact", {})), after_contact(own), waiting(state, own, t)]:
 		if line != "":
 			lines.append(line)
@@ -108,6 +112,19 @@ static func unit(state: WorldState, frame: Dictionary, own: Dictionary, t: float
 static func doing(state: WorldState, frame: Dictionary, own: Dictionary, t: float) -> String:
 	var at := state.place_of(own, t)
 	return "%s at %s" % [sentence(str(own.get("posture", ""))), GridRef.of(frame, at.x, at.y)]
+
+
+## Where a unit is going, and when it is there, or where it was going when
+## the world ended. Empty for one that isn't moving.
+static func going(state: WorldState, own: Dictionary, t: float) -> String:
+	var route: Dictionary = own.get("route", {})
+	if route.is_empty():
+		return ""
+	var to := str((route.get("to", {}) as Dictionary).get("grid", ""))
+	if state.ended():
+		return "Was on its way to %s when the world ended" % to
+	var there := float(route.get("arrives", 0))
+	return "Going to %s: there at %s, %s" % [to, WorldState.clock_text(there, t), state.until_text(there, t)]
 
 
 ## An order of a unit's that waits to start, and what for, or empty when

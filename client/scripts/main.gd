@@ -8,7 +8,8 @@
 ## units and its reports of the enemy on the map, who holds each objective,
 ## the world's clock, light and weather across the top, the side's units
 ## and log down the right, and the guide, the contacts its units are in and
-## the alerts down the left.
+## the alerts down the left. Once the world has ended, a card sums up how it
+## went.
 ##
 ## Drag to pan; zoom with the mouse wheel, a touchpad's pinch, or + and
 ## -; Home shows the whole map again. Pointing at anything says what it
@@ -40,6 +41,8 @@ var _store: SeatStore
 var _solo: SoloWorlds
 var _display: DisplaySettings
 var _playing := false
+## Whether the player knows that the world on show has ended.
+var _over := false
 var _alerts := Alerts.new()
 
 @onready var _view: MapView = $MapView
@@ -52,6 +55,7 @@ var _alerts := Alerts.new()
 @onready var _side_panel: SidePanel = $Screen/SidePanel
 @onready var _situation: SituationList = $Screen/SituationList
 @onready var _orders: OrdersPanel = $Screen/OrdersPanel
+@onready var _summary: SummaryCard = $Screen/SummaryCard
 @onready var _join_screen: JoinScreen = $Screen/JoinScreen
 @onready var _message: Label = $Screen/Message
 
@@ -80,8 +84,9 @@ func _ready() -> void:
 	_world_overlay.side_panel = _side_panel
 	_orders.resized.connect(_on_orders_moved)
 	_orders.visibility_changed.connect(_on_orders_moved)
-	_situation.resized.connect(_on_panels_moved)
-	_situation.visibility_changed.connect(_on_panels_moved)
+	for panel: Control in [_situation, _summary]:
+		panel.resized.connect(_on_panels_moved)
+		panel.visibility_changed.connect(_on_panels_moved)
 	_camera.view_changed.connect(_on_view_changed)
 	_camera.clicked.connect(_on_map_clicked)
 	get_viewport().size_changed.connect(_on_screen_resized)
@@ -110,6 +115,7 @@ func _ready() -> void:
 	_top_bar.button_pressed.connect(_on_top_bar_button)
 	_top_bar.begin_pressed.connect(_local.begin)
 	_top_bar.guide_pressed.connect(_on_guide_pressed)
+	_top_bar.summary_pressed.connect(_on_summary_pressed)
 	_side_panel.unit_picked.connect(_on_unit_picked)
 	_side_panel.unit_shown.connect(_on_unit_shown)
 	_orders.send_requested.connect(_on_send_requested)
@@ -221,6 +227,7 @@ func _show_join_screen(status: String, is_error := true) -> void:
 	_alerts = Alerts.new()
 	_situation.clear()
 	_situation.hide()
+	_summary.hide()
 	_top_bar.hide()
 	_join_screen.show()
 	_join_screen.set_busy(false)
@@ -253,15 +260,20 @@ func _on_joined() -> void:
 	_side_panel.show_world(state, _map)
 	_side_panel.show()
 	_orders.show_unit(state, _map.frame, "")
-	_alerts = Alerts.new()
-	_alerts.take_units(state, state.unit_ids())
 	_situation.clear()
 	_situation.show()
+	_summary.hide()
 	get_window().title = "Olive Drab: %s, %s" % [_session.world_name, state.seat.get("name", "")]
 	_fit_view()
 	_camera.show_all()
+	_over = state.ended()
+	if _over:
+		_tell_the_end()
+		return
+	_alerts = Alerts.new()
+	_alerts.take_units(state, state.unit_ids())
 	var guide := _situation.guide
-	if not guide.was_seen() and not state.clock.get("ended", false):
+	if not guide.was_seen():
 		guide.open(state, _local.running())
 	elif _local.running() and not state.begun():
 		guide.brief(state)
@@ -274,6 +286,12 @@ func _on_changed(what: Dictionary) -> void:
 	var state := _session.state
 	_side_panel.take_changes(what)
 	_orders.take_changes(what)
+	if state.ended() and not _over:
+		_over = true
+		_overlay.queue_redraw()
+		_tell_the_end()
+		_ask_attention()
+		return
 	var contact_waits := _alerts.take_entries(state, what.get("entries", []), true)
 	var unit_waits := _alerts.take_units(state, state.unit_ids() if what.get("all", false) else what.get("units", []))
 	if contact_waits or unit_waits:
@@ -283,6 +301,18 @@ func _on_changed(what: Dictionary) -> void:
 		_overlay.queue_redraw()
 	if what.get("all", false) or what.get("light", false) or what.get("conditions", false):
 		_top_bar.refresh()
+
+
+## Nothing in a world that has ended waits for the player any more: what
+## called for them goes, and the summary says how the world went.
+func _tell_the_end() -> void:
+	_alerts = Alerts.new()
+	_situation.guide.put_away()
+	_orders.show_unit(_session.state, _map.frame, "")
+	_top_bar.refresh()
+	_show_situation()
+	if not _session.state.summary.is_empty():
+		_summary.open(_session.state)
 
 
 func _on_left(reason: String) -> void:
@@ -352,6 +382,13 @@ func _on_guide_pressed() -> void:
 	_show_situation()
 
 
+func _on_summary_pressed() -> void:
+	if _summary.visible:
+		_summary.hide()
+	else:
+		_summary.open(_session.state)
+
+
 func _on_status(text: String) -> void:
 	_top_bar.show_status(text)
 	if not _playing:
@@ -370,6 +407,8 @@ func _on_forget_requested(key: String) -> void:
 func _on_top_bar_button() -> void:
 	if not _playing:
 		_show_join_screen("")
+	elif _session.state.ended():
+		leave()
 	elif not _local.running():
 		leave("You left the world. It runs on without you: take your seat again on the right.", false)
 	elif _session.state.begun():
@@ -521,7 +560,7 @@ func _on_orders_moved() -> void:
 ## out from under it.
 func _on_panels_moved() -> void:
 	var over: Array[Rect2] = []
-	for panel: Control in [_orders, _situation]:
+	for panel: Control in [_orders, _situation, _summary]:
 		if panel.visible and panel.size.x > 0.0 and panel.size.y > 0.0:
 			over.append(panel.get_global_rect())
 	_camera.covered = over
@@ -531,8 +570,7 @@ func _on_panels_moved() -> void:
 ## panel, or the part above it where that strip is too narrow, and keeps
 ## them off the scale bar.
 func _fit_situation() -> void:
-	var view := _camera.visible_rect()
-	var room := Rect2(view.position + Vector2(GAP, GAP), Vector2(view.size.x - 2.0 * GAP, view.size.y - GAP - MapOverlay.SCALE_PX))
+	var room := _room_on_map()
 	if _orders.visible:
 		var strip := _orders.position.x - GAP - room.position.x
 		if strip >= SituationList.LEAST_WIDTH:
@@ -540,6 +578,13 @@ func _fit_situation() -> void:
 		else:
 			room.size.y = minf(room.size.y, _orders.position.y - GAP - room.position.y)
 	_situation.fit(room)
+
+
+## The part of the screen for what stands on the map: all of the map's own,
+## but for a gap round it and the scale bar at its foot.
+func _room_on_map() -> Rect2:
+	var view := _camera.visible_rect()
+	return Rect2(view.position + Vector2(GAP, GAP), Vector2(view.size.x - 2.0 * GAP, view.size.y - GAP - MapOverlay.SCALE_PX))
 
 
 ## Keeps the map's middle in the part of the screen the panels leave.
@@ -551,6 +596,7 @@ func _fit_view() -> void:
 	var above := _overlay.corner_height() + 6.0
 	_orders.fit(above, screen.y - top - above - MAP_ABOVE_ORDERS)
 	_fit_situation()
+	_summary.fit(_room_on_map())
 
 
 func _on_view_changed() -> void:

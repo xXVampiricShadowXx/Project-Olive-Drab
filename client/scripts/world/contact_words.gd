@@ -32,6 +32,8 @@ const JOINS := (
 
 ## When the contact's next exchange comes, or what it waits for.
 static func next(state: WorldState, contact: Dictionary, t: float) -> String:
+	if state.ended():
+		return "It was still going on when the world ended"
 	if not contact.has("next_exchange"):
 		return "Next exchange once units are within reach of each other again"
 	var at := float(contact.next_exchange)
@@ -59,7 +61,7 @@ static func unit(state: WorldState, contact: Dictionary, own: Dictionary) -> Str
 	var told := Describe.instruction(own.get("on_contact", {}))
 	if told != "":
 		return "%s: %s" % [text, told]
-	text += " needs an instruction" if state.commands(id) else " has no instruction"
+	text += " needs an instruction" if state.commands(id) and not state.ended() else " has no instruction"
 	for fought: Dictionary in _last_units(contact):
 		if str(fought.get("unit", "")) == id:
 			return "%s; last time it %s" % [text, _did(fought)]
@@ -111,13 +113,10 @@ static func last(state: WorldState, contact: Dictionary, t: float) -> String:
 static func results(contact: Dictionary) -> PackedStringArray:
 	var lines := PackedStringArray()
 	for fought: Dictionary in _last_units(contact):
-		var effects := PackedStringArray()
-		for effect: Variant in fought.get("effects", []):
-			effects.append(str(effect).replace(": now ", ", now "))
-		var came := "; ".join(effects) if not effects.is_empty() else "nothing changed for it"
+		var line := "%s %s" % [fought.get("unit", ""), _fared(fought)]
 		if fought.has("no_way_out"):
-			came += ". %s" % Describe.sentence(str(fought.no_way_out))
-		lines.append("%s %s: %s" % [fought.get("unit", ""), _did(fought), came])
+			line += ". %s" % Describe.sentence(str(fought.no_way_out))
+		lines.append(line)
 	return lines
 
 
@@ -150,6 +149,18 @@ static func near(contact: Dictionary) -> String:
 
 static func _last_units(contact: Dictionary) -> Array:
 	return (contact.get("last", {}) as Dictionary).get("units", [])
+
+
+## What a unit did in an exchange, and what came of it, in the server's
+## plain words; an older server only gives what came of it, a part at a
+## time.
+static func _fared(fought: Dictionary) -> String:
+	if fought.has("plain"):
+		return str(fought.plain)
+	var effects := PackedStringArray()
+	for effect: Variant in fought.get("effects", []):
+		effects.append(str(effect).replace(": now ", ", now "))
+	return "%s: %s" % [_did(fought), "; ".join(effects) if not effects.is_empty() else "nothing changed for it"]
 
 
 static func _did(fought: Dictionary) -> String:

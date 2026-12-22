@@ -39,6 +39,9 @@ var enemies: Array = []
 var holds: Array = []
 ## The open contacts the side's units are in, by number.
 var contacts: Array = []
+## How the world went for the side, once it has ended, as the protocol's
+## `summary` has it. It stays empty with an older server.
+var summary := {}
 ## The types of the side's own units, by the name a unit's `kind` gives.
 var kinds := {}
 ## The numbers in the world's rules that a player plans by.
@@ -89,6 +92,7 @@ func take_snapshot(snapshot: Dictionary, received_ms: int) -> Array:
 	enemies = view.get("enemies", [])
 	holds = view.get("holds", [])
 	contacts = view.get("contacts", [])
+	summary = view.get("summary", {})
 	rules = snapshot.get("rules", {})
 	kinds = {}
 	for kind: Dictionary in snapshot.get("kinds", []):
@@ -99,11 +103,15 @@ func take_snapshot(snapshot: Dictionary, received_ms: int) -> Array:
 
 ## Takes in an update. Gives back what changed: the ids of `units`, the
 ## labels of `enemies`, the places in the list of `holds`, the new log
-## `entries`, and whether the `contacts`, the `light` or the `conditions`
-## changed.
+## `entries`, whether the `contacts`, the `light` or the `conditions`
+## changed, and whether the world `ended` with it.
 func take_update(update: Dictionary, received_ms: int) -> Dictionary:
-	var changed := {"units": [], "enemies": [], "holds": [], "entries": [], "contacts": false, "light": false, "conditions": false}
+	var changed := {
+		"units": [], "enemies": [], "holds": [], "entries": [], "contacts": false, "light": false, "conditions": false, "ended": false,
+	}
+	var over := ended()
 	_take_clock(update.get("clock", clock), received_ms)
+	changed.ended = ended() and not over
 	if update.has("light"):
 		light = str(update.light)
 		changed.light = true
@@ -136,6 +144,7 @@ func take_update(update: Dictionary, received_ms: int) -> Dictionary:
 	if update.has("contacts"):
 		contacts = update.contacts
 		changed.contacts = true
+	summary = update.get("summary", summary)
 	changed.entries = _add_entries(update.get("log", []))
 	return changed
 
@@ -173,9 +182,11 @@ func units_in(number: int) -> Array[Dictionary]:
 
 
 ## The seat's units in a contact that have no instruction for it: it
-## waits on the player.
+## waits on the player, until the world ends.
 func awaiting(number: int) -> Array[String]:
 	var out: Array[String] = []
+	if ended():
+		return out
 	for own in units_in(number):
 		var id := str(own.get("id", ""))
 		if commands(id) and (own.get("on_contact", {}) as Dictionary).is_empty():
@@ -198,7 +209,13 @@ func commands(id: String) -> bool:
 
 ## Whether the world has begun: until then, its clock stands at its start.
 func begun() -> bool:
-	return bool(clock.get("begun", _running or clock.get("ended", false)))
+	return bool(clock.get("begun", _running or ended()))
+
+
+## Whether the world has ended: nothing happens in it any more, and it
+## takes no more orders.
+func ended() -> bool:
+	return bool(clock.get("ended", false))
 
 
 ## How many real seconds are left until the world begins by itself, or -1
@@ -215,7 +232,7 @@ func begins_in(at_ms: int) -> float:
 ## the last clock.
 func now(at_ms: int) -> float:
 	var then := float(clock.get("now", 0))
-	if clock.get("ended", false) or not _running:
+	if ended() or not _running:
 		return then
 	var speed := float(world.get("speed", 1))
 	var later := then + maxf(0.0, (at_ms - _clock_at_ms) / 1000.0) * speed

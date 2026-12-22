@@ -4,7 +4,8 @@
 ## fast it runs when that is not real time, the light and the weather,
 ## how the connection stands, and buttons to open the guide and to leave.
 ## In a world of the player's own that has not begun, a button starts its
-## clock. With the map alone: the map's name, and a button to go back.
+## clock. In one that has ended, a button opens its summary in the guide's
+## place. With the map alone: the map's name, and a button to go back.
 ## Either way, the display's menu.
 class_name TopBar
 extends PanelContainer
@@ -16,6 +17,8 @@ signal button_pressed
 signal begin_pressed
 ## The player opens the guide, or closes it.
 signal guide_pressed
+## The player opens the summary of a world that has ended, or closes it.
+signal summary_pressed
 
 const HEIGHT := 48.0
 
@@ -31,6 +34,7 @@ var _light: Label
 var _weather: Label
 var _status: Label
 var _guide: Button
+var _summary: Button
 var _button: Button
 
 
@@ -64,6 +68,9 @@ func _ready() -> void:
 	_guide = Look.button("Guide", "Your side's mission, and how to give a first order.")
 	_guide.pressed.connect(guide_pressed.emit)
 	buttons.add_child(_guide)
+	_summary = Look.button("Summary", "How the world went for your side.")
+	_summary.pressed.connect(summary_pressed.emit)
+	buttons.add_child(_summary)
 	display = DisplayMenu.new()
 	buttons.add_child(display)
 	_button = Look.button("")
@@ -81,7 +88,6 @@ func show_world(world_state: WorldState, world_name: String, hosts := false) -> 
 	_title.text = "%s: %s, %s" % [world_name, state.seat.get("name", ""), side_name]
 	_title.tooltip_text = _title.text
 	_begin.disabled = false
-	_guide.show()
 	_button.text = "Leave"
 	refresh()
 
@@ -95,6 +101,7 @@ func show_map_only(map_name: String) -> void:
 		(label as Label).text = ""
 	_begin.hide()
 	_guide.hide()
+	_summary.hide()
 	_button.text = "Back"
 
 
@@ -104,12 +111,16 @@ func show_status(text: String) -> void:
 	_status.tooltip_text = text
 
 
-## Shows the light and the weather again, after an update.
+## Shows the light and the weather again, after an update, and the buttons
+## that the world calls for: the guide is about giving orders, which a world
+## that has ended takes no more.
 func refresh() -> void:
 	if state == null:
 		return
 	_light.text = Describe.light(state)
 	_weather.text = Describe.weather(state)
+	_guide.visible = not state.ended()
+	_summary.visible = not state.summary.is_empty()
 	_process(0.0)
 
 
@@ -126,7 +137,7 @@ func _process(_delta: float) -> void:
 	var text := WorldState.time_text(now, true)
 	var speed := float(state.world.get("speed", 1))
 	_begin.visible = _hosts and not state.begun()
-	if state.clock.get("ended", false) or now >= float(state.world.get("end", INF)):
+	if state.ended() or now >= float(state.world.get("end", INF)):
 		text = "Ended at %s" % WorldState.time_text(now)
 	elif not state.begun():
 		text = WorldState.time_text(now)

@@ -12,6 +12,7 @@
 [ext_resource type="Script" uid="uid://bwx1cfkrue4vv" path="res://scripts/ui/situation_list.gd" id="10_situation"]
 [ext_resource type="Script" uid="uid://vv1p03p7ed1h" path="res://scripts/ui/orders_panel.gd" id="11_orders"]
 [ext_resource type="Script" uid="uid://c2e6anh4pxcpw" path="res://scripts/net/local_world.gd" id="12_local"]
+[ext_resource type="Script" uid="uid://m14sb8aubpc4" path="res://scripts/ui/summary_card.gd" id="13_summary"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -61,6 +62,9 @@ script = ExtResource("10_situation")
 
 [node name="OrdersPanel" type="PanelContainer" parent="Screen"]
 script = ExtResource("11_orders")
+
+[node name="SummaryCard" type="PanelContainer" parent="Screen"]
+script = ExtResource("13_summary")
 
 [node name="JoinScreen" type="PanelContainer" parent="Screen"]
 script = ExtResource("9_join")

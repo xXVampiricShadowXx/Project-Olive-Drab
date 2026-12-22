@@ -10,8 +10,8 @@
 ## world ends, looking at the view each time, and at what the server says
 ## other orders would do. Then it takes the seat again with its token,
 ## from the start of the log: the view it built up bit by bit must be the
-## fresh snapshot's. Last, the main screen takes the seat, shows the world,
-## and gives an order from its orders panel, which the ended world refuses.
+## fresh snapshot's. Last, the main screen takes the seat, and shows the
+## ended world and how it went, and the server refuses an order for it.
 extends RefCounted
 
 const Tools := preload("res://tests/tools.gd")
@@ -87,6 +87,8 @@ func run(tree: SceneTree) -> void:
 	check.call(odd.is_empty(), "the view held together after every update: %s" % [odd.keys().slice(0, 10)])
 	check.call(not fights.is_empty() and (fights.values().max() as int) > 0, "the side's units met the enemy, and had exchanges: %s" % fights)
 	check.call(previews.answers > 10, "the server said what orders would do, all day: %d answers to %d questions" % [previews.answers, asked.size()])
+	_check_summary(state)
+	_check_plain_words(state)
 
 	# Taken again from the start of the log, the seat's snapshot is what the
 	# client built up.
@@ -300,9 +302,52 @@ func _oddities(state: WorldState) -> Array[String]:
 static func _badly_said(said: PackedStringArray) -> Array[String]:
 	var bad: Array[String] = []
 	for line in said:
-		if line.contains("<null>") or line.contains("_") or line.contains("{") or line.contains("%"):
-			bad.append("the client says: %s" % line)
+		if ["<null>", "_", "{", "%s", "%d"].any(line.contains):
+			bad.append("the player reads: %s" % line)
 	return bad
+
+
+## The summary that the server sends as the world ends agrees with the
+## rest of the seat's view.
+func _check_summary(state: WorldState) -> void:
+	check.call(not state.summary.is_empty(), "the world's end comes with a summary")
+	if state.summary.is_empty():
+		return
+	var units: Array = state.summary.units
+	check.call(units.map(func(day: Dictionary) -> String: return day.unit) == Array(state.unit_ids()), "it tells of each of the side's units: %s" % [units])
+	check.call(units.any(func(day: Dictionary) -> bool: return day.exchanges > 0 and day.contacts > 0), "some of which fought")
+	check.call(units.any(func(day: Dictionary) -> bool: return day.moved_m > 1000), "and some of which moved")
+	var result: Dictionary = state.summary.result
+	var counted := {"total": 0, "held": 0, "enemy": 0}
+	for tier: Dictionary in result.tiers:
+		for part: String in counted:
+			counted[part] += int(tier[part])
+	var held := range(state.objectives.size()).filter(func(i: int) -> bool: return state.hold_of(i).holder == "own").size()
+	var expected := {"total": state.objectives.size(), "held": held, "enemy": state.objectives.size() - held}
+	check.call(counted == expected, "it counts who holds the objectives: %s, not %s" % [counted, expected])
+	var said := PackedStringArray([result.title, result.why])
+	said.append_array(PackedStringArray(result.conditions))
+	for change: Dictionary in result.get("changed", []):
+		check.call(int(change.objective) < state.objectives.size(), "an objective that changed hands is one of the side's: %s" % change)
+		said.append(str(change.how))
+	check.call(_badly_said(said).is_empty(), "its words are for the player: %s" % [_badly_said(said)])
+
+
+## Every entry of the log has plain words, or leaves its telling to
+## another, as each step of an exchange does.
+func _check_plain_words(state: WorldState) -> void:
+	var said := PackedStringArray()
+	var without := 0
+	for entry: Dictionary in state.entries:
+		if not entry.has("plain"):
+			without += 1
+		elif entry.plain != "":
+			said.append(str(entry.plain))
+	check.call(without == 0, "every log entry has plain words: %d have none" % without)
+	check.call(said.size() > 20 and said.size() < state.entries.size(), "some of them for more than one entry: %d for %d" % [said.size(), state.entries.size()])
+	check.call(_badly_said(said).is_empty(), "they are for the player: %s" % [_badly_said(said).slice(0, 5)])
+	var machinery := Array(said).filter(func(line: String) -> bool: return line.contains("rolled") or line.contains("no order waiting"))
+	check.call(machinery.is_empty(), "and leave the engine's workings out: %s" % [machinery.slice(0, 5)])
 
 
 ## The view built from the snapshot and every update is the fresh
@@ -312,6 +357,7 @@ func _compare(built: WorldState, fresh: WorldState) -> void:
 	check.call(_by_label(built.enemies) == _by_label(fresh.enemies), "the enemy reports built up are the snapshot's")
 	check.call(built.holds == fresh.holds, "who holds the objectives is the snapshot's")
 	check.call(built.contacts == fresh.contacts, "the contacts built up are the snapshot's")
+	check.call(built.summary == fresh.summary, "the summary is the snapshot's")
 	check.call(built.kinds == fresh.kinds and built.rules == fresh.rules, "the types and the rules' numbers stay the same")
 	check.call(built.light == fresh.light and built.conditions == fresh.conditions, "the light and weather are the snapshot's")
 	check.call(built.clock == fresh.clock, "the clock is the snapshot's")
@@ -356,7 +402,7 @@ func _check_main_screen(tree: SceneTree, address: String, token: String, state: 
 		camera.clicked.emit(camera.screen_to_world(at), MOUSE_BUTTON_LEFT, false)
 		await tree.process_frame
 		check.call(under != "" and panel.selected == under, "a unit can be picked on the map")
-		await _check_ended_order(tree, main, overlay.state)
+	await _check_ended_world(tree, main, overlay.state)
 	var kept := SeatStore.new(files.path_join("seats.cfg")).seats()
 	check.call(kept.size() == 1 and kept[0].token == token, "the seat is kept to take again")
 	main.call("leave", "")
@@ -367,26 +413,28 @@ func _check_main_screen(tree: SceneTree, address: String, token: String, state: 
 	Tools.clear(files)
 
 
-## The picked unit is given an order from the orders panel: a right-click
-## on the map moves it there, and the ended world refuses the order, which
-## the panel and the log say.
-func _check_ended_order(tree: SceneTree, main: Node, state: WorldState) -> void:
-	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
-	var panel: SidePanel = main.get_node("Screen/SidePanel")
-	var camera: MapCamera = main.get_node("MapCamera")
-	var map: MapData = (main.get_node("Screen/WorldOverlay") as WorldOverlay).map
-	check.call(orders.visible and orders.draft != null and orders.draft.unit == panel.selected, "picking a unit opens its orders")
-	if not orders.visible:
-		return
-	var objective: Dictionary = state.objectives[0].at
-	camera.clicked.emit(map.to_world(objective.x, objective.y), MOUSE_BUTTON_RIGHT, false)
-	check.call(orders.draft.action == "move" and orders.draft.has_to, "a right-click on the map moves the picked unit there")
-	await Tools.until(tree, func() -> bool: return orders.preview_text().begins_with("No preview"), 30.0)
-	check.call(orders.preview_text().contains("ended"), "the panel says why the ended world has no preview: %s" % orders.preview_text())
-	orders.send()
-	await Tools.until(tree, func() -> bool: return orders.status_text().begins_with("Refused"), 30.0)
-	check.call(orders.status_text().contains("ended"), "the panel says the ended world refused the order: %s" % orders.status_text())
-	check.call(panel.log_text().contains("was refused"), "the log says the order was refused")
+## A world that has ended, on the main screen: its summary opens by itself,
+## no unit can be given orders, and the server refuses an order for one all
+## the same, and to say what it would do.
+func _check_ended_world(tree: SceneTree, main: Node, state: WorldState) -> void:
+	var summary: SummaryCard = main.get_node("Screen/SummaryCard")
+	check.call(summary.visible, "a world that has ended shows its summary")
+	var said := summary.full_text().split("\n")
+	check.call(said[0] == str((state.summary.result as Dictionary).title), "which says how it went: %s" % said[0])
+	check.call(_badly_said(said).is_empty(), "in words for the player: %s" % [_badly_said(said)])
+	for own: Dictionary in state.units:
+		check.call(Array(said).any(func(line: String) -> bool: return line.begins_with("%s, " % own.id)), "and what became of %s" % own.id)
+	check.call(not (main.get_node("Screen/OrdersPanel") as OrdersPanel).visible, "a unit picked in it gets no orders")
+	var session: Session = main.get_node("Session")
+	var answers := {}
+	session.order_answered.connect(func(number: int, _taken: bool, text: String) -> void: answers[number] = text)
+	session.preview_answered.connect(func(number: int, _preview: Dictionary, reason: String) -> void: answers[number] = reason)
+	var order := {"unit": state.unit_ids()[0], "action": "hold"}
+	var given := session.send_order(order)
+	var asked := session.ask_preview(order)
+	await Tools.until(tree, func() -> bool: return answers.has(given) and answers.has(asked), 30.0)
+	check.call(str(answers.get(given, "")).contains("ended"), "the server refuses an order for it: %s" % answers.get(given))
+	check.call(str(answers.get(asked, "")).contains("ended"), "and to say what it would do: %s" % answers.get(asked))
 	# Every contact still open at the end has its card.
 	var list: SituationList = main.get_node("Screen/SituationList")
 	for contact: Dictionary in state.contacts:

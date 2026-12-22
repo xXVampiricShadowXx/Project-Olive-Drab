@@ -20,6 +20,7 @@ func run() -> void:
 	_check_snapshot()
 	_check_update()
 	_check_clock()
+	_check_the_end()
 	_check_routes()
 	_check_times()
 	_check_seat()
@@ -253,6 +254,7 @@ func _check_snapshot() -> void:
 	check.call(state.hold_of(1) == {"holder": "enemy", "contested": true, "units": []}, "the enemy holds the second, contested")
 	check.call(state.hold_of(7) == {"holder": "", "contested": false, "units": []}, "an objective out of the list has no holder")
 	check.call(state.contacts.is_empty(), "no contacts are open")
+	check.call(not state.ended() and state.summary.is_empty(), "the world has not ended, so there is no summary")
 	check.call(state.kind_of(state.unit("N1")).get("weapon_m") == 600.0, "the snapshot says what the side's types can do")
 	check.call(state.rules.get("fall_back_m") == 500.0, "the snapshot gives the rules' numbers")
 
@@ -283,6 +285,7 @@ func _check_update() -> void:
 	check.call(changed.entries.size() == 2 and state.last_seq == 5, "an update adds to the log")
 	check.call(state.lost_entries == 1, "a gap in the log's numbers counts as a lost entry")
 	check.call(not changed.contacts, "an update without contacts leaves them be")
+	check.call(not changed.ended and state.summary.is_empty(), "and the world goes on")
 	var standing := [{"unit": "N1", "cannot_take": "fighting"}]
 	changed = state.take_update(
 		{
@@ -338,6 +341,57 @@ func _check_clock() -> void:
 	check.call(not state.begun() and state.begins_in(63000) == -1.0, "one that waits for its host begins no one knows when")
 	state.take_update({"type": "update", "clock": {"now": 28800, "begun": true}}, 91000)
 	check.call(state.begun() and state.now(92000) == 28860.0, "it runs from the moment the server says so: %f" % state.now(92000))
+
+
+## A world that ends, with an update that says how it went: nothing in it
+## waits for the player any more, and nothing is still to come.
+func _check_the_end() -> void:
+	var state := WorldState.new()
+	state.take_snapshot(Messages.snapshot(), 1000)
+	var fighting := Messages.unit(
+		"N1",
+		{
+			"status": "on_map", "at": {"x": 100.0, "y": 200.0, "grid": "FE 0010 0020"}, "contact": 3.0, "after_contact": "wait",
+			"waiting": {"order": "N1-2", "action": "move", "to": {"grid": "FE 0100 0200"}, "paused": true, "owes_s": 900},
+		}
+	)
+	state.take_update({"type": "update", "clock": {"now": 30060}, "units": [fighting], "contacts": [Messages.contact(3)]}, 2000)
+	check.call(state.awaiting(3) == (["N1"] as Array[String]), "while the world runs, a contact waits on the player")
+	var before := "\n".join(Describe.unit(state, FRAME, state.unit("N1"), 30060.0))
+	check.call(before.contains("Waits to go on") and before.contains("it waits for orders afterwards"), "and a unit says what it is to do: %s" % before)
+	var contact := Messages.contact(3)
+	contact.erase("next_exchange")
+	var over := {"type": "update", "clock": {"now": 79200, "ended": true}, "contacts": [contact], "summary": Messages.summary()}
+	var changed := state.take_update(over, 3000)
+	check.call(changed.ended and state.ended(), "an update can end the world")
+	check.call(state.summary == Messages.summary(), "and say how it went: %s" % state.summary)
+	check.call(state.awaiting(3).is_empty(), "no contact waits on the player then")
+	var t := state.now(9000)
+	check.call(ContactWords.next(state, contact, t) == "It was still going on when the world ended", "one still open has no next exchange: %s" % ContactWords.next(state, contact, t))
+	check.call(ContactWords.unit(state, contact, fighting) == "N1 has no instruction", "nor does its unit need one: %s" % ContactWords.unit(state, contact, fighting))
+	check.call(
+		Describe.unit(state, FRAME, state.unit("N1"), t) == PackedStringArray(["N1, N1 platoon", "Infantry: fresh, steady, unprepared", "Holding at FE 0010 0020", "In contact 3"]),
+		"a unit says how it stands, and no longer what it is to do: %s" % [Describe.unit(state, FRAME, state.unit("N1"), t)]
+	)
+	var moving := {"points": [[79000.0, 100.0, 200.0], [79500.0, 100.0, 700.0]], "to": {"grid": "FE 0010 0070"}, "arrives": 79500}
+	check.call(
+		Describe.going(state, {"route": moving}, t) == "Was on its way to FE 0010 0070 when the world ended",
+		"one that was moving never gets there: %s" % Describe.going(state, {"route": moving}, t)
+	)
+	var late := Describe.unit(state, FRAME, state.unit("N2"), t)
+	check.call(late[late.size() - 1] == "Never came: it was due at 09:30", "one that was still to come never did: %s" % [late])
+	changed = state.take_update({"type": "update", "clock": {"now": 79200, "ended": true}}, 4000)
+	check.call(not changed.ended and not state.summary.is_empty(), "a world ends once, and its summary stays")
+	# The seat taken again, or for the first time, once it is over.
+	var again := Messages.snapshot()
+	again.view.clock = {"now": 79200, "ended": true}
+	again.view.summary = Messages.summary()
+	state = WorldState.new()
+	state.take_snapshot(again, 1000)
+	check.call(state.ended() and state.summary == Messages.summary(), "a snapshot of a world that has ended has its summary")
+	again.view.erase("summary")
+	state.take_snapshot(again, 2000)
+	check.call(state.ended() and state.summary.is_empty(), "but not from an older server")
 
 
 func _check_routes() -> void:
@@ -463,8 +517,10 @@ func _check_words() -> void:
 	check.call("In contact 3" in lines, "a unit's lines say it is in contact")
 	unit.route = {"points": [[29000.0, 0.0, 0.0], [30600.0, 100.0, 200.0]], "to": {"grid": "FE 0010 0020"}, "arrives": 30600}
 	lines = Describe.unit(state, FRAME, unit, 30000.0)
-	check.call(lines[3] == "Going to FE 0010 0020", "a moving unit's lines say where it goes: %s" % lines[3])
-	check.call(lines[4] == "There at 08:30:00, in 10 min (10 s for you)", "and when it gets there, to the second: %s" % lines[4])
+	check.call(
+		lines[3] == "Going to FE 0010 0020: there at 08:30:00, in 10 min (10 s for you)",
+		"a moving unit's lines say where it goes, and when it gets there, to the second: %s" % lines[3]
+	)
 	var coming := Describe.unit(state, FRAME, state.unit("N2"), 30000.0)
 	check.call(
 		coming[2] == "Comes onto the map at 09:30, in 1 h 10 min (1 min 10 s for you)", "a coming unit says when it comes: %s" % coming[2]
@@ -663,6 +719,12 @@ func _check_contacts() -> void:
 		ContactWords.results(contact)[0]
 		== "N1 tried to withdraw: fails to withdraw and stays engaged, now depleted; loses readiness, now shaken. Every way out leads nearer enemy 1, or passes within 500 m of it",
 		"and why a unit found nowhere to go: %s" % ContactWords.results(contact)[0]
+	)
+	contact.last.units[0].plain = "tried to withdraw, but found no safe way out: now depleted and now shaken"
+	check.call(
+		ContactWords.results(contact)[0]
+		== "N1 tried to withdraw, but found no safe way out: now depleted and now shaken. Every way out leads nearer enemy 1, or passes within 500 m of it",
+		"in the server's plain words, where it has them: %s" % ContactWords.results(contact)[0]
 	)
 	check.call(
 		ContactWords.unit(state, contact, first) == "N1 (pressured, shaken) needs an instruction; last time it tried to withdraw",
@@ -1019,11 +1081,15 @@ func _check_log_filter() -> void:
 		Messages.event_entry(9, {"type": "objective_changed"}, "The enemy took Bridge."),
 		Messages.event_entry(10, {"type": "weather"}, "It rains."),
 		Messages.event_entry(11, {"type": "instructed", "unit": "N1"}, "N1 has new instructions."),
+		# The log starts in the middle of contact 3, so only the plain words
+		# tell who is in it.
+		Messages.plain_entry(12, {"type": "exchange_rolled", "contact": 3}, "Contact 3's exchange is even.", "Contact 3, exchange 2: neither side had the edge. N1 held."),
+		Messages.plain_entry(13, {"type": "exchange_rolled", "contact": 4}, "Contact 4's exchange is even.", "Contact 4, exchange 2: neither side had the edge. N12 held."),
 	]
 	var wanted := {
-		LogFilter.ALL: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
-		LogFilter.UNIT: [1, 3, 5, 7, 11],
-		LogFilter.CONTACTS: [3, 4, 5, 6, 7, 8],
+		LogFilter.ALL: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+		LogFilter.UNIT: [1, 3, 5, 7, 11, 12],
+		LogFilter.CONTACTS: [3, 4, 5, 6, 7, 8, 12, 13],
 		LogFilter.OBJECTIVES: [9],
 		LogFilter.ORDERS: [2, 11],
 		LogFilter.SIGHTINGS: [1],
