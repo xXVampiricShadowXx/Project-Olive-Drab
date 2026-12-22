@@ -20,7 +20,7 @@ use crate::events::{Visibility, capitalized, list};
 use crate::judgment::{BandCall, Sight};
 use crate::orders::Response;
 use crate::rules::ConditionKind;
-use crate::units::{Readiness, Side, Strength, UnitId};
+use crate::units::{Preparation, Readiness, Side, Strength, UnitId};
 
 /// A contact's number, from 1.
 pub type ContactId = u32;
@@ -194,6 +194,9 @@ pub enum Event {
         moving: bool,
         /// Who saw it and how, such as `N1, 640 m to the south-east`.
         source: String,
+        /// The same as data. `None` for a report from the fighting in a
+        /// contact.
+        seen_by: Option<SeenBy>,
         stale_after: String,
     },
     /// None of the side's units sees an enemy unit any more.
@@ -227,8 +230,12 @@ pub enum Event {
         contact: ContactId,
         /// Each of the side's units in it and where it stands.
         own_units: Vec<String>,
+        /// The same units by name.
+        units: Vec<UnitId>,
         /// What the side knows of the enemy's units in it.
         observed: Vec<String>,
+        /// The same as data.
+        enemies: Vec<Observed>,
         /// When the next exchange resolves: the response deadline.
         next_exchange: String,
         /// The next exchange resolves at once.
@@ -242,6 +249,8 @@ pub enum Event {
         unit: UnitId,
         response: Response,
         source: String,
+        /// The same as data.
+        by: ChosenBy,
     },
     ExchangeJudged {
         contact: ContactId,
@@ -268,6 +277,8 @@ pub enum Event {
         contact: ContactId,
         unit: UnitId,
         effect: String,
+        /// The same as data.
+        came: Came,
         /// Why the unit found nowhere to fall back to, as far as its side
         /// knows, when it didn't.
         no_way_out: Option<String>,
@@ -284,6 +295,8 @@ pub enum Event {
         why: String,
         /// The move it was making, which this replaces.
         replaces: Option<String>,
+        /// Its instruction for contact from now on, such as `withdraw`.
+        on_contact: Option<String>,
     },
     OrderResumed {
         order: String,
@@ -373,6 +386,9 @@ pub enum Event {
     Disengaged {
         contact: ContactId,
         reason: String,
+        /// For how many seconds before, no two enemy units in it had been
+        /// within reach of each other.
+        quiet_s: u32,
     },
     /// One side's units still moving at the end, which stop where they
     /// are: for that side only, since reports never name enemy units.
@@ -403,8 +419,79 @@ pub enum Event {
     },
 }
 
+/// The unit that saw an enemy unit, and where it saw it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SeenBy {
+    pub unit: UnitId,
+    /// How far from it and which way, such as `640 m to the south-east`.
+    pub away: String,
+}
+
+/// An enemy unit as a side's report puts it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Observed {
+    /// The side's own label for it, such as `enemy 1`.
+    pub label: String,
+    /// Its grid reference, as precise as the report is sure.
+    pub at: String,
+    pub confidence: Sight,
+}
+
+/// What a unit's response in an exchange went by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChosenBy {
+    /// Its instruction for contact.
+    Instruction,
+    /// Its instruction, which says to withdraw once it is this worn.
+    Limit,
+    /// The default for a unit that had no instruction by the deadline
+    /// (J5).
+    Default,
+    /// It is broken: a broken unit withdraws, whatever it was told.
+    Broken,
+    /// It is too worn to attack again: it holds.
+    TooWorn,
+    /// It has no weapons to press the enemy with: it holds.
+    Unarmed,
+}
+
+/// What came of an exchange for a unit: one consequence (J4), as it
+/// turned out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Came {
+    /// It lost a step of strength.
+    Losses { from: Strength, to: Strength },
+    /// It was steady, or recovering, and is shaken.
+    Shaken,
+    /// The order that waits for its contact to end starts this much
+    /// later.
+    Delay { minutes: u32 },
+    /// It was to lose time, and has no order waiting: it loses nothing.
+    NoDelay,
+    /// It improved its position.
+    DugIn { position: Preparation },
+    /// It learned where the enemy units in the contact are.
+    Learned,
+    /// It gave ground.
+    GaveGround,
+    /// It withdrew, in good order or under pressure.
+    Withdrew { pressed: bool },
+    /// It was to withdraw, and could not break away: it stays engaged, and
+    /// lost a step of strength.
+    HeldFast { from: Strength, to: Strength },
+    /// It was to withdraw, and found nowhere safe to go: it stays engaged.
+    NoWayOut,
+    /// It was to give ground, and had nowhere safe to go: it lost a step
+    /// of strength instead.
+    NoGround { from: Strength, to: Strength },
+    /// Its attack was beaten off.
+    BeatenOff,
+}
+
 /// Objective counts as words: `7 primary, 12 secondary and 15 tertiary`.
-fn by_tier(counts: &ByTier) -> String {
+pub(super) fn by_tier(counts: &ByTier) -> String {
     format!(
         "{} primary, {} secondary and {} tertiary",
         counts[0], counts[1], counts[2]
@@ -482,7 +569,7 @@ pub struct NextLight {
 
 /// The light as it is now, and until when: `twilight until night falls
 /// at D1 15:51`.
-fn light_until(now: Light, next: Option<&NextLight>) -> String {
+pub(super) fn light_until(now: Light, next: Option<&NextLight>) -> String {
     let state = match now {
         Light::Day => "daylight",
         Light::Twilight => "twilight",
@@ -739,6 +826,7 @@ impl Event {
                 moving,
                 source,
                 stale_after,
+                ..
             } => {
                 let moving = if *moving { ", moving" } else { "" };
                 format!(
@@ -785,6 +873,7 @@ impl Event {
                 next_exchange,
                 immediate,
                 awaiting,
+                ..
             } => {
                 let decision = match (awaiting.is_empty(), immediate) {
                     (true, true) => "Standing instructions answer it now.".to_string(),
@@ -804,6 +893,7 @@ impl Event {
                 unit,
                 response,
                 source,
+                ..
             } => format!(
                 "Contact {contact}: {unit} will {} ({source}).",
                 response.label()
@@ -851,6 +941,7 @@ impl Event {
                 arrives,
                 why,
                 replaces,
+                ..
             } => {
                 let mut text = format!(
                     "Order {order}: {unit} {} to {to}, {} in {takes}, arriving at {arrives}: {why}.",
@@ -954,7 +1045,9 @@ impl Event {
                 reason,
                 ..
             } => format!("{unit}'s order {order} was closed: {reason}."),
-            Event::Disengaged { contact, reason } => format!("Contact {contact} ended: {reason}."),
+            Event::Disengaged {
+                contact, reason, ..
+            } => format!("Contact {contact} ended: {reason}."),
             Event::StillMoving { units } => format!(
                 "Still moving at the end, so stopped where {}: {}.",
                 if units.len() == 1 {

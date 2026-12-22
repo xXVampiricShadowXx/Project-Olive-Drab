@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::log::ContactId;
 use super::picture::label_order;
+use super::plain::fared;
 use super::scenario::{Action, ActionKind};
 use super::world::{Unit, Waiting, World};
 use crate::clock::Time;
@@ -71,6 +72,9 @@ pub struct SideResult {
     pub response: Response,
     /// Each consequence, as the log words it.
     pub effects: Vec<String>,
+    /// What it did and what came of it in plain words that follow its name,
+    /// such as `withdrew under pressure: now shaken` ([`super::plain`]).
+    pub plain: String,
     /// Why it found nowhere to fall back to, as far as the side knows, if
     /// it didn't.
     pub no_way_out: Option<String>,
@@ -203,6 +207,7 @@ impl World {
                                 unit: self.units[by.unit].id.clone(),
                                 response: by.response,
                                 effects: by.effects.clone(),
+                                plain: fared(by.response, by.by, &by.came, false),
                                 no_way_out: by.no_way_out.clone(),
                             })
                             .collect(),

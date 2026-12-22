@@ -633,6 +633,10 @@ pub struct Fought {
     /// What came of it for the unit, in words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<String>,
+    /// What it did and what came of it, in plain words that follow its
+    /// name, such as `withdrew under pressure: now shaken`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plain: String,
     /// Why it found nowhere to fall back to, as far as the side knows, if
     /// it was to and stayed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -797,6 +801,11 @@ pub struct LogEntry {
     pub to: String,
     /// The entry in words.
     pub text: String,
+    /// The same in plain words for a player, from the side's own point of
+    /// view. Empty when another entry of the same moment tells it, as an
+    /// exchange's tells what came of it for each unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plain: Option<String>,
     /// The same entry as data: an object whose `type` names what
     /// happened, such as `report` or `contact_report`, with that event's
     /// fields.

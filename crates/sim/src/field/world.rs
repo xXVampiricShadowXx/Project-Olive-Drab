@@ -1472,7 +1472,7 @@ impl World {
 
     /// An instruction for contact in words, such as `hold, and withdraw
     /// once depleted, to FE 5374 9773`.
-    fn answer_text(&self, c: &OnContact) -> String {
+    pub(super) fn answer_text(&self, c: &OnContact) -> String {
         let mut text = c.response.label().to_string();
         let withdraws = c.response == Response::Withdraw;
         if let Some(limit) = c.withdraw_at.filter(|_| !withdraws) {

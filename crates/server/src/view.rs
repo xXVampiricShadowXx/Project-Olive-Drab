@@ -41,6 +41,7 @@ use olive_drab_sim::clock;
 use olive_drab_sim::dice::Relationship;
 use olive_drab_sim::field::World;
 use olive_drab_sim::field::picture::Sighting;
+use olive_drab_sim::field::plain;
 use olive_drab_sim::field::preview::{Draft, Goes, Starts as DraftStarts};
 use olive_drab_sim::field::recovery::Recovery as UnitRecovery;
 use olive_drab_sim::field::resume::{Interrupted as UnitInterrupted, Verdict};
@@ -305,6 +306,7 @@ fn exchange(x: SideExchange) -> Exchange {
                 unit: u.unit,
                 response: u.response,
                 effects: u.effects,
+                plain: u.plain,
                 no_way_out: u.no_way_out,
             })
             .collect(),
@@ -440,14 +442,17 @@ fn rules(world: &World) -> Rules {
     }
 }
 
-/// A log entry as a side's own log numbers it.
-fn log_entry(e: &Entry, seq: u64) -> LogEntry {
+/// The entry at `i` of the world's log, which `side` may see, as its own
+/// log numbers it.
+fn log_entry(log: &[Entry], i: usize, side: Side, seq: u64) -> LogEntry {
+    let e = &log[i];
     LogEntry {
         seq,
         at: e.at.seconds(),
         time: e.time.clone(),
         to: e.to.label().to_string(),
         text: e.text.clone(),
+        plain: Some(plain::words(log, i, side).unwrap_or_default()),
         event: serde_json::to_value(&e.event).expect("an event always writes"),
     }
 }
@@ -687,16 +692,17 @@ impl Feed {
     /// The side's entries the feed has not gone through yet, numbered in
     /// the side's own log, keeping those after number `after`.
     fn new_entries(&mut self, world: &World, after: u64) -> Vec<LogEntry> {
+        let log = world.events();
         let mut out = Vec::new();
-        for e in &world.events()[self.read..] {
-            if e.to.shown_to(self.side) {
+        for i in self.read..log.len() {
+            if log[i].to.shown_to(self.side) {
                 self.seq += 1;
                 if self.seq > after {
-                    out.push(log_entry(e, self.seq));
+                    out.push(log_entry(log, i, self.side, self.seq));
                 }
             }
         }
-        self.read = world.events().len();
+        self.read = log.len();
         out
     }
 }
