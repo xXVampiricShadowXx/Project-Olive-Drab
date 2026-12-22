@@ -529,7 +529,7 @@ impl World {
 
     /// What a side kept of its strength points: each unit's points now,
     /// out of a fresh unit's, for every unit in the scenario.
-    fn kept(&self, side: Side) -> Kept {
+    pub(super) fn kept(&self, side: Side) -> Kept {
         let Some(rules) = self.scenario.contact.as_ref() else {
             return Kept { points: 0, of: 0 };
         };

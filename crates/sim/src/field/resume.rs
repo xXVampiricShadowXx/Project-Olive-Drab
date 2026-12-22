@@ -246,8 +246,12 @@ impl World {
     /// What would become of a unit's waiting order if its contact ended
     /// now, as far as its side knows; or, once only the time it owes holds
     /// it up, why it goes on. `None` when it simply starts, as an order
-    /// that came during the contact does, and when no order waits.
+    /// that came during the contact does, when no order waits, and once the
+    /// world has ended.
     pub fn outlook(&self, unit: &Unit) -> Option<Verdict> {
+        if self.has_ended() {
+            return None;
+        }
         match unit.waiting.as_ref()? {
             Waiting::Pending(order) => {
                 (unit.strength == Strength::Broken && moves(order)).then(Verdict::broken)

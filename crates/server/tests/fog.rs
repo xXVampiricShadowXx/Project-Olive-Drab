@@ -210,9 +210,10 @@ fn a_seat_gets_the_same_messages_whatever_the_enemy_is_called() {
         // The day had a side's contacts in it, with an exchange fought
         // and a unit near one, orders that waited, with what would become
         // of them, moves that a contact held up, units that recovered,
-        // that stood on objectives or that found no way out, and previews
-        // of moves past reported enemies and of where a unit would fall
-        // back to: none of it told the seat a name.
+        // that stood on objectives or that found no way out, previews of
+        // moves past reported enemies and of where a unit would fall back
+        // to, reports in plain words, and a summary at the end: none of it
+        // told the seat a name.
         for part in [
             "\"contacts\":[{",
             "\"next_exchange\":",
@@ -227,6 +228,9 @@ fn a_seat_gets_the_same_messages_whatever_the_enemy_is_called() {
             "\"recovery\":{\"steps\":[{",
             "\"units\":[{\"unit\":",
             "\"source\":\"contact ",
+            "\"plain\":\"Contact ",
+            "\"summary\":{\"result\":{",
+            "\"changed\":[{",
         ] {
             assert!(all.contains(part), "{seat}'s day had no {part}");
         }
@@ -435,6 +439,7 @@ fn a_fresh_snapshot_agrees_with_the_updates_before_it() {
         assert_eq!(rest.log[..], late.log[5..]);
     }
     assert!(world.has_ended() && view.clock.ended);
+    assert!(view.summary.is_some(), "the end came with a summary");
     // Units moved and fought on the way: the updates had things to say.
     assert!(view.enemies.len() >= 2, "{:?}", view.enemies);
     assert!(view.units.iter().all(|u| u.status == Status::OnMap));

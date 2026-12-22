@@ -133,10 +133,12 @@ impl World {
 
     /// What a unit can count on to recover, if it has anything to: each
     /// step to come while it rests on undisturbed, and what holds up the
-    /// rest. `None` for a unit off the map, or steady and fresh.
+    /// rest. `None` for a unit off the map, or steady and fresh, and for
+    /// any once the world has ended.
     pub fn recovery(&self, u: &Unit) -> Option<Recovery> {
         let (mut readiness, mut strength) = (u.readiness, u.strength);
-        if !u.on_map() || (readiness == Readiness::Steady && strength == Strength::Fresh) {
+        let recovered = readiness == Readiness::Steady && strength == Strength::Fresh;
+        if recovered || !u.on_map() || self.has_ended() {
             return None;
         }
         let Some(rest) = &u.rest else {

@@ -36,8 +36,6 @@ use crate::orders::Response;
 use crate::units::{Readiness, Side, Strength};
 use olive_drab_terrain::Tier;
 
-const SECONDS_PER_DAY: u32 = 24 * 60 * 60;
-
 /// The entry at `i` of the world's log in plain words for `side`. `None`
 /// when the side may not see it, and when another entry of the same moment
 /// tells it.
@@ -81,7 +79,7 @@ pub fn words(log: &[Entry], i: usize, side: Side) -> Option<String> {
         }
         event => of_event(event, side),
     };
-    Some(times(&text, entry.at.seconds() / SECONDS_PER_DAY + 1))
+    Some(times(&text, entry.at.day()))
 }
 
 /// An entry that no other one has a part in, with its times as the log
@@ -820,7 +818,7 @@ fn in_place(replaces: &Option<String>) -> &'static str {
 
 /// A text with its times as people say them on day `today`: `D1 08:34`
 /// becomes `08:34`, or `08:34 on day 1` on another day.
-fn times(text: &str, today: u32) -> String {
+pub(super) fn times(text: &str, today: u32) -> String {
     let mut said = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(d) = rest.find('D') {

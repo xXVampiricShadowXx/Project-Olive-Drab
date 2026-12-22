@@ -12,6 +12,8 @@ use std::sync::OnceLock;
 use olive_drab_sim::clock;
 use olive_drab_sim::events::Visibility;
 use olive_drab_sim::field::control::Outcome;
+use olive_drab_sim::field::plain;
+use olive_drab_sim::field::summary::Finish;
 use olive_drab_sim::field::world::Event;
 use olive_drab_sim::field::{Scenario, World};
 use olive_drab_sim::units::Side;
@@ -200,6 +202,125 @@ fn cover_counts_in_the_exchanges() {
                 && e.text.contains("NATO: cover")),
         "no exchange counts NATO's cover"
     );
+}
+
+#[test]
+fn each_side_reads_its_day_in_plain_words() {
+    let world = run();
+    let log = world.events();
+    for side in Side::BOTH {
+        let enemies: Vec<&str> = world
+            .units()
+            .filter(|u| u.side != side)
+            .map(|u| u.id.as_str())
+            .collect();
+        let (mut entries, mut told, mut exchanges) = (0, 0, 0);
+        for (i, e) in log.iter().enumerate() {
+            let text = plain::words(log, i, side);
+            if !e.to.shown_to(side) {
+                assert_eq!(text, None, "{} {}", e.time, e.text);
+                continue;
+            }
+            entries += 1;
+            let Some(text) = text else {
+                // An exchange tells of these, and an earlier report of
+                // the moment said the same.
+                assert!(
+                    matches!(
+                        e.event,
+                        Event::ResponseChosen { .. }
+                            | Event::Consequence { .. }
+                            | Event::Report { .. }
+                    ),
+                    "{} {}",
+                    e.time,
+                    e.text
+                );
+                continue;
+            };
+            told += 1;
+            // Neither the dice, nor the orders' names, nor the rules'
+            // codes, nor the enemy's units by name.
+            let words: Vec<&str> = text
+                .split(|c: char| !c.is_alphanumeric() && c != '-')
+                .collect();
+            for word in ["rolled", "roll", "Order", "D1", "J5", "closed", "resumed"] {
+                assert!(!words.contains(&word), "{} {text}", e.time);
+            }
+            for enemy in &enemies {
+                assert!(!words.contains(enemy), "{} {text}", e.time);
+            }
+            // An exchange says what each of the side's units in it did.
+            if let Event::ExchangeRolled { contact, .. } = &e.event {
+                exchanges += 1;
+                for other in log.iter().filter(|o| o.at == e.at && o.to.shown_to(side)) {
+                    if let Event::ResponseChosen {
+                        contact: c, unit, ..
+                    } = &other.event
+                        && c == contact
+                    {
+                        assert!(words.contains(&unit.as_str()), "{} {text}", e.time);
+                    }
+                }
+            }
+        }
+        // A fight takes fewer entries to follow than the engine writes.
+        assert!(
+            exchanges > 0 && told < entries,
+            "{side}: {told} of {entries}"
+        );
+    }
+}
+
+#[test]
+fn the_day_ends_with_a_summary_for_each_side() {
+    let world = run();
+    let control = world.control();
+    let bridge = control
+        .objectives
+        .iter()
+        .position(|o| o.name == "Bridge on DK16")
+        .expect("the bridge");
+    let [nato, russia] = Side::BOTH.map(|side| world.summary(side).expect("the day is over"));
+    let [n, r] = [&nato, &russia].map(|s| s.result.as_ref().expect("a result"));
+
+    // NATO holds all but the bridge on national road 16.
+    assert_eq!((n.finish, r.finish), (Finish::Undecided, Finish::Undecided));
+    assert_eq!(n.title, "Neither side won");
+    assert_eq!(n.why, "It takes all 11 primary objectives to win.");
+    for (tier, (own, theirs)) in n.tiers.iter().zip(&r.tiers).enumerate() {
+        assert_eq!(own.held + own.enemy, own.total);
+        assert_eq!((own.held, own.enemy), (theirs.enemy, theirs.held));
+        assert_eq!(own.total, control.tally().total[tier]);
+    }
+    // It was lost to the one side when the other took it.
+    let how = |day: &olive_drab_sim::field::summary::SideDay| {
+        let changed = day.changed.iter().find(|c| c.objective == bridge);
+        changed.expect("it changed hands").how.clone()
+    };
+    let (lost, taken) = (how(n), how(r));
+    assert!(
+        lost.starts_with("lost at ") && !lost.contains("day"),
+        "{lost}"
+    );
+    assert_eq!(taken, lost.replacen("lost", "taken", 1));
+
+    // Neither side won, so neither is told what the other kept.
+    assert!(nato.kept.is_some() && russia.kept.is_some());
+    assert_eq!((nato.enemy_kept, russia.enemy_kept), (None, None));
+
+    // Every unit has its day, in the scenario's order: N6 only drove
+    // away, and N1 fought in the town.
+    let of = |id: &str| nato.units.iter().find(|u| u.unit == id).expect("the unit");
+    assert_eq!(
+        nato.units.len(),
+        world.units().filter(|u| u.side == Side::Nato).count()
+    );
+    let n6 = of("N6");
+    assert_eq!((n6.contacts, n6.exchanges, n6.lost), (0, 0, 0));
+    assert!(n6.moved_m > 5_000, "{}", n6.moved_m);
+    let n1 = of("N1");
+    assert!(n1.contacts > 0 && n1.exchanges >= n1.contacts, "{n1:?}");
 }
 
 #[test]
