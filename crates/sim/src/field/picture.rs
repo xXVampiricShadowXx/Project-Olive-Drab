@@ -27,6 +27,7 @@ use std::collections::BTreeMap;
 use olive_drab_terrain::query::{bearing_deg, distance_m};
 use olive_drab_terrain::{Point, Terrain};
 
+use super::log::SeenBy;
 use super::route::distance;
 use super::sight::Glance;
 use super::world::{Event, World};
@@ -159,6 +160,17 @@ pub fn direction(degrees: f64) -> &'static str {
     WORDS[((degrees.rem_euclid(360.0) / 45.0).round() as usize) % 8]
 }
 
+/// How a side's unit saw an enemy unit.
+pub(super) struct Seen {
+    /// The unit that saw it, by its place in the scenario.
+    watcher: usize,
+    /// How far from the watcher and which way, such as `640 m to the
+    /// south-east`.
+    away: String,
+    /// Why it saw it, for the master record.
+    why: String,
+}
+
 impl World {
     /// How sure a side's report still is, allowing for its age.
     pub(super) fn aged(&self, s: &Sighting) -> Sight {
@@ -228,27 +240,23 @@ impl World {
             return;
         }
         let from = self.units[watcher].position(now);
-        let source = format!(
-            "{}, {} to the {}",
-            self.units[watcher].id,
+        let away = format!(
+            "{} to the {}",
             distance(glance.distance_m),
             direction(bearing_deg(from, truth))
         );
-        let why = glance.why(|p| self.grid(p));
-        self.report(
-            side,
-            enemy,
-            glance.sight,
-            &source,
-            true,
-            Some((watcher, why)),
-        );
+        let source = format!("{}, {away}", self.units[watcher].id);
+        let seen = Seen {
+            watcher,
+            away,
+            why: glance.why(|p| self.grid(p)),
+        };
+        self.report(side, enemy, glance.sight, &source, true, Some(seen));
     }
 
     /// Puts a report of an enemy unit, where it is now, in a side's
-    /// picture, and, with `announce`, in the side's log. `seen_by` names
-    /// the watcher and why it saw the enemy, for the master record; a
-    /// report without one comes from a contact.
+    /// picture, and, with `announce`, in the side's log. A report without
+    /// `seen` comes from a contact.
     pub(super) fn report(
         &mut self,
         side: Side,
@@ -256,7 +264,7 @@ impl World {
         sight: Sight,
         source: &str,
         announce: bool,
-        seen_by: Option<(usize, String)>,
+        seen: Option<Seen>,
     ) {
         let now = self.now;
         let truth = self.units[enemy].position(now);
@@ -267,9 +275,9 @@ impl World {
         let label = picture.label(&id);
         // A report from a contact keeps what the side's own units see.
         let before = picture.entry(&id);
-        let in_view = seen_by.is_some() || before.is_some_and(|b| b.in_view);
+        let in_view = seen.is_some() || before.is_some_and(|b| b.in_view);
         let last_seen = match before {
-            Some(b) if seen_by.is_none() => b.last_seen,
+            Some(b) if seen.is_none() => b.last_seen,
             _ => now,
         };
         let sighting = Sighting {
@@ -286,17 +294,22 @@ impl World {
             seen_at: truth,
         };
         picture.set(&id, sighting, now);
-        if let Some((watcher, why)) = seen_by {
+        let seen_by = seen.map(|seen| {
+            let unit = self.units[seen.watcher].id.clone();
             let event = Event::Seen {
-                watcher: self.units[watcher].id.clone(),
+                watcher: unit.clone(),
                 target: id,
                 label: label.clone(),
                 at: self.grid(truth),
                 sight,
-                why,
+                why: seen.why,
             };
             self.log(Visibility::Master, event);
-        }
+            SeenBy {
+                unit,
+                away: seen.away,
+            }
+        });
         if announce {
             let stale = self
                 .scenario
@@ -309,6 +322,7 @@ impl World {
                 confidence: sight,
                 moving,
                 source: source.to_string(),
+                seen_by,
                 stale_after: clock::format(now.plus_minutes(stale)),
             };
             self.log(Visibility::Side(side), event);

@@ -14,11 +14,12 @@ of the enemy on the Sejny map, the contacts your units are in, who holds
 each objective, the world's clock, and your side's log. From it you give
 your units orders, and see what an order would do before you send it. What
 needs you comes first, such as a contact in which your units wait for an
-instruction. CI builds it for Windows, macOS and Linux, with the program
-that runs worlds: [Play a Sejny day](../docs/play.md) says how to get a
-build and play.
+instruction, and once the world has ended, a summary says how it went. CI
+builds the client for Windows, macOS and Linux, with the program that runs
+worlds: [Play a Sejny day](../docs/play.md) says how to get a build and
+play.
 
-![The client in a Sejny day, mid-morning: NATO's units on the map as blue symbols, three of them in contact with orange frames, objectives in blue where NATO holds them and red where Russia does, the clock, light and weather across the top, and NATO's units and log down the right](../docs/images/client-world.jpg)
+![The client in a Sejny day, mid-morning: NATO's units on the map as blue symbols, three of them in contact with orange frames, objectives in blue where NATO holds them and red where Russia does, a card for each of the two contacts down the left, the clock, light and weather across the top, and NATO's units and log down the right](../docs/images/client-world.jpg)
 
 ## Run it
 
@@ -66,6 +67,8 @@ guide opens by itself until you close it or come to its end, also in a
 world that somebody else serves. After that, the **Guide** button at the
 top opens it, and a new world of your own only shows you its mission and
 how to start its clock.
+
+![A new Sejny day for NATO, waiting at 08:00: the button that starts the clock beside the time at the top, the guide's first card, with the mission, at the top left, and NATO's units on the map and in the list on the right, with the times at which three more of them come](../docs/images/client-start.jpg)
 
 **Leave**, or closing the client, has the program save the world and stop.
 The world's clock runs on all the same, so the program catches the world
@@ -183,7 +186,7 @@ contact to end still waits. **Hold** ends such a move, and the unit holds
 where it stands. Any other order waits until the contact ends, but its
 instructions count from the next exchange too.
 
-![The orders panel at the foot of the map, writing an order for NATO's 1st platoon: a yellow dashed line from the platoon through a place to pass to where it goes, an orange ring where it would withdraw to, and alerts down the top left for a contact, objectives the enemy took, and one more](../docs/images/client-orders.jpg)
+![The orders panel at the foot of the map, writing a move for NATO's 1st platoon: a yellow dashed line from the platoon by way of a place to pass to where it goes, with the time it would get there, an orange one from there to where it would fall back to, and the panel's account of the way, the enemy near it, and the platoon's instructions](../docs/images/client-orders.jpg)
 
 ## Contacts and alerts
 
@@ -225,6 +228,25 @@ soonest at the top; then the alerts; then the other contacts. When your
 units meet the enemy without an instruction, or one waits for orders,
 while the client's window is not in front, the taskbar or dock flashes.
 
+## When the world ends
+
+A card over the map sums up how the world went for your side:
+
+- the result, and why;
+- how many objectives of each tier each side holds, and what your side kept
+  of its strength. What the enemy kept shows only when one side won, since
+  otherwise your side can't know it;
+- the objectives that changed hands, and when;
+- each of your units: how it is at the end, the contacts and exchanges it
+  was in, the strength it lost, and how far it moved.
+
+**×** or Esc closes it, and the **Summary** button at the top opens it
+again. The map, the contacts, your units and the log stay as they were at
+the end, for you to look at, but a world that has ended takes no more
+orders. Whoever joins it later sees the summary first.
+
+![The summary of a Sejny day that neither side won, over the map: how many objectives of each tier each side holds, the strength NATO kept, the objectives that changed hands and when, and how each of NATO's units came through the day](../docs/images/client-summary.jpg)
+
 ## Controls
 
 | To | Do this |
@@ -239,6 +261,7 @@ while the client's window is not in front, the taskbar or dock flashes.
 | Add a place to pass on the way | Shift + right-click |
 | Send the order | Press Enter, or **Send order** |
 | Start the order again | Press Esc |
+| Close the summary of a world that has ended | Press Esc |
 | Take the whole screen, or give it back | Press F11 or Alt + Enter, or Ctrl + Cmd + F on macOS |
 | Make the text bigger or smaller | Ctrl with `+` or `-`, or Cmd on macOS. With `0`, it follows the screen again. |
 
@@ -296,16 +319,20 @@ client keeps both choices on your computer.
   contact, an order of its that waits and what would become of it, whether
   a contact ended its last one and why, when it recovers or what keeps it
   from recovering, and the nearest report of the enemy beside how far its
-  own weapons reach. In the log, contact reports are orange; what
-  both sides read is grey-blue. The buttons over the log show part of it:
-  what it says of the picked unit, contacts, objectives, orders, or
-  sightings of the enemy.
+  own weapons reach.
+- The log tells what happens in plain words, with an exchange and what it
+  did to each of your units in one entry. **Details** over it shows
+  every entry as the engine keeps it instead: the dice, the orders' names,
+  how long a report counts, and each step of an exchange. Contact reports
+  are orange; what both sides read is grey-blue. The buttons under
+  **Details** show part of the log: what it says of the picked unit,
+  contacts, objectives, orders, or sightings of the enemy.
 - Down the top left: the guide, while it is open, then
   [the contacts and the alerts](#contacts-and-alerts).
   At the foot of the map, beside the list: the orders panel, while one of
   your units is picked.
 
-![Close in on Sejny in a world: NATO's 1st platoon picked, with what it is doing by the pointer and in the panel, the supply column's truck symbol to the north, and the diamond of enemy 4 just south of the platoon](../docs/images/client-world-town.jpg)
+![Close in on Sejny in a world: NATO's 1st platoon in contact, a red dashed line from it to the diamond of enemy 4 just south of it, what NATO knows of enemy 4 beside the pointer, and the supply column's truck symbol to the north](../docs/images/client-world-town.jpg)
 
 ## How the map looks
 
@@ -369,6 +396,7 @@ scripts/
     contact_card.gd        a contact's card there
     alert_row.gd           an alert there
     orders_panel.gd        the orders panel
+    summary_card.gd        how the world went, once it has ended
     display_settings.gd    the text's size and full screen, kept on this computer
     display_menu.gd        the button and menu that set them
     tip.gd                 the panel by the pointer that says what is under it
@@ -428,11 +456,11 @@ another order has to be refused. It takes in every update until the world
 ends, asks at each what one more order would do, and checks that what it
 holds hangs together, such as that every unit in a contact has that
 contact. Then it takes the seat again from the start of the log to
-check that what it built up is what a fresh snapshot gives, then joins
-with the main screen and gives an order from its orders panel, which the
-ended world refuses. CI serves a Sejny day for it, which begins once the
-client has its seat and runs at an hour of world time each second; to do
-the same, see the last step of
+check that what it built up is what a fresh snapshot gives. Last, it joins
+with the main screen, which shows how the day went, and sends an order,
+which the ended world refuses. CI serves a Sejny day for it, which begins
+once the client has its seat and runs at an hour of world time each
+second; to do the same, see the last step of
 [the client's workflow](../.github/workflows/client.yml).
 
 ## Desktop builds

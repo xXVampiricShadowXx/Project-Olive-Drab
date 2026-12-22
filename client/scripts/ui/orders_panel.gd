@@ -253,8 +253,9 @@ func fit(above: float, most: float) -> void:
 
 
 ## Shows the panel for one of the seat's units, with a new order for it,
-## or hides it for an empty id or a unit another seat commands. The unit
-## picked again keeps the order being written.
+## or hides it for an empty id, for a unit another seat commands, and once
+## the world has ended, which takes no more orders. The unit picked again
+## keeps the order being written.
 func show_unit(world_state: WorldState, map_frame: Dictionary, id: String) -> void:
 	var same := draft != null and draft.unit == id and state == world_state
 	if state != world_state:
@@ -266,7 +267,7 @@ func show_unit(world_state: WorldState, map_frame: Dictionary, id: String) -> vo
 	state = world_state
 	frame = map_frame
 	picking_withdraw = false
-	if id == "" or state == null or not state.commands(id) or state.unit(id).is_empty():
+	if id == "" or state == null or state.ended() or not state.commands(id) or state.unit(id).is_empty():
 		draft = null
 		_ask_about({})
 		hide()

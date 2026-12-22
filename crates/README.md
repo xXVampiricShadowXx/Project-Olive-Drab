@@ -75,9 +75,11 @@ crates/
         recovery.rs        readiness and strength coming back out of contact (S13)
         situation.rs       a side's open contacts, and what its units wait to do
         preview.rs         what an order would do, before it is given
+        summary.rs         how a world went for a side, once it has ended
         scenario.rs        reading a scenario on a terrain map, and the ways on and off it
         world.rs           orders, moving units, coming and going, and looking about
         log.rs             the event log, and who may see each entry
+        plain.rs           the log in plain words, for a side's commander
         journal.rs         a world's journal: its orders and checks, and playing it again
         stuck.rs           whether anything in a world is stuck: a check on the engine
     tests/day1.rs          runs the whole Day 1 script
@@ -832,7 +834,9 @@ holds:
   unseen changes nothing here before the next exchange, when each side is
   told whom its units fought;
 - the public log entries and its own, numbered in its own log, so that
-  the numbers say nothing of the entries it doesn't get;
+  the numbers say nothing of the entries it doesn't get. Each comes in
+  plain words too, made from no other entries than those
+  ([plain.rs](sim/src/field/plain.rs));
 - what an order to one of its units would do, when a player asks before
   giving it: the way it would take and how long, the enemy it would pass,
   and where it would fall back to. The engine works that out as it would
@@ -843,7 +847,13 @@ holds:
   reports too. The engine decides by where the enemy units in the contact
   really are, so a unit can stay though by its side's reports there was a
   way out. Then the side is told no more than that the enemy is not where
-  its reports put it.
+  its reports put it;
+- once the world has ended, how it went for the side: the result, who holds
+  how many objectives and which changed hands, what the side kept of its
+  strength, and what each of its units went through
+  ([summary.rs](sim/src/field/summary.rs)). What the enemy kept of its
+  strength is in it only when one side won, since the public log compares
+  the two then.
 
 Nothing else reaches a seat: not the enemy's units, names, callsigns,
 orders or ways, not who saw whom, not the dice's seed, and not the

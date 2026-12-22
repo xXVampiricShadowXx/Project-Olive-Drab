@@ -24,6 +24,7 @@ use olive_drab_sim::field::resume::Cause;
 use olive_drab_sim::field::scenario::{ActionKind, AfterContact, OrderText};
 use olive_drab_sim::field::situation::Apart;
 use olive_drab_sim::field::stats::{Moves, Water};
+use olive_drab_sim::field::summary::Finish;
 use olive_drab_sim::judgment::Sight;
 use olive_drab_sim::orders::Response;
 use olive_drab_sim::rules::ConditionKind;
@@ -315,6 +316,9 @@ pub struct View {
     /// The open contacts the side's units are in, by number.
     #[serde(default)]
     pub contacts: Vec<Contact>,
+    /// How the world went for the side, once it has ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Summary>,
 }
 
 pub use olive_drab_sim::field::light::Light;
@@ -589,7 +593,8 @@ pub struct Contact {
     /// When it opened, in seconds since 00:00 on Day 1.
     pub opened: u32,
     /// When its next exchange resolves. Absent while an exchange that is
-    /// due waits for units in the contact to be within reach again.
+    /// due waits for units in the contact to be within reach again, and
+    /// once the world has ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_exchange: Option<u32>,
     /// The enemy units the side takes to be in it, by its own labels.
@@ -633,6 +638,10 @@ pub struct Fought {
     /// What came of it for the unit, in words.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<String>,
+    /// What it did and what came of it, in plain words that follow its
+    /// name, such as `withdrew under pressure: now shaken`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plain: String,
     /// Why it found nowhere to fall back to, as far as the side knows, if
     /// it was to and stayed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -648,6 +657,84 @@ pub struct Near {
     pub enemy: String,
     /// Why it isn't fighting that enemy.
     pub apart: Apart,
+}
+
+/// How a world that has ended went for the side.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Summary {
+    /// The result on the objectives. Absent where none are in play.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<DayResult>,
+    /// What the side kept of its strength. Absent where units don't fight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Kept>,
+    /// What the enemy kept of its strength. Only told when one side won.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enemy_kept: Option<Kept>,
+    /// What each of the side's units went through, in the order of
+    /// [`View::units`].
+    pub units: Vec<UnitDay>,
+}
+
+/// The result on the objectives, for the side.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DayResult {
+    pub finish: Finish,
+    /// The result in a few words, such as `Your side won`.
+    pub title: String,
+    /// Why, in a sentence or two.
+    pub why: String,
+    /// The secondary conditions, a sentence each.
+    pub conditions: Vec<String>,
+    /// Who holds how many objectives, primary first.
+    pub tiers: Vec<TierHeld>,
+    /// The objectives that changed hands, by tier, then in the order they
+    /// first did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<ChangedHands>,
+}
+
+/// Strength points: a fresh unit has the most, and a broken one none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    pub points: u32,
+    /// What all of the side's units have when fresh.
+    pub of: u32,
+}
+
+/// Who holds how many objectives of a tier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TierHeld {
+    pub tier: Tier,
+    pub total: u32,
+    /// The side itself.
+    pub held: u32,
+    pub enemy: u32,
+    /// How many of them, whoever holds them, are contested.
+    pub contested: u32,
+}
+
+/// An objective that changed hands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangedHands {
+    /// Its place in [`Snapshot::objectives`].
+    pub objective: usize,
+    /// When it did, such as `lost at 12:06, taken back at 17:07`.
+    pub how: String,
+}
+
+/// What one of the side's units went through.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitDay {
+    pub unit: String,
+    /// The contacts it fought in, and the exchanges it was in.
+    pub contacts: usize,
+    pub exchanges: usize,
+    /// Steps of strength it lost, and those it got back.
+    pub lost: u32,
+    pub regained: u32,
+    /// How far it moved on the map, in metres.
+    pub moved_m: u32,
 }
 
 /// What an order would do, as far as the unit's side knows. It holds for
@@ -768,6 +855,9 @@ pub struct Update {
     pub holds: Vec<HoldChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contacts: Option<Vec<Contact>>,
+    /// Once, when the world ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<Summary>,
     /// New log entries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub log: Vec<LogEntry>,
@@ -797,6 +887,11 @@ pub struct LogEntry {
     pub to: String,
     /// The entry in words.
     pub text: String,
+    /// The same in plain words for a player, from the side's own point of
+    /// view. Empty when another entry of the same moment tells it, as an
+    /// exchange's tells what came of it for each unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plain: Option<String>,
     /// The same entry as data: an object whose `type` names what
     /// happened, such as `report` or `contact_report`, with that event's
     /// fields.
@@ -834,6 +929,9 @@ impl View {
         }
         if let Some(contacts) = &update.contacts {
             self.contacts = contacts.clone();
+        }
+        if let Some(summary) = &update.summary {
+            self.summary = Some(summary.clone());
         }
     }
 }

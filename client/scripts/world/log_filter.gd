@@ -78,7 +78,7 @@ func takes(entry: Dictionary) -> bool:
 ## Whether an entry is about the unit: it names it, or it is an exchange
 ## of a contact the unit is in, or that contact's end.
 func _about_unit(entry: Dictionary, event: Dictionary) -> bool:
-	var names_it := names(str(entry.get("text", "")), unit)
+	var names_it := names(str(entry.get("text", "")), unit) or names(str(entry.get("plain", "")), unit)
 	var contact := int(event.get("contact", 0))
 	if contact == 0:
 		return names_it

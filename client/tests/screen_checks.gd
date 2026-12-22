@@ -6,6 +6,10 @@ extends RefCounted
 
 const Messages := preload("res://tests/messages.gd")
 const Tools := preload("res://tests/tools.gd")
+## The windows that every layout is checked in, each with its size of text.
+const SIZES := [
+	[Vector2i(3840, 2160), 2.0], [Vector2i(1920, 1080), 1.0], [Vector2i(1920, 1080), 1.5], [Vector2i(1366, 705), 1.0], [Vector2i(1280, 720), 1.0],
+]
 
 var check: Callable
 var _tree: SceneTree
@@ -203,12 +207,14 @@ func check_world_screen(tree: SceneTree, map: MapData) -> void:
 	await _check_display_keys(main)
 	await _check_unit_list(main, session)
 	_check_log(main, session)
-	await _check_send(main)
+	_check_log_details(main, session)
+	await _check_send(main, session)
 	await _check_situation(main, session, map)
 	await _check_card_heights(main, session)
 	await _check_previewed_way(main, session, map)
 	_check_crowded_units(main, session, map)
 	await _check_layouts(main)
+	await _check_the_end(main, session, snapshot)
 	await _check_first_screen(main, files)
 	main.queue_free()
 	tree.root.content_scale_factor = 1.0
@@ -353,9 +359,36 @@ func _check_log(main: Node, session: Session) -> void:
 	check.call(panel.log_text() == all, "the whole log comes back")
 
 
+## The log reads in plain words, with an exchange in one entry, until the
+## player asks for its details.
+func _check_log_details(main: Node, session: Session) -> void:
+	var panel: SidePanel = main.get_node("Screen/SidePanel")
+	var next := session.state.last_seq + 1
+	var rolled := Messages.plain_entry(
+		next, {"type": "exchange_rolled", "contact": 1}, "Contact 1, exchange 1: NATO rolled 4, Russia 2.", "Contact 1, exchange 1: your side had a narrow edge. N1 held."
+	)
+	rolled.to = "public"
+	var delay := Messages.plain_entry(next + 1, {"type": "consequence", "contact": 1, "unit": "N1"}, "N1 loses 15 minutes (no order waiting to delay).", "")
+	_update(session, {"log": [rolled, delay]})
+	var plain := panel.log_text()
+	check.call(plain.ends_with("Contact 1, exchange 1: your side had a narrow edge. N1 held."), "the log tells an exchange in plain words: %s" % plain.right(120))
+	check.call(not plain.contains("rolled") and not plain.contains("loses 15 minutes"), "without the dice, or what another entry tells")
+	var details := _button(panel, "Details")
+	_click(details)
+	var kept := panel.log_text()
+	check.call(kept.contains("NATO rolled 4, Russia 2.") and kept.ends_with("N1 loses 15 minutes (no order waiting to delay)."), "the player can ask for the details: %s" % kept.right(120))
+	check.call(not kept.contains("narrow edge") and kept.contains("The client says so."), "which take the plain words' place, and leave the client's own")
+	panel.show_log(LogFilter.CONTACTS)
+	check.call(panel.log_text().contains("NATO rolled 4") and not panel.log_text().contains("sets off"), "a part of the log can show its details")
+	panel.show_log(LogFilter.ALL)
+	_click(details)
+	check.call(panel.log_text() == plain, "and the plain words come back")
+
+
 ## A press and release that come in the same moment, as from a script or a
-## quick hand, still send the order, once.
-func _check_send(main: Node) -> void:
+## quick hand, still send the order, once; and an order that the server
+## refuses shows in the log.
+func _check_send(main: Node, session: Session) -> void:
 	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
 	var send: Button = orders.find_children("*", "Button", true, false).filter(
 		func(button: Button) -> bool: return button.text == "Send order"
@@ -378,6 +411,10 @@ func _check_send(main: Node) -> void:
 	_press(at, MOUSE_BUTTON_LEFT, false)
 	check.call(sent.orders == 1, "a quick click sends the order: %d" % sent.orders)
 	check.call(orders.status_text().begins_with("Not sent"), "with no server, the panel says it did not go: %s" % orders.status_text())
+	orders.sent(5)
+	session.order_answered.emit(5, false, "there is no way there")
+	var log_text := (main.get_node("Screen/SidePanel") as SidePanel).log_text()
+	check.call(log_text.ends_with("Your order for N1 was refused: there is no way there."), "the log says that an order was refused, and why: %s" % log_text.right(80))
 
 
 ## What is going on, down the left of the map: the contacts that wait for
@@ -395,6 +432,7 @@ func _check_situation(main: Node, session: Session, map: MapData) -> void:
 		Messages.contact(4, {"next_exchange": 32500, "enemies": []}),
 	]
 	var taken := {"type": "objective_changed", "objective": "Bridge", "kind": "bridge", "tier": "secondary", "holder": "nato", "taken_from": "russia"}
+	var next := session.state.last_seq + 1
 	var ended := {"order": "N5-1", "action": "move", "to": {"grid": "FE 0100 0200"}, "at": 29100, "goes_on": false, "cause": "told_to_wait", "why": "its order says to wait"}
 	_update(
 		session,
@@ -408,8 +446,8 @@ func _check_situation(main: Node, session: Session, map: MapData) -> void:
 			"enemies": [Messages.enemy("enemy 1", 4500.0, 5400.0, 30100), Messages.enemy("enemy 2", 8000.0, 5500.0, 30100)],
 			"contacts": contacts,
 			"log": [
-				Messages.event_entry(6, taken),
-				Messages.event_entry(7, {"type": "order_returned", "order": "N3-1", "unit": "N3", "reason": "no way there"}),
+				Messages.event_entry(next, taken),
+				Messages.event_entry(next + 1, {"type": "order_returned", "order": "N3-1", "unit": "N3", "reason": "no way there"}),
 			],
 		}
 	)
@@ -604,7 +642,7 @@ func _check_layouts(main: Node) -> void:
 	orders.draft.withdraw_at = "depleted"
 	orders.draft.set_withdraw_to(Vector2(5000.0, 6000.0))
 	orders.refresh()
-	for case: Array in [[Vector2i(3840, 2160), 2.0], [Vector2i(1920, 1080), 1.0], [Vector2i(1920, 1080), 1.5], [Vector2i(1366, 705), 1.0], [Vector2i(1280, 720), 1.0]]:
+	for case: Array in SIZES:
 		await _use_window(case[0])
 		display.pick(case[1])
 		_answer(orders, _long_preview())
@@ -629,6 +667,119 @@ func _check_layouts(main: Node) -> void:
 	display.pick(0.0)
 
 
+## Once the world ends, nothing in it waits for the player any more, and a
+## card over the map says how it went, until they close it. `snapshot` is
+## the one the seat got, for the world joined again.
+func _check_the_end(main: Node, session: Session, snapshot: Dictionary) -> void:
+	var card: SummaryCard = main.get_node("Screen/SummaryCard")
+	var list: SituationList = main.get_node("Screen/SituationList")
+	var panel: SidePanel = main.get_node("Screen/SidePanel")
+	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
+	var bar: TopBar = main.get_node("Screen/TopBar")
+	# It ends with an order half written, the guide open, and an alert.
+	main.call("_select", "N5")
+	list.guide.open(session.state, false)
+	var returned := {"type": "order_returned", "order": "N3-2", "unit": "N3", "reason": "no way there"}
+	_update(session, {"log": [Messages.event_entry(session.state.last_seq + 1, returned)]})
+	check.call(orders.visible and list.showing().has("guide") and list.showing().has("returned:N3-2"), "while the world runs, a lot waits for the player: %s" % [list.showing()])
+	check.call(_buttons(bar).has("Guide") and not _buttons(bar).has("Summary") and not card.visible, "and it has no summary: %s" % [_buttons(bar)])
+	var contact := Messages.contact(3)
+	contact.erase("next_exchange")
+	var last := {"clock": {"now": 79200, "ended": true}, "contacts": [contact], "summary": Messages.summary()}
+	_update(session, last)
+	await _settle()
+	var wanted := PackedStringArray([
+		"Your side won",
+		"A test. Ended at D1 22:00.",
+		"It holds every primary objective, and none is contested.",
+		"Your side kept 67% of its strength and the enemy 17%: it won and preserved its force.",
+		" | Your side | The enemy | Contested",
+		"Primary objectives | 1 of 1 | 0 of 1 | –",
+		"Secondary objectives | 0 of 1 | 1 of 1 | 1",
+		"Strength kept | 67% (4 of 6 points) | 17% (1 of 6 points) | ",
+		"Objectives that changed hands",
+		"Bridge (secondary): taken at 09:10, lost at 12:06.",
+		"Your units",
+		" | At the end | Contacts | Exchanges | Strength lost | Moved",
+		"N1, N1 platoon | fresh | 2 | 3 | 2 steps, 1 back | 1.2 km",
+		"N2, N2 platoon | never came | – | – | – | –",
+	])
+	check.call(card.visible and card.full_text() == "\n".join(wanted), "a summary opens when the world ends: %s" % card.full_text())
+	check.call(not orders.visible and orders.draft == null, "no order can be given any more")
+	check.call(list.showing() == (["contact:3"] as Array[String]), "nothing calls for the player: %s" % [list.showing()])
+	check.call(list.card(3).full_text().contains("It was still going on when the world ended"), "a contact still open says so: %s" % list.card(3).full_text())
+	check.call(bar.clock_text() == "Ended at D1 22:00", "the clock says that the world has ended: %s" % bar.clock_text())
+	check.call(_buttons(bar).has("Summary") and not _buttons(bar).has("Guide"), "the summary's button takes the guide's place: %s" % [_buttons(bar)])
+	var units: ItemList = panel.find_children("*", "ItemList", true, false)[0]
+	var rows := range(units.item_count).map(units.get_item_text)
+	check.call(rows.any(func(row: String) -> bool: return row.begins_with("N2") and row.ends_with(": never came")), "the list says which units never came: %s" % [rows])
+	main.call("_select", "N1")
+	check.call(not orders.visible and panel.card_text().contains("In contact 3. It was still going on"), "a unit can still be looked at: %s" % panel.card_text())
+	main.call("_select", "")
+	check.call(panel.card_text().ends_with("to see how it stands."), "and none is asked for to give it orders: %s" % panel.card_text())
+
+	# The player closes it, and opens it again.
+	_press_key(KEY_ESCAPE)
+	check.call(not card.visible, "Esc closes the summary")
+	_click(_button(bar, "Summary"))
+	await _settle()
+	check.call(card.visible, "its button opens it again")
+	_click(_button(card, "×"))
+	check.call(not card.visible, "so does the cross on it close it")
+	_update(session, {"clock": {"now": 79200, "ended": true}})
+	check.call(not card.visible, "and it stays closed")
+
+	# Whoever joins the world after its end sees it at once, unless the
+	# server is too old to tell.
+	var ended := snapshot.duplicate(true)
+	ended.view.clock = {"now": 79200, "ended": true}
+	for summary: Dictionary in [{}, Messages.summary()]:
+		if not summary.is_empty():
+			ended.view.summary = summary
+		session.state.take_snapshot(ended.duplicate(true), Time.get_ticks_msec())
+		session.joined.emit()
+		var told := not summary.is_empty()
+		check.call(card.visible == told and _buttons(bar).has("Summary") == told, "a world joined after its end shows its summary, if it has one: %s, %s" % [card.visible, _buttons(bar)])
+		check.call(list.showing().is_empty(), "and no guide: %s" % [list.showing()])
+	await _check_summary_layouts(main, session)
+
+
+## The summary of a long day keeps to the map's part of the screen at every
+## size of screen and text, off the scale bar, and shows whole where there
+## is room.
+func _check_summary_layouts(main: Node, session: Session) -> void:
+	var card: SummaryCard = main.get_node("Screen/SummaryCard")
+	var display: DisplaySettings = main.call("display")
+	var camera: MapCamera = main.get_node("MapCamera")
+	var body: ScrollContainer = card.find_children("*", "ScrollContainer", true, false)[0]
+	var gaps: float = 2.0 * (main.get_script() as Script).get_script_constant_map().GAP
+	var units: Array = session.state.summary.units
+	var changed: Array = session.state.summary.result.changed
+	for i in 8:
+		units.append(units[0])
+		changed.append(changed[0])
+	card.open(session.state)
+	var whole_in := 0
+	for case: Array in SIZES:
+		await _use_window(case[0])
+		display.pick(case[1])
+		await _settle()
+		var where := "%s at %s" % [case[0], case[1]]
+		var whole := card.get_global_rect()
+		var view := camera.visible_rect()
+		view.size.y -= MapOverlay.SCALE_PX
+		check.call(view.grow(0.5).encloses(whole), "the summary keeps to the map: %s, %s in %s" % [where, whole, view])
+		check.call(whole.size.x == minf(SummaryCard.WIDTH, view.size.x - gaps), "with the width it wants, if there is room: %s, %s" % [where, whole])
+		check.call(absf(whole.get_center().x - view.get_center().x) <= 1.0, "in its middle: %s, %s in %s" % [where, whole, view])
+		var inside: float = (body.get_child(0) as Control).size.y
+		var fits := view.size.y - (whole.size.y - body.size.y) >= inside + gaps
+		check.call(body.size.y >= inside - 0.5 if fits else body.size.y >= SummaryCard.LEAST_BODY, "it shows whole where there is room: %s, %s of %s" % [where, body.size.y, inside])
+		check.call(whole.encloses(_button(card, "×").get_global_rect()), "and can be closed: %s" % where)
+		whole_in += 1 if fits else 0
+	check.call(whole_in > 0 and whole_in < SIZES.size(), "some of the screens have room for all of it, and some don't: %d" % whole_in)
+	display.pick(0.0)
+
+
 ## The first screen, with worlds to go on with, seats to take again and a
 ## lot to say, keeps to the screen at every size of screen and text.
 func _check_first_screen(main: Node, files: String) -> void:
@@ -643,8 +794,9 @@ func _check_first_screen(main: Node, files: String) -> void:
 		store.remember("ws://100.64.0.%d:7820" % i, "token", {"name": "NATO 1", "side": "nato"}, "Sejny, a whole day", "Alex")
 	main.set("_store", store)
 	main.call("leave", "")
+	check.call(not (main.get_node("Screen/SummaryCard") as SummaryCard).visible, "the summary goes when the player leaves")
 	var long := "Another version of Olive Drab made this world, and this one makes something else of what has happened in it. You can go on anyway: its past is then as this version has it, and some things may stand otherwise than you left them."
-	for case: Array in [[Vector2i(3840, 2160), 2.0], [Vector2i(1920, 1080), 1.0], [Vector2i(1920, 1080), 1.5], [Vector2i(1366, 705), 1.0], [Vector2i(1280, 720), 1.0]]:
+	for case: Array in SIZES:
 		await _use_window(case[0])
 		display.pick(case[1])
 		for status: String in ["", long]:
@@ -665,7 +817,7 @@ func _check_first_screen(main: Node, files: String) -> void:
 ## Sends the main screen an update of the made-up world.
 func _update(session: Session, parts: Dictionary) -> void:
 	var update := {"type": "update", "clock": {"now": int(session.state.clock.now) + 10}}
-	update.merge(parts)
+	update.merge(parts, true)
 	session.changed.emit(session.state.take_update(update, Time.get_ticks_msec()))
 
 
@@ -692,6 +844,15 @@ func _button(within: Control, begins: String) -> Button:
 			return button
 	check.call(false, "there is a button that begins %s" % begins)
 	return Button.new()
+
+
+## What the buttons say that show.
+static func _buttons(within: Control) -> Array[String]:
+	var said: Array[String] = []
+	for button: Button in within.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree():
+			said.append(button.text)
+	return said
 
 
 func _click(button: Button) -> void:

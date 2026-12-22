@@ -83,7 +83,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use olive_drab_terrain::Point;
 use olive_drab_terrain::query::distance_m;
 
-use super::log::{ContactId, Event};
+use super::log::{Came, ChosenBy, ContactId, Event, Observed};
 use super::picture::label_order;
 use super::resume::Verdict;
 use super::retreat::WayOut;
@@ -163,8 +163,10 @@ pub(super) struct FoughtBy {
     /// Its place in the scenario.
     pub(super) unit: usize,
     pub(super) response: Response,
-    /// Each consequence for it, as the log words it.
+    pub(super) by: ChosenBy,
+    /// Each consequence for it, as the log words it, and as data.
     pub(super) effects: Vec<String>,
+    pub(super) came: Vec<Came>,
     /// Why it found nowhere to fall back to, as far as its side knows, if
     /// it didn't.
     pub(super) no_way_out: Option<String>,
@@ -184,9 +186,13 @@ fn forced_response(
     response: Response,
     strength: Strength,
     armed: bool,
-) -> Option<(Response, String)> {
+) -> Option<(Response, ChosenBy, String)> {
     if strength == Strength::Broken && response != Response::Withdraw {
-        return Some((Response::Withdraw, "a broken unit must withdraw".into()));
+        return Some((
+            Response::Withdraw,
+            ChosenBy::Broken,
+            "a broken unit must withdraw".into(),
+        ));
     }
     if let Some(limit) = plan.and_then(|p| p.withdraw_at)
         && strength >= limit
@@ -194,17 +200,23 @@ fn forced_response(
     {
         return Some((
             Response::Withdraw,
+            ChosenBy::Limit,
             format!("its instruction says withdraw once {}", limit.label()),
         ));
     }
     if strength >= Strength::Depleted && matches!(response, Response::Attack | Response::Commit) {
         return Some((
             Response::Hold,
+            ChosenBy::TooWorn,
             "a depleted unit must reorganize before another deliberate attack".into(),
         ));
     }
     if !armed && response.presses() {
-        return Some((Response::Hold, "it has no weapons to press with".into()));
+        return Some((
+            Response::Hold,
+            ChosenBy::Unarmed,
+            "it has no weapons to press with".into(),
+        ));
     }
     None
 }
@@ -622,13 +634,13 @@ impl World {
                     self.report(side, enemy, Sight::Suspected, &source, false, None);
                 }
                 let s = self.sides[&side].entry(&enemy_id).expect("reported above");
-                observed.push((
-                    label_order(&s.label),
-                    format!("{} at {} ({})", s.label, s.grid, self.aged(s).label()),
-                ));
+                observed.push(Observed {
+                    label: s.label.clone(),
+                    at: s.grid.clone(),
+                    confidence: self.aged(s),
+                });
             }
-            observed.sort();
-            let observed = observed.into_iter().map(|(_, text)| text).collect();
+            observed.sort_by_key(|o| label_order(&o.label));
             let own: Vec<usize> = members
                 .iter()
                 .copied()
@@ -651,7 +663,12 @@ impl World {
                 Event::ContactReport {
                     contact: id,
                     own_units,
-                    observed,
+                    units: own.iter().map(|&u| self.units[u].id.clone()).collect(),
+                    observed: observed
+                        .iter()
+                        .map(|o| format!("{} at {} ({})", o.label, o.at, o.confidence.label()))
+                        .collect(),
+                    enemies: observed,
                     next_exchange: next_exchange.clone(),
                     immediate,
                     awaiting,
@@ -844,9 +861,15 @@ impl World {
 
         // 1-2. Freeze the snapshot and confirm each unit's response.
         let mut responses: BTreeMap<usize, Response> = BTreeMap::new();
+        let mut chosen_by: BTreeMap<usize, ChosenBy> = BTreeMap::new();
         for &u in &members {
             let unit = &self.units[u];
             let plan = unit.on_contact.clone();
+            let mut by = if plan.is_some() {
+                ChosenBy::Instruction
+            } else {
+                ChosenBy::Default
+            };
             let (mut response, mut source) = match &plan {
                 Some(p) => (p.response, "standing instruction".to_string()),
                 None if !armed[u] => (
@@ -872,18 +895,21 @@ impl World {
                     )
                 }
             };
-            if let Some((forced, why)) =
+            if let Some((forced, rule, why)) =
                 forced_response(plan.as_ref(), response, unit.strength, armed[u])
             {
                 response = forced;
+                by = rule;
                 source = why;
             }
             responses.insert(u, response);
+            chosen_by.insert(u, by);
             let event = Event::ResponseChosen {
                 contact: id,
                 unit: unit.id.clone(),
                 response,
                 source,
+                by,
             };
             self.log(Visibility::Side(unit.side), event);
         }
@@ -998,7 +1024,9 @@ impl World {
                 .map(|(&unit, &response)| FoughtBy {
                     unit,
                     response,
+                    by: chosen_by[&unit],
                     effects: Vec::new(),
+                    came: Vec::new(),
                     no_way_out: None,
                 })
                 .collect(),
@@ -1139,22 +1167,35 @@ impl World {
         let time_cost = self.rules().judgment.consequences.time_cost_minutes;
         let mut note = label(effect);
         let mut no_way_out = None;
-        match effect {
+        let came = match effect {
             Effect::StrengthDown | Effect::WithdrawFails => {
-                let unit = &mut self.units[u];
-                unit.strength = unit.strength.weaker();
-                note += &format!(": now {}", unit.strength.label());
+                let (from, to) = self.wear_down(u);
+                note += &format!(": now {}", to.label());
+                if effect == Effect::WithdrawFails {
+                    Came::HeldFast { from, to }
+                } else {
+                    Came::Losses { from, to }
+                }
             }
-            Effect::ReadinessDown => note = self.lose_readiness(u, time_cost),
+            Effect::ReadinessDown => {
+                let (came, text) = self.lose_readiness(u, time_cost);
+                note = text;
+                came
+            }
             Effect::TimeCost(minutes) => {
-                if !self.delay(u, minutes) {
+                if self.delay(u, minutes) {
+                    Came::Delay { minutes }
+                } else {
                     note += " (no order waiting to delay)";
+                    Came::NoDelay
                 }
             }
             Effect::PreparationUp => {
                 let unit = &mut self.units[u];
                 unit.preparation = unit.preparation.improved();
-                note += &format!(": now {}", unit.preparation.label());
+                let position = unit.preparation;
+                note += &format!(": now {}", position.label());
+                Came::DugIn { position }
             }
             Effect::GiveGround | Effect::Withdraw | Effect::PressuredWithdraw => {
                 let withdrawal = effect != Effect::GiveGround;
@@ -1168,29 +1209,36 @@ impl World {
                 };
                 if let Some(way) = self.way_out(u, told) {
                     let to = self.grid(way.route.end());
-                    self.consequence(id, u, format!("{note} to {to}"), None);
+                    let pressed = effect == Effect::PressuredWithdraw;
+                    let came = if withdrawal {
+                        Came::Withdrew { pressed }
+                    } else {
+                        Came::GaveGround
+                    };
+                    self.consequence(id, u, format!("{note} to {to}"), came, None);
                     self.fall_back(u, way, withdrawal);
-                    if effect == Effect::PressuredWithdraw {
+                    if pressed {
                         let pressure = self.rules().timing.contact.pressured_withdrawal;
-                        let readiness = self.lose_readiness(u, pressure);
-                        self.consequence(id, u, readiness, None);
+                        let (came, readiness) = self.lose_readiness(u, pressure);
+                        self.consequence(id, u, readiness, came, None);
                     }
                     return;
                 }
                 no_way_out = Some(self.no_way_out(u, told));
                 if withdrawal {
                     note = "finds no safe way to withdraw and stays engaged".into();
+                    Came::NoWayOut
                 } else {
-                    let unit = &mut self.units[u];
-                    unit.strength = unit.strength.weaker();
+                    let (from, to) = self.wear_down(u);
                     note = format!(
                         "has nowhere safe to give ground and loses one strength step instead: now {}",
-                        unit.strength.label()
+                        to.label()
                     );
+                    Came::NoGround { from, to }
                 }
             }
             Effect::CloseOrder => {
-                self.consequence(id, u, note, None);
+                self.consequence(id, u, note, Came::BeatenOff, None);
                 self.close_waiting(u, Verdict::beaten_off());
                 return;
             }
@@ -1205,18 +1253,27 @@ impl World {
                 for e in enemies {
                     self.report(side, e, Sight::Confirmed, &source, true, None);
                 }
+                Came::Learned
             }
-        }
-        self.consequence(id, u, note, no_way_out);
+        };
+        self.consequence(id, u, note, came, no_way_out);
     }
 
-    /// Logs what an exchange did to a unit, and keeps it with the
-    /// exchange. `no_way_out` says why the unit found nowhere to fall back
-    /// to, when it didn't.
-    fn consequence(&mut self, id: ContactId, u: usize, effect: String, no_way_out: Option<String>) {
+    /// Logs what an exchange did to a unit, in words and as data, and
+    /// keeps it with the exchange. `no_way_out` says why the unit found
+    /// nowhere to fall back to, when it didn't.
+    fn consequence(
+        &mut self,
+        id: ContactId,
+        u: usize,
+        effect: String,
+        came: Came,
+        no_way_out: Option<String>,
+    ) {
         let last = self.contacts.get_mut(&id).and_then(|c| c.last.as_mut());
         if let Some(by) = last.and_then(|l| l.units.iter_mut().find(|b| b.unit == u)) {
             by.effects.push(effect.clone());
+            by.came.push(came);
             if no_way_out.is_some() {
                 by.no_way_out.clone_from(&no_way_out);
             }
@@ -1225,23 +1282,39 @@ impl World {
             contact: id,
             unit: self.units[u].id.clone(),
             effect,
+            came,
             no_way_out,
         };
         self.log(Visibility::Side(self.units[u].side), event);
     }
 
+    /// Takes a step of strength off a unit. Returns its strength before
+    /// and after.
+    fn wear_down(&mut self, u: usize) -> (Strength, Strength) {
+        let unit = &mut self.units[u];
+        let from = unit.strength;
+        unit.strength = from.weaker();
+        (from, unit.strength)
+    }
+
     /// Steady (or recovering) to shaken. A unit already shaken pays a time
-    /// cost instead. Returns the consequence in words.
-    fn lose_readiness(&mut self, u: usize, minutes: u32) -> String {
+    /// cost instead. Returns the consequence, as data and in words.
+    fn lose_readiness(&mut self, u: usize, minutes: u32) -> (Came, String) {
         if self.units[u].readiness == Readiness::Shaken {
             if self.delay(u, minutes) {
-                format!("is already shaken and loses {minutes} minutes instead")
+                (
+                    Came::Delay { minutes },
+                    format!("is already shaken and loses {minutes} minutes instead"),
+                )
             } else {
-                "is already shaken; with no order waiting, it loses no time".to_string()
+                (
+                    Came::NoDelay,
+                    "is already shaken; with no order waiting, it loses no time".to_string(),
+                )
             }
         } else {
             self.units[u].readiness = Readiness::Shaken;
-            "loses readiness: now shaken".to_string()
+            (Came::Shaken, "loses readiness: now shaken".to_string())
         }
     }
 
@@ -1297,6 +1370,24 @@ impl World {
             planned: route.clone(),
             route,
         };
+        // A withdrawing unit keeps withdrawing if contacted again. A unit
+        // that gave ground keeps its instruction, but no longer presses.
+        let on_contact = if withdrawal {
+            Some(OnContact {
+                response: Response::Withdraw,
+                withdraw_at: None,
+                withdraw_to: None,
+            })
+        } else {
+            self.units[u].on_contact.take().map(|p| OnContact {
+                response: if p.response.presses() {
+                    Response::Hold
+                } else {
+                    p.response
+                },
+                ..p
+            })
+        };
         let event = Event::FallingBack {
             order,
             unit: self.units[u].id.clone(),
@@ -1307,32 +1398,16 @@ impl World {
             arrives: clock::format(leg.end()),
             why,
             replaces,
+            on_contact: on_contact.as_ref().map(|c| self.answer_text(c)),
         };
         self.log(Visibility::Side(self.units[u].side), event);
         self.start_leg(u, leg, &description);
 
-        // A withdrawing unit keeps withdrawing if contacted again. A unit
-        // that gave ground keeps its instruction, but no longer presses.
         let unit = &mut self.units[u];
         unit.falling_back = true;
         unit.posture = Posture::Withdrawing;
         unit.preparation = Preparation::Unprepared;
-        unit.on_contact = if withdrawal {
-            Some(OnContact {
-                response: Response::Withdraw,
-                withdraw_at: None,
-                withdraw_to: None,
-            })
-        } else {
-            unit.on_contact.take().map(|p| OnContact {
-                response: if p.response.presses() {
-                    Response::Hold
-                } else {
-                    p.response
-                },
-                ..p
-            })
-        };
+        unit.on_contact = on_contact;
     }
 
     /// Takes a unit out of its contact. Unless it is still falling back,
@@ -1383,12 +1458,16 @@ impl World {
             return;
         }
         c.ended_at = Some(self.now);
+        let quiet_s = c
+            .lull_since
+            .map_or(0, |since| self.now.seconds_since(since));
         let members: Vec<usize> = c.members.iter().copied().collect();
         self.log(
             Visibility::Public,
             Event::Disengaged {
                 contact: id,
                 reason: reason.to_string(),
+                quiet_s,
             },
         );
         for u in members {

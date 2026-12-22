@@ -17,6 +17,7 @@ use std::sync::OnceLock;
 
 use olive_drab_sim::clock::{self, Time};
 use olive_drab_sim::field::journal::{self, Line};
+use olive_drab_sim::field::plain;
 use olive_drab_sim::field::scenario::{ActionKind, OnContactText, OrderText};
 use olive_drab_sim::field::world::Event;
 use olive_drab_sim::field::{Scenario, World};
@@ -198,6 +199,35 @@ fn the_week_runs_unattended_to_its_end_and_never_gets_stuck() {
     );
     let finished = days(world, |e| matches!(e, Event::ReorganizeFinished { .. }));
     assert!(!finished.is_empty(), "no unit finished reorganizing");
+}
+
+#[test]
+fn the_weeks_summary_and_plain_words_name_the_days() {
+    let (world, _) = run();
+    let day = world.summary(Side::Russia).expect("the week is over");
+    let changed = day.result.expect("a result").changed;
+    assert!(!changed.is_empty());
+    for c in &changed {
+        // Each time says its day, in a world of several.
+        let times = c.how.matches(" at ").count();
+        assert_eq!(c.how.matches(" on day ").count(), times, "{}", c.how);
+    }
+    // The log says the day of a time only when it isn't the entry's own.
+    let log = world.events();
+    let said = |i: usize| plain::words(log, i, Side::Nato);
+    let dusk = (0..log.len())
+        .filter(|&i| log[i].text.starts_with("Night falls"))
+        .find_map(said)
+        .expect("night fell");
+    assert!(
+        dusk.starts_with("Night falls: dark until first light at ") && dusk.ends_with(" on day 2."),
+        "{dusk}"
+    );
+    let dawn = (0..log.len())
+        .filter(|&i| log[i].text.starts_with("The sun rises"))
+        .find_map(said)
+        .expect("the sun rose");
+    assert!(!dawn.contains("day 1"), "{dawn}");
 }
 
 #[test]

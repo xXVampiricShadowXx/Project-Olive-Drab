@@ -69,6 +69,8 @@
 //! | What an order would do, before it is given | [`preview`] |
 //! | Orders, moving units, coming onto the map and leaving it, looking about, how closely units watch (S12) | [`world`] |
 //! | The event log, and who may see each entry | [`log`] |
+//! | The log in plain words, for a side's commander | [`plain`] |
+//! | How a world that has ended went for a side | [`summary`] |
 //! | Saving a world as its orders, and playing it again | [`journal`] |
 //! | Whether anything in a world is stuck: a check on the engine, not a rule | [`stuck`] |
 
@@ -79,6 +81,7 @@ pub mod journal;
 pub mod light;
 pub mod log;
 pub mod picture;
+pub mod plain;
 pub mod preview;
 pub mod recovery;
 pub mod resume;
@@ -89,6 +92,7 @@ pub mod sight;
 pub mod situation;
 pub mod stats;
 pub mod stuck;
+pub mod summary;
 pub mod world;
 
 #[cfg(test)]

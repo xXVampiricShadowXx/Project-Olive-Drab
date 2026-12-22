@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 ## The panel down the right of the screen: the side's own units, how the
 ## picked one stands ([UnitCard]), and the side's log as it comes, all of
-## it or the part the player picks ([LogFilter]).
+## it or the part the player picks ([LogFilter]). The log reads in plain
+## words, or as the engine keeps it once the player asks for its details.
 class_name SidePanel
 extends PanelContainer
 
@@ -34,6 +35,7 @@ var pointed := ""
 var _units: ItemList
 var _card: UnitCard
 var _log: RichTextLabel
+var _log_details: Button
 var _filters := {}
 var _filter := LogFilter.new()
 ## The log's entries, and the client's own lines among them, in order.
@@ -71,7 +73,16 @@ func _ready() -> void:
 	column.add_child(_units)
 	_card = UnitCard.new()
 	column.add_child(_card)
-	column.add_child(Look.heading("Log"))
+	var over := HBoxContainer.new()
+	column.add_child(over)
+	var heading := Look.heading("Log")
+	heading.size_flags_horizontal = SIZE_EXPAND_FILL
+	over.add_child(heading)
+	_log_details = Look.button("Details", "Show each entry as the engine keeps it, with the dice, the orders' names and every step of an exchange.")
+	_log_details.toggle_mode = true
+	Look.make_small(_log_details)
+	_log_details.toggled.connect(func(_on: bool) -> void: show_log(_filter.choice))
+	over.add_child(_log_details)
 	var choices := HFlowContainer.new()
 	choices.add_theme_constant_override("h_separation", 3)
 	choices.add_theme_constant_override("v_separation", 3)
@@ -117,7 +128,7 @@ func show_world(world_state: WorldState, map_data: MapData) -> void:
 func take_changes(changed: Dictionary) -> void:
 	if state == null:
 		return
-	if changed.get("all", false):
+	if changed.get("all", false) or changed.get("ended", false):
 		_list_units()
 		select(selected)
 	for id: String in changed.get("units", []):
@@ -233,7 +244,7 @@ func _show_unit(row: int) -> void:
 	var colour := Look.TEXT
 	match str(own.get("status", "")):
 		"coming":
-			doing = "comes at %s" % WorldState.time_text(float(own.get("arrives", 0))).get_slice(" ", 1)
+			doing = "never came" if state.ended() else "comes at %s" % WorldState.time_text(float(own.get("arrives", 0))).get_slice(" ", 1)
 			colour = Look.DIM
 		"left":
 			doing = "left the map"
@@ -241,7 +252,7 @@ func _show_unit(row: int) -> void:
 	if own.has("contact"):
 		doing = "in contact, %s" % doing
 		colour = Look.CONTACT
-	elif Describe.waits_for_orders(own):
+	elif Describe.waits_for_orders(own) and not state.ended():
 		doing += ", waits for orders"
 		colour = Look.CONTACT
 	if not state.commands(_ids[row]):
@@ -253,16 +264,27 @@ func _show_unit(row: int) -> void:
 func _show_details() -> void:
 	_since_details = 0.0
 	if state == null or selected == "":
-		_card.show_none()
+		_card.show_none(state != null and state.ended())
 	else:
 		_card.show_unit(state, map.frame, state.unit(selected), state.now(Time.get_ticks_msec()))
+
+
+## What the log says of an entry: its plain words, which are empty when
+## another entry tells it, or its own text, for the player who asks for the
+## details, and from an older server.
+func _said(line: Dictionary) -> String:
+	if _log_details.button_pressed or not line.has("plain"):
+		return str(line.get("text", ""))
+	return str(line.plain)
 
 
 ## Adds a line at the foot of the log with its time, if the log shows
 ## its kind, under a heading for its day when that is a new one.
 func _add_line(line: Dictionary) -> void:
 	var own_line := line.has("note")
-	if not own_line and not _filter.takes(line):
+	var said := _said(line)
+	# The filter goes by every entry, those that say nothing included.
+	if (not own_line and not _filter.takes(line)) or said == "":
 		return
 	var at := float(line.get("at", 0))
 	var day := floori(at / 86400.0)
@@ -276,19 +298,25 @@ func _add_line(line: Dictionary) -> void:
 	_log.push_color(Look.DIM)
 	_log.add_text("%s  " % WorldState.time_text(at, true).get_slice(" ", 1))
 	_log.pop()
-	var colour := Look.TEXT
-	if own_line:
-		colour = line.note
-	elif str((line.get("event", {}) as Dictionary).get("type", "")) == "contact_report":
-		colour = Look.CONTACT
-	elif str(line.get("to", "")) == "public":
-		colour = Look.PUBLIC
-	_log.push_color(colour)
-	_log.add_text(str(line.get("text", "")))
+	_log.push_color(_colour_of(line))
+	_log.add_text(said)
 	_log.pop()
 	while _shown > LOG_LINES:
 		_log.remove_paragraph(0)
 		_shown -= 1
+
+
+## A line's colour: the client's own have theirs, and a contact report and
+## what both sides read stand out. Both read an exchange's dice, but not
+## its plain words, which tell what the side's own units did.
+func _colour_of(line: Dictionary) -> Color:
+	if line.has("note"):
+		return line.note
+	var event := str((line.get("event", {}) as Dictionary).get("type", ""))
+	if event == "contact_report":
+		return Look.CONTACT
+	var own_words := event == "exchange_rolled" and line.has("plain") and not _log_details.button_pressed
+	return Look.PUBLIC if str(line.get("to", "")) == "public" and not own_words else Look.TEXT
 
 
 func _start_line() -> void:

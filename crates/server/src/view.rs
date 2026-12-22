@@ -23,7 +23,9 @@
 //! - the log entries for it and the public ones, numbered in its own
 //!   log, so that the numbers say nothing of the entries it doesn't see;
 //! - what an order to one of its units would do, worked out from the same
-//!   things ([`olive_drab_sim::field::preview`]).
+//!   things ([`olive_drab_sim::field::preview`]);
+//! - once the world has ended, how it went for the side
+//!   ([`olive_drab_sim::field::summary`]).
 //!
 //! Nothing else reaches a seat: not the enemy's units, names, orders or
 //! ways, not who saw whom, not the dice's seed, and not the master
@@ -40,22 +42,26 @@ use std::collections::BTreeSet;
 use olive_drab_sim::clock;
 use olive_drab_sim::dice::Relationship;
 use olive_drab_sim::field::World;
+use olive_drab_sim::field::control::Kept as SideKept;
 use olive_drab_sim::field::picture::Sighting;
+use olive_drab_sim::field::plain;
 use olive_drab_sim::field::preview::{Draft, Goes, Starts as DraftStarts};
 use olive_drab_sim::field::recovery::Recovery as UnitRecovery;
 use olive_drab_sim::field::resume::{Interrupted as UnitInterrupted, Verdict};
 use olive_drab_sim::field::route::Route as WorldRoute;
 use olive_drab_sim::field::scenario::short_ref;
 use olive_drab_sim::field::situation::{SideContact, SideExchange, WaitingOrder};
+use olive_drab_sim::field::summary::Summary as SideSummary;
 use olive_drab_sim::field::world::{Entry, Stance as UnitStance, Unit as WorldUnit};
 use olive_drab_sim::units::Side;
 use olive_drab_terrain::{DM_PER_M, Point, Terrain, Tier};
 
 use crate::protocol::{
-    Clock, Contact, Edge, Enemy, Exchange, FallBack, Fought, Frame, Hold, HoldChange, Instruction,
-    Interrupted, Kind, Left, LogEntry, Near, Outlook, Passing, PlannedRoute, Preview, Recovery,
-    RecoveryStep, Route, Rules, SideInfo, Site, Snapshot, Spot, Square, Stance, Standing, Starts,
-    Status, Unit, Update, View, Waiting, Way, WorldInfo,
+    ChangedHands, Clock, Contact, DayResult, Edge, Enemy, Exchange, FallBack, Fought, Frame, Hold,
+    HoldChange, Instruction, Interrupted, Kept, Kind, Left, LogEntry, Near, Outlook, Passing,
+    PlannedRoute, Preview, Recovery, RecoveryStep, Route, Rules, SideInfo, Site, Snapshot, Spot,
+    Square, Stance, Standing, Starts, Status, Summary, TierHeld, Unit, UnitDay, Update, View,
+    Waiting, Way, WorldInfo,
 };
 
 /// Metres east and north of the map's south-west corner, to the
@@ -146,6 +152,7 @@ impl View {
                 })
                 .collect(),
             contacts: world.contacts_of(side).into_iter().map(contact).collect(),
+            summary: world.summary(side).map(summary),
         }
     }
 }
@@ -305,7 +312,57 @@ fn exchange(x: SideExchange) -> Exchange {
                 unit: u.unit,
                 response: u.response,
                 effects: u.effects,
+                plain: u.plain,
                 no_way_out: u.no_way_out,
+            })
+            .collect(),
+    }
+}
+
+/// How a world that has ended went for the side.
+fn summary(s: SideSummary) -> Summary {
+    let kept = |k: SideKept| Kept {
+        points: k.points,
+        of: k.of,
+    };
+    Summary {
+        kept: s.kept.map(kept),
+        enemy_kept: s.enemy_kept.map(kept),
+        result: s.result.map(|r| DayResult {
+            finish: r.finish,
+            title: r.title,
+            why: r.why,
+            conditions: r.conditions,
+            tiers: r
+                .tiers
+                .into_iter()
+                .map(|t| TierHeld {
+                    tier: t.tier,
+                    total: t.total,
+                    held: t.held,
+                    enemy: t.enemy,
+                    contested: t.contested,
+                })
+                .collect(),
+            changed: r
+                .changed
+                .into_iter()
+                .map(|c| ChangedHands {
+                    objective: c.objective,
+                    how: c.how,
+                })
+                .collect(),
+        }),
+        units: s
+            .units
+            .into_iter()
+            .map(|u| UnitDay {
+                unit: u.unit,
+                contacts: u.contacts,
+                exchanges: u.exchanges,
+                lost: u.lost,
+                regained: u.regained,
+                moved_m: u.moved_m,
             })
             .collect(),
     }
@@ -440,14 +497,17 @@ fn rules(world: &World) -> Rules {
     }
 }
 
-/// A log entry as a side's own log numbers it.
-fn log_entry(e: &Entry, seq: u64) -> LogEntry {
+/// The entry at `i` of the world's log, which `side` may see, as its own
+/// log numbers it.
+fn log_entry(log: &[Entry], i: usize, side: Side, seq: u64) -> LogEntry {
+    let e = &log[i];
     LogEntry {
         seq,
         at: e.at.seconds(),
         time: e.time.clone(),
         to: e.to.label().to_string(),
         text: e.text.clone(),
+        plain: Some(plain::words(log, i, side).unwrap_or_default()),
         event: serde_json::to_value(&e.event).expect("an event always writes"),
     }
 }
@@ -670,6 +730,7 @@ impl Feed {
                 })
                 .collect(),
             contacts: (new.contacts != old.contacts).then(|| new.contacts.clone()),
+            summary: new.summary.clone().filter(|_| new.summary != old.summary),
             log,
         };
         let news = !(update.log.is_empty()
@@ -677,6 +738,7 @@ impl Feed {
             && update.enemies.is_empty()
             && update.holds.is_empty()
             && update.contacts.is_none()
+            && update.summary.is_none()
             && update.light.is_none()
             && update.conditions.is_none()
             && new.clock.ended == old.clock.ended
@@ -687,16 +749,17 @@ impl Feed {
     /// The side's entries the feed has not gone through yet, numbered in
     /// the side's own log, keeping those after number `after`.
     fn new_entries(&mut self, world: &World, after: u64) -> Vec<LogEntry> {
+        let log = world.events();
         let mut out = Vec::new();
-        for e in &world.events()[self.read..] {
-            if e.to.shown_to(self.side) {
+        for i in self.read..log.len() {
+            if log[i].to.shown_to(self.side) {
                 self.seq += 1;
                 if self.seq > after {
-                    out.push(log_entry(e, self.seq));
+                    out.push(log_entry(log, i, self.side, self.seq));
                 }
             }
         }
-        self.read = world.events().len();
+        self.read = log.len();
         out
     }
 }

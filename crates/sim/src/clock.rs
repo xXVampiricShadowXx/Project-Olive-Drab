@@ -32,6 +32,11 @@ impl Time {
         self.0
     }
 
+    /// The day it falls on, from 1.
+    pub const fn day(self) -> u32 {
+        self.0 / SECONDS_PER_DAY + 1
+    }
+
     /// The moment a number of whole minutes later.
     pub fn plus_minutes(self, minutes: u32) -> Time {
         Time(self.0 + minutes * SECONDS_PER_MINUTE)
@@ -58,7 +63,7 @@ impl fmt::Display for Time {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = self.0 % SECONDS_PER_DAY;
         let (h, m, sec) = (s / 3600, s / 60 % 60, s % 60);
-        write!(f, "D{} {h:02}:{m:02}", self.0 / SECONDS_PER_DAY + 1)?;
+        write!(f, "D{} {h:02}:{m:02}", self.day())?;
         if sec > 0 {
             write!(f, ":{sec:02}")?;
         }

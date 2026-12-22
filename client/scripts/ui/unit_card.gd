@@ -58,11 +58,13 @@ func _ready() -> void:
 		row.add_child(_words[part])
 
 
-## Asks the player to pick a unit.
-func show_none() -> void:
+## Asks the player to pick a unit, which they can give orders until the
+## world has `ended`.
+func show_none(ended: bool) -> void:
 	_title.hide()
 	_steps.hide()
-	_say({"doing": ["Pick a unit in the list or on the map to see what it is doing, and to give it orders.", Look.DIM]})
+	var why := "how it stands." if ended else "what it is doing, and to give it orders."
+	_say({"doing": ["Pick a unit in the list or on the map to see %s" % why, Look.DIM]})
 
 
 ## Shows one of the side's units as it stands at the time `t`.
@@ -98,19 +100,32 @@ func _what_it_does(state: WorldState, frame: Dictionary, own: Dictionary, t: flo
 		var lines := Describe.unit(state, frame, own, t)
 		return {"doing": ["%s. %s" % [kind, lines[lines.size() - 1]], Look.TEXT]}
 	var said := {"doing": ["%s, %s" % [kind, _lower(Describe.doing(state, frame, own, t))], Look.TEXT]}
-	var route: Dictionary = own.get("route", {})
-	if not route.is_empty():
-		var there := float(route.get("arrives", 0))
-		var to := str((route.get("to", {}) as Dictionary).get("grid", ""))
-		said["route"] = ["Going to %s: there at %s, %s" % [to, WorldState.clock_text(there, t), state.until_text(there, t)], Look.TEXT]
-	if Describe.waits_for_orders(own):
+	said["route"] = [Describe.going(state, own, t), Look.TEXT]
+	if Describe.waits_for_orders(own) and not state.ended():
 		said["interrupted"] = ["%s. It waits for orders" % Describe.interrupted(own, t), Look.CONTACT]
 	else:
 		said["interrupted"] = [Describe.interrupted(own, t), Look.TEXT]
-	var instruction := Describe.on_contact(own.get("on_contact", {}))
 	if own.has("contact"):
 		var number := int(own.contact)
 		said["contact"] = ["In contact %d. %s" % [number, ContactWords.next(state, state.contact(number), t)], Look.CONTACT]
+	if not state.ended():
+		said.merge(_what_it_is_to_do(state, own, t))
+	var can := state.kind_of(own)
+	if not can.get("holds_ground", true):
+		said["ground"] = ["Its kind can't take or hold objectives", Look.TEXT]
+	var reach := float(can.get("weapon_m", 0))
+	var armed := "Its weapons reach %s. " % Describe.distance(reach) if reach > 0.0 else ""
+	said["enemy"] = [armed + Describe.nearest(state, own, t), Look.DIM]
+	return said
+
+
+## The lines on what is still to come for a unit: its instruction for
+## contact, the order that waits and what becomes of it, and what it can
+## count on to recover.
+func _what_it_is_to_do(state: WorldState, own: Dictionary, t: float) -> Dictionary:
+	var said := {}
+	var instruction := Describe.on_contact(own.get("on_contact", {}))
+	if own.has("contact"):
 		if instruction != "":
 			said["instruction"] = ["%s. A new instruction counts from the next exchange" % instruction, Look.TEXT]
 		elif state.commands(str(own.get("id", ""))):
@@ -128,12 +143,6 @@ func _what_it_does(state: WorldState, frame: Dictionary, own: Dictionary, t: flo
 		said["after_contact"] = [Describe.after_contact(own), Look.TEXT]
 	said["waiting"] = [waiting, Look.TEXT]
 	said["recovery"] = [Describe.recovery(state, own, t), Look.TEXT]
-	var can := state.kind_of(own)
-	if not can.get("holds_ground", true):
-		said["ground"] = ["Its kind can't take or hold objectives", Look.TEXT]
-	var reach := float(can.get("weapon_m", 0))
-	var armed := "Its weapons reach %s. " % Describe.distance(reach) if reach > 0.0 else ""
-	said["enemy"] = [armed + Describe.nearest(state, own, t), Look.DIM]
 	return said
 
 

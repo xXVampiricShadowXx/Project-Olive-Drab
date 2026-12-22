@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::log::ContactId;
 use super::picture::label_order;
+use super::plain::fared;
 use super::scenario::{Action, ActionKind};
 use super::world::{Unit, Waiting, World};
 use crate::clock::Time;
@@ -41,7 +42,8 @@ pub struct SideContact {
     pub id: ContactId,
     pub opened_at: Time,
     /// When the next exchange resolves, or `None` while one that is due
-    /// waits for units in the contact to be within reach again.
+    /// waits for units in the contact to be within reach again, and once
+    /// the world has ended.
     pub next_exchange: Option<Time>,
     /// The enemy units the side takes to be in it, by its own labels.
     pub enemies: Vec<String>,
@@ -71,6 +73,9 @@ pub struct SideResult {
     pub response: Response,
     /// Each consequence, as the log words it.
     pub effects: Vec<String>,
+    /// What it did and what came of it in plain words that follow its name,
+    /// such as `withdrew under pressure: now shaken` ([`super::plain`]).
+    pub plain: String,
     /// Why it found nowhere to fall back to, as far as the side knows, if
     /// it didn't.
     pub no_way_out: Option<String>,
@@ -187,7 +192,8 @@ impl World {
                 SideContact {
                     id: c.id,
                     opened_at: c.opened_at,
-                    next_exchange: (!c.exchange_waits).then_some(c.next_exchange),
+                    next_exchange: (!c.exchange_waits && !self.has_ended())
+                        .then_some(c.next_exchange),
                     enemies,
                     last: c.last.as_ref().map(|last| SideExchange {
                         number: last.number,
@@ -203,6 +209,7 @@ impl World {
                                 unit: self.units[by.unit].id.clone(),
                                 response: by.response,
                                 effects: by.effects.clone(),
+                                plain: fared(by.response, by.by, &by.came, false),
                                 no_way_out: by.no_way_out.clone(),
                             })
                             .collect(),
@@ -275,6 +282,7 @@ mod tests {
     use crate::field::log::Event;
     use crate::field::scenario::{ActionKind, OnContactText, OrderText};
     use crate::field::testmap::{grid, m, stats, unit, valley_scenario};
+    use crate::units::Readiness;
 
     fn world(units: &str) -> World {
         World::from_scenario(valley_scenario(units, true, stats()).expect("the scenario loads"))
@@ -500,5 +508,26 @@ mod tests {
         world.advance_to(due);
         assert_eq!(waiting(&world, "N1"), None);
         assert!(world.unit("N1").expect("N1").is_moving());
+    }
+
+    #[test]
+    fn a_world_that_has_ended_foresees_nothing() {
+        let mut world = fight([270.0, 100.0], "");
+        let n1 = world.units.iter().position(|u| u.id == "N1").expect("N1");
+        world.units[n1].readiness = Readiness::Shaken;
+        // The next exchange, what N1 recovers, and what becomes of R1's
+        // move, which the contact paused.
+        let foreseen = |w: &World| {
+            let unit = |id: &str| w.unit(id).expect("the unit");
+            [
+                only(w, Side::Nato).next_exchange.is_some(),
+                w.recovery(unit("N1")).is_some(),
+                w.outlook(unit("R1")).is_some(),
+            ]
+        };
+        assert_eq!(foreseen(&world), [true; 3]);
+        world.finish_early(Side::Russia);
+        assert!(world.has_ended());
+        assert_eq!(foreseen(&world), [false; 3], "the contact is still open");
     }
 }
