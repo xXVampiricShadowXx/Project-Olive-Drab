@@ -9,6 +9,8 @@ extends RefCounted
 const FRAME := {"west_m": 600000, "south_m": 5900000, "squares": [{"letters": "FE", "e0": 600000, "n0": 5900000}]}
 
 
+## What a server that takes everything this client sends says it takes.
+const TAKES := ["after_contact", "instruct", "preview"]
 ## The types of the units made up here, and the numbers in the rules.
 const KINDS := [
 	{
@@ -105,6 +107,34 @@ static func enemy(label: String, x: float, y: float, reported: int) -> Dictionar
 		"in_view": true,
 		"source": "N1, 570 m to the north-east",
 	}
+
+
+## What the server would say a move to the Bridge does, for N1 in
+## [method snapshot]'s world: 2.4 km past enemy 1, in 38 min 20 s.
+static func preview(fields := {}) -> Dictionary:
+	var made := {
+		"starts": "now",
+		"from": {"x": 100.0, "y": 200.0, "grid": "FE 0010 0020"},
+		"route": {
+			"to": {"x": 30.0, "y": 40.0, "grid": "FE 0003 0004"},
+			"length_m": 2410.0,
+			"takes_s": 2300,
+			"points": [[0.0, 100.0, 200.0], [1500.0, 900.0, 900.0], [2300.0, 30.0, 40.0]],
+			"ground": "2.1 km on road 653",
+			"crossings": ["crosses the Marycha by the bridge on road 653"],
+			"passes": [{"enemy": "enemy 1", "m": 320.0}],
+		},
+		"there": false,
+		"objectives": [1],
+		"fall_back": {
+			"from": {"x": 30.0, "y": 40.0, "grid": "FE 0003 0004"},
+			"to": {"x": 10.0, "y": 540.0, "grid": "FE 0001 0054"},
+			"points": [[0.0, 30.0, 40.0], [500.0, 10.0, 540.0]],
+			"why": "away from enemy 1, to cover in woodland",
+		},
+	}
+	made.merge(fields, true)
+	return made
 
 
 ## A log entry with a line of text.

@@ -6,7 +6,9 @@
 ## fight, and a ring shows how far the picked unit's weapons reach.
 ## Pointing at anything says what it is; in a world, this overlay draws
 ## every tip, the map's sites' too. The order being written for the
-## picked unit shows as a yellow line through the places it names.
+## picked unit shows as a yellow line: the way the server says the unit
+## would take, or, until it has said so, straight through the places the
+## order names. An orange one shows where the unit would fall back to.
 ##
 ## Units move between the server's updates, so it draws afresh each frame.
 class_name WorldOverlay
@@ -26,6 +28,9 @@ const SMALL_SIZE := 13
 const AGES_FROM := 0.14
 ## The least size of the ring of a unit's reach for it to be drawn.
 const REACH_FROM_PX := 24.0
+## The least length of the way a unit would fall back for its end to have
+## a label.
+const FALL_BACK_FROM_PX := 40.0
 
 var map: MapData
 var camera: MapCamera
@@ -212,33 +217,95 @@ func _draw_routes(t: float) -> void:
 		draw_circle(end, 4.0, MapStyle.ROUTE, false, 1.5, true)
 
 
-## The order being written: a line from the unit through each place to
-## pass to where it goes, and where it withdraws to, if it withdraws.
+## The way the order being written takes its unit, on the screen: as the
+## server says or, until it has said so, straight through the places the
+## order names. Empty when there is no such order.
+func way_of_draft() -> PackedVector2Array:
+	if orders == null or not orders.visible or orders.draft == null:
+		return PackedVector2Array()
+	var way := _way_on_screen((orders.preview.get("route", {}) as Dictionary).get("points", []))
+	if way.is_empty():
+		var places := _places_of_draft()
+		if not places.is_empty():
+			way.append(camera.world_to_screen(point_of(state.unit(orders.draft.unit), _now())))
+			way.append_array(places)
+	return way
+
+
+## Each place the order being written has its unit pass, and where it
+## goes, on the screen.
+func _places_of_draft() -> PackedVector2Array:
+	var places := PackedVector2Array()
+	var draft := orders.draft
+	if draft.moves():
+		for stop: Vector2 in draft.via:
+			places.append(_screen_of(stop.x, stop.y))
+		if draft.action == "move" and draft.has_to:
+			places.append(_screen_of(draft.to.x, draft.to.y))
+	return places
+
+
+## The order being written: the way it takes the unit, the places it
+## names, when the unit gets there, and where it would fall back to.
 func _draw_draft(t: float, font: Font) -> void:
 	if orders == null or not orders.visible or orders.draft == null:
 		return
 	var draft := orders.draft
-	var own := state.unit(draft.unit)
-	if str(own.get("status", "")) != "on_map":
+	if str(state.unit(draft.unit).get("status", "")) != "on_map":
 		return
-	var line := PackedVector2Array([camera.world_to_screen(point_of(own, t))])
-	if draft.moves():
-		for stop: Vector2 in draft.via:
-			line.append(_screen_of(stop.x, stop.y))
-		if draft.action == "move" and draft.has_to:
-			line.append(_screen_of(draft.to.x, draft.to.y))
-	for i in line.size() - 1:
-		draw_dashed_line(line[i], line[i + 1], MapStyle.SELECTED, 2.5, 8.0, true, true)
-	for i in range(1, line.size()):
-		var last := i == line.size() - 1 and draft.action == "move"
-		draw_circle(line[i], 6.0 if last else 4.0, MapStyle.SELECTED, true, -1.0, true)
-		draw_circle(line[i], 6.0 if last else 4.0, MapStyle.SYMBOL_FRAME, false, 1.5, true)
+	var back := _way_on_screen((orders.preview.get("fall_back", {}) as Dictionary).get("points", []))
+	_draw_way(back, MapStyle.IN_CONTACT)
+	var way := way_of_draft()
+	_draw_way(way, MapStyle.SELECTED)
+	var places := _places_of_draft()
+	for i in places.size():
+		var last := i == places.size() - 1 and draft.action == "move"
+		draw_circle(places[i], 6.0 if last else 4.0, MapStyle.SELECTED, true, -1.0, true)
+		draw_circle(places[i], 6.0 if last else 4.0, MapStyle.SYMBOL_FRAME, false, 1.5, true)
+	_draw_withdrawal(draft, back, font)
+	var arrival := PreviewWords.arrival(draft, orders.preview, t)
+	if arrival != "":
+		_draw_label(font, way[way.size() - 1] + Vector2(0.0, -12.0), "%s %s" % [draft.unit, arrival], LABEL_SIZE, MapStyle.SYMBOL_FRAME, true)
+
+
+## The place the order names to withdraw to, and the end of the way
+## `back` that the unit would take now if it had to, where that is
+## elsewhere.
+func _draw_withdrawal(draft: OrderDraft, back: PackedVector2Array, font: Font) -> void:
+	var ink := MapStyle.IN_CONTACT.darkened(0.3)
 	if draft.response != "" and draft.has_withdraw_to:
 		var at := _screen_of(draft.withdraw_to.x, draft.withdraw_to.y)
 		draw_circle(at, 7.0, MapStyle.IN_CONTACT, false, 2.5, true)
 		draw_line(at - Vector2(4, 4), at + Vector2(4, 4), MapStyle.IN_CONTACT, 2.0, true)
 		draw_line(at - Vector2(4, -4), at + Vector2(4, -4), MapStyle.IN_CONTACT, 2.0, true)
-		_draw_label(font, at + Vector2(10.0, 5.0), "%s withdraws here" % draft.unit, LABEL_SIZE, MapStyle.IN_CONTACT.darkened(0.3))
+		_draw_label(font, at + Vector2(10.0, 5.0), "%s withdraws here" % draft.unit, LABEL_SIZE, ink)
+		if not back.is_empty() and back[back.size() - 1].distance_to(at) < 10.0:
+			return
+	if back.is_empty():
+		return
+	var end := back[back.size() - 1]
+	draw_circle(end, 5.0, MapStyle.IN_CONTACT, true, -1.0, true)
+	draw_circle(end, 5.0, Color.WHITE, false, 1.5, true)
+	if back[0].distance_to(end) >= FALL_BACK_FROM_PX:
+		_draw_label(font, end + Vector2(9.0, 5.0), "%s falls back here if it must" % draft.unit, SMALL_SIZE, ink)
+
+
+## A way's points, `[time, x, y]`, on the screen.
+func _way_on_screen(points: Array) -> PackedVector2Array:
+	var line := PackedVector2Array()
+	for point: Array in points:
+		line.append(_screen_of(point[1], point[2]))
+	return line
+
+
+## Draws a way a unit would take as a dashed line, over a dark one, since
+## roads are much the same colour.
+func _draw_way(line: PackedVector2Array, colour: Color) -> void:
+	if line.size() < 2:
+		return
+	draw_polyline(line, Color(MapStyle.SYMBOL_FRAME, 0.6), 5.0, true)
+	for i in line.size() - 1:
+		draw_dashed_line(line[i], line[i + 1], colour, 2.5, 8.0, true, true)
 
 
 ## Each contact: lines from its units to the enemy nearest them in it, and

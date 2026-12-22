@@ -199,6 +199,8 @@ func check_world_screen(tree: SceneTree, map: MapData) -> void:
 	_check_log(main, session)
 	await _check_send(main)
 	await _check_situation(main, session, map)
+	await _check_card_heights(main, session)
+	await _check_previewed_way(main, session, map)
 	await _check_layouts(main)
 	main.queue_free()
 	tree.root.content_scale_factor = 1.0
@@ -335,10 +337,16 @@ func _check_situation(main: Node, session: Session, map: MapData) -> void:
 		Messages.contact(4, {"next_exchange": 32500, "enemies": []}),
 	]
 	var taken := {"type": "objective_changed", "objective": "Bridge", "kind": "bridge", "tier": "secondary", "holder": "nato", "taken_from": "russia"}
+	var ended := {"order": "N5-1", "action": "move", "to": {"grid": "FE 0100 0200"}, "at": 29100, "goes_on": false, "cause": "told_to_wait", "why": "its order says to wait"}
 	_update(
 		session,
 		{
-			"units": [_fighting("N1", 4000.0, 3), _fighting("N3", 8000.0, 2, {"on_contact": {"response": "hold"}}), _fighting("N4", 2000.0, 4)],
+			"units": [
+				_fighting("N1", 4000.0, 3),
+				_fighting("N3", 8000.0, 2, {"on_contact": {"response": "hold"}}),
+				_fighting("N4", 2000.0, 4),
+				_fighting("N5", 6000.0, 0, {"interrupted": ended}),
+			],
 			"enemies": [Messages.enemy("enemy 1", 4500.0, 5400.0, 30100), Messages.enemy("enemy 2", 8000.0, 5500.0, 30100)],
 			"contacts": contacts,
 			"log": [
@@ -347,7 +355,7 @@ func _check_situation(main: Node, session: Session, map: MapData) -> void:
 			],
 		}
 	)
-	var wanted: Array[String] = ["contact:4", "contact:3", "returned:N3-1", "objective:Bridge", "contact:2"]
+	var wanted: Array[String] = ["contact:4", "contact:3", "returned:N3-1", "stopped:N5-1", "objective:Bridge", "contact:2"]
 	check.call(list.showing() == wanted, "what waits for the player comes first, the soonest at the top: %s" % [list.showing()])
 	var card := list.card(3)
 	check.call(card.full_text().begins_with("Contact 3\nNext exchange in "), "a contact's card says when its next exchange comes: %s" % card.full_text())
@@ -383,13 +391,26 @@ func _check_situation(main: Node, session: Session, map: MapData) -> void:
 
 	# Told what to do, the unit no longer calls for the player.
 	_update(session, {"units": [_fighting("N1", 4000.0, 3, {"on_contact": {"response": "attack"}})]})
-	wanted = ["contact:4", "returned:N3-1", "objective:Bridge", "contact:2", "contact:3"]
+	wanted = ["contact:4", "returned:N3-1", "stopped:N5-1", "objective:Bridge", "contact:2", "contact:3"]
 	check.call(list.showing() == wanted, "a contact that waits for nobody goes below the alerts: %s" % [list.showing()])
 	check.call(card.full_text().contains("N1: attack"), "its card has the instruction: %s" % card.full_text())
 	await _settle()
-	var alert: Control = list.find_children("*", "AlertRow", true, false)[0]
-	_click(_button(alert, "×"))
+	var alerts := list.find_children("*", "AlertRow", true, false)
+	_click(_button(alerts[0], "×"))
 	check.call(not list.showing().has("returned:N3-1") and list.showing().has("objective:Bridge"), "an alert can be put away: %s" % [list.showing()])
+
+	# A unit that a contact left without an order says so everywhere, until
+	# it has one.
+	await _settle()
+	_click(_button(alerts[1], "Show"))
+	check.call(panel.selected == "N5", "an alert shows the unit that waits for orders: %s" % panel.selected)
+	var why := "Its order to move to FE 0100 0200 ended at 08:05, because its order says to wait"
+	check.call(panel.card_text().contains("%s. It waits for orders" % why), "the unit's card says why it waits: %s" % panel.card_text())
+	var units: ItemList = panel.find_children("*", "ItemList", true, false)[0]
+	var rows := range(units.item_count).map(units.get_item_text)
+	check.call(rows.any(func(row: String) -> bool: return row.begins_with("N5") and row.ends_with(", waits for orders")), "and so does the list of units: %s" % [rows])
+	_update(session, {"units": [_fighting("N5", 6000.0, 0)]})
+	check.call(not list.showing().has("stopped:N5-1"), "with an order to carry out, it needs no alert: %s" % [list.showing()])
 
 	# More alerts than there is room for wait their turn.
 	var many: Array[Dictionary] = []
@@ -406,18 +427,93 @@ func _check_situation(main: Node, session: Session, map: MapData) -> void:
 	check.call(not list.showing().has("contact:4") and list.card(4) == null, "a contact that is over leaves the list: %s" % [list.showing()])
 
 
+## A contact's card is as tall as what it says, however its words and
+## those of the card beside it grow and shrink.
+func _check_card_heights(main: Node, session: Session) -> void:
+	var list: SituationList = main.get_node("Screen/SituationList")
+	# At this speed the time left to an exchange just fits on one line.
+	var speed: float = session.state.world.speed
+	session.state.world.speed = 600
+	var fought := {
+		"number": 1,
+		"at": 30000,
+		"edge": {"side": "nato", "clear": false},
+		"units": [{"unit": "N3", "response": "hold", "effects": ["learns the enemy's strength and position"]}],
+	}
+	var after := {"last": fought, "near": [{"unit": "N1", "apart": "out_of_reach"}]}
+	var wrong := PackedStringArray()
+	for minutes in range(1, 21):
+		var now := int(session.state.clock.now) + 10
+		for fields: Dictionary in [{"next_exchange": now + 97}, after.merged({"next_exchange": now + 900})]:
+			_update(session, {"contacts": [Messages.contact(2, fields), Messages.contact(3, {"next_exchange": now + minutes * 60})]})
+			await _settle()
+			for number: int in [2, 3]:
+				var card := list.card(number)
+				if absf(card.size.y - card.get_combined_minimum_size().y) > 0.5:
+					wrong.append("%s for %s: %s" % [card.size.y, card.get_combined_minimum_size().y, card.full_text().c_escape()])
+	session.state.world.speed = speed
+	check.call(wrong.is_empty(), "a contact's card is as tall as its words: %d are not: %s" % [wrong.size(), "; ".join(wrong.slice(0, 3))])
+
+
+## The map shows the way the server says an order takes its unit, once it
+## has said so, and the orders panel what it says of it.
+func _check_previewed_way(main: Node, session: Session, map: MapData) -> void:
+	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
+	var overlay: WorldOverlay = main.get_node("Screen/WorldOverlay")
+	var camera: MapCamera = main.get_node("MapCamera")
+	session.state.takes = Messages.TAKES
+	main.call("_select", "N5")
+	check.call(overlay.way_of_draft().is_empty(), "no order, no way")
+	orders.place(Vector2(6500.0, 4000.0))
+	var ends := [Vector2(6000.0, 5000.0), Vector2(6500.0, 4000.0)]
+	var on_screen := func(place: Vector2) -> Vector2: return camera.world_to_screen(map.to_world(place.x, place.y))
+	check.call(Array(overlay.way_of_draft()) == ends.map(on_screen), "until the server says, the way goes straight: %s" % [overlay.way_of_draft()])
+	_answer(orders, _long_preview())
+	await _settle()
+	var points: Array = _long_preview().route.points
+	check.call(
+		Array(overlay.way_of_draft()) == points.map(func(point: Array) -> Vector2: return on_screen.call(Vector2(point[1], point[2]))),
+		"then it goes as the server says: %s" % [overlay.way_of_draft()]
+	)
+	check.call(orders.preview_text().begins_with("2.4 km: there at "), "the panel says when the unit gets there: %s" % orders.preview_text())
+	orders.place(Vector2(6400.0, 4000.0))
+	check.call(overlay.way_of_draft().size() == 2, "another place to go starts again")
+
+
+## Answers what the orders panel last asked.
+static func _answer(orders: OrdersPanel, preview: Dictionary) -> void:
+	orders.asked(1)
+	orders.take_preview(1, preview, "")
+
+
+## A preview with something to say of everything, at length.
+static func _long_preview() -> Dictionary:
+	var preview := Messages.preview({"short_by_m": 210.0, "objectives": [0, 1]})
+	preview.route.points = [[0.0, 6000.0, 5000.0], [1500.0, 6300.0, 4500.0], [2300.0, 6400.0, 4000.0]]
+	preview.route.ground = "2.1 km on road 653, 960 m across paved ground, 370 m across open ground"
+	preview.fall_back.from = {"x": 6400.0, "y": 4000.0, "grid": "FE 0640 0400"}
+	preview.fall_back.why = "the place its instruction names, with no enemy reported within 500 m of it"
+	return preview
+
+
 ## At every size of screen and text, the panels keep to the screen, and
-## clear of each other.
+## clear of each other, with the longest order the panel can show.
 func _check_layouts(main: Node) -> void:
 	var display: DisplaySettings = main.call("display")
 	var list: SituationList = main.get_node("Screen/SituationList")
 	var panel: SidePanel = main.get_node("Screen/SidePanel")
 	var orders: OrdersPanel = main.get_node("Screen/OrdersPanel")
 	var camera: MapCamera = main.get_node("MapCamera")
-	main.call("_select", "N1")
+	main.call("_select", "N5")
+	orders.place(Vector2(6500.0, 4000.0))
+	orders.draft.response = "attack"
+	orders.draft.withdraw_at = "depleted"
+	orders.draft.set_withdraw_to(Vector2(5000.0, 6000.0))
+	orders.refresh()
 	for case: Array in [[Vector2i(3840, 2160), 2.0], [Vector2i(1920, 1080), 1.0], [Vector2i(1920, 1080), 1.5], [Vector2i(1366, 705), 1.0], [Vector2i(1280, 720), 1.0]]:
 		await _use_window(case[0])
 		display.pick(case[1])
+		_answer(orders, _long_preview())
 		await _settle()
 		var where := "%s at %s" % [case[0], case[1]]
 		var screen := _tree.root.get_visible_rect()
@@ -429,6 +525,13 @@ func _check_layouts(main: Node) -> void:
 		check.call(not on_left.intersects(orders.get_global_rect()), "the contacts keep clear of the orders: %s, %s and %s" % [where, on_left, orders.get_global_rect()])
 		check.call(camera.visible_rect().encloses(on_left), "and of the side panel: %s, %s" % [where, on_left])
 		check.call(camera.clear_rect().size.x >= 200.0 and camera.clear_rect().size.y >= 100.0, "some of the map shows beside them: %s, %s" % [where, camera.clear_rect()])
+		var above := orders.get_global_rect().position.y - camera.visible_rect().position.y
+		check.call(above >= 100.0, "and above the orders, to pick places on: %s, %s" % [where, above])
+		var send := _button(orders, "Send order")
+		check.call(orders.get_global_rect().encloses(send.get_global_rect()) and orders.size.x == OrdersPanel.WIDTH, "the orders keep their width, and the button that sends them: %s, %s" % [where, orders.get_global_rect()])
+		var fields: ScrollContainer = orders.find_children("*", "ScrollContainer", true, false)[0]
+		var whole: float = (fields.get_child(0) as Control).size.y
+		check.call(fields.size.y >= whole - 0.5 or above < 150.0, "what they hold shows whole where there is room: %s, %s of %s" % [where, fields.size.y, whole])
 	display.pick(0.0)
 
 

@@ -10,11 +10,11 @@ means another one could replace it without touching the game.
 It joins a world that a world server serves, and shows it as your side
 knows it: your units and your reports of the enemy on the Sejny map, the
 contacts your units are in, who holds each objective, the world's clock,
-and your side's log. From it you give your units orders, and what needs
-you comes first, such as a contact in which your units wait for an
-instruction. CI builds it for Windows, macOS and Linux, with the program
-that serves worlds: [Play a Sejny day](../docs/play.md) says how to get a
-build and play.
+and your side's log. From it you give your units orders, and see what an
+order would do before you send it. What needs you comes first, such as a
+contact in which your units wait for an instruction. CI builds it for
+Windows, macOS and Linux, with the program that serves worlds:
+[Play a Sejny day](../docs/play.md) says how to get a build and play.
 
 ![The client in a Sejny day, mid-morning: NATO's units on the map as blue symbols, three of them in contact with orange frames, objectives in blue where NATO holds them and red where Russia does, the clock, light and weather across the top, and NATO's units and log down the right](../docs/images/client-world.jpg)
 
@@ -78,11 +78,11 @@ Pick one of your units, on the map or in the list, and the orders panel
 opens beside the list. An order goes to the server only when you send
 it.
 
+- **Carry on** lets the unit go on with what it is doing, and changes only
+  its instructions, which the rest of the panel gives.
 - **Move**: right-click the map where the unit should go. Shift +
   right-click adds a place to pass on the way, so a few clicks draw its
-  path. A yellow dashed line shows the order you are writing. Once the
-  server takes it, the unit's route shows as it really goes, along roads
-  and round what is in the way.
+  path.
 - **Hold** keeps the unit where it is, ready to fight. **Observe** keeps
   it there watching, so that it sees farther, but it does not recover.
   **Reorganize** keeps it there to get its readiness and strength back
@@ -94,19 +94,41 @@ it.
   withdraw instead once its strength falls to pressured or depleted. A
   broken unit always withdraws. **Withdraw to** picks where on the map;
   without a place, it withdraws to the safest one it finds.
+- **Afterwards** is what becomes of a move once a contact that stopped it
+  is over. Unless you say, the unit decides: it goes on if it was
+  attacking, or if no enemy your side knows of is near the rest of its
+  way, and stays otherwise. You can have it go on whatever enemy is near,
+  or stay and wait for your orders.
 - **Take at least** makes a move deliberate: it takes at least that
   long. **Intent** says what the order is for, in your words.
+
+While you write an order, the panel says what it would do, as far as your
+side knows:
+
+- how far the unit would go, and when it would get there, by the world's
+  clock and in your own time;
+- the roads and the ground on its way, and where it would cross water;
+- the enemy units it would pass near, where your side last reported them;
+- the objectives it would stand on, and whether it could take them;
+- where it would fall back to from there if it had to, and why there.
+
+The map draws the way as a yellow dashed line, with the time the unit
+would get there, and the way it would fall back as an orange one. The
+server works all this out from what your side knows, so an enemy nobody
+has seen can still upset it. Nothing happens in the world until you send
+the order.
 
 Press **Send order**, or Enter. The panel says when the server took the
 order, and under what name, such as `N1-3`, and the log says what the unit
 does. When the server refuses an order, the panel and the log say why.
 
-An order replaces the unit's last one, with its instruction for contact,
-so each new order starts from the instruction the unit has. An order for
-a unit in contact starts as **Hold**: the unit holds where it stands, and
-its instruction counts from the next exchange. That is how you answer a
-contact. Any other order waits until the contact ends, but its instruction
-counts from the next exchange too.
+An order replaces the unit's last one, with its instructions, so each new
+order starts from the instructions the unit has. An order for a unit in
+contact starts as **Carry on**, which is how you answer a contact: the new
+instructions count from the next exchange, and a move that waits for the
+contact to end still waits. **Hold** ends such a move, and the unit holds
+where it stands. Any other order waits until the contact ends, but its
+instructions count from the next exchange too.
 
 ![The orders panel at the foot of the map, writing an order for NATO's 1st platoon: a yellow dashed line from the platoon through a place to pass to where it goes, an orange ring where it would withdraw to, and alerts down the top left for a contact, objectives the enemy took, and one more](../docs/images/client-orders.jpg)
 
@@ -121,8 +143,9 @@ are in, for as long as it lasts. It says:
   gets the default response, and the card says what it did last time;
 - the enemy units you know to be in it: how old each report is, how far to
   trust it now, and where it puts the enemy;
-- the last exchange: which side had the edge, and what it did to each of
-  your units. Point at it to see the dice;
+- the last exchange: which side had the edge, what it did to each of your
+  units, and why one that had to withdraw found no way out. Point at it to
+  see the dice;
 - your units near the contact that are not in it, and why. Point at them
   to read what brings a unit into a contact.
 
@@ -135,6 +158,9 @@ Alerts are in the same list:
 
 - **Order came back**: an order the unit could not carry out, such as a
   move to a place it cannot reach.
+- **Waits for orders**: a contact ended the unit's move. The alert says
+  where it was going and why it stays, such as an enemy near the rest of
+  its way, and goes once the unit has its next order.
 - **Objective lost**, **taken** or **contested**. A contested one says
   what your units on it are doing, and why they don't take it.
 
@@ -188,8 +214,10 @@ client keeps both choices on your computer.
   from yellow to red. A ring round the picked one shows how far its
   weapons reach.
 - A moving unit's route is a dashed line, from where it is to where it
-  goes. The order you are writing is a yellow dashed line, and where the
-  unit would withdraw to is an orange ring.
+  goes. The order you are writing shows as a yellow one, along the way the
+  unit would take, with the time it would get there. An orange one goes to
+  where the unit would fall back to if it had to, and an orange ring is
+  the place you picked for it to withdraw to.
 - Your reports of the enemy are red diamonds, numbered as your side
   numbers them, such as `enemy 3`. A side never learns which unit it saw.
   Around each, close enough in, is the square the report puts it in: 10 m
@@ -208,11 +236,13 @@ client keeps both choices on your computer.
   faster than real time, the clock says how fast, and a time still to come
   also says how long that is for you.
 - Down the right: your side's units, a card for the picked one, and your
-  side's log as it comes. The card shows the steps of strength, readiness
+  side's log as it comes. The list says which units are in contact, and
+  which wait for orders. The card shows the steps of strength, readiness
   and position the unit has left, what it is doing, its instruction for
-  contact, an order of its that waits to start, when it recovers or what
-  keeps it from recovering, and the nearest report of the enemy beside how
-  far its own weapons reach. In the log, contact reports are orange; what
+  contact, an order of its that waits and what would become of it, whether
+  a contact ended its last one and why, when it recovers or what keeps it
+  from recovering, and the nearest report of the enemy beside how far its
+  own weapons reach. In the log, contact reports are orange; what
   both sides read is grey-blue. The buttons over the log show part of it:
   what it says of the picked unit, contacts, objectives, orders, or
   sightings of the enemy.
@@ -267,6 +297,7 @@ scripts/
     describe.gd            what the side knows, in words
     contact_words.gd       what it knows of a contact, in words
     order_draft.gd         the order the player is writing, put into the protocol's form
+    preview_words.gd       what that order would do, in words
     alerts.gd              what the player should not miss, picked from the log
     log_filter.gd          the parts of the log the player can ask for
   ui/
@@ -327,11 +358,13 @@ warning.
 
 The third also joins a served world when two environment variables name
 one: `OLIVE_DRAB_TEST_SERVER`, its address, and `OLIVE_DRAB_TEST_INVITE`,
-an invite code for a seat. It gives an order the server takes, and checks
-that the unit goes where the client said, and one the server refuses.
-It takes in every update until the world ends, and checks after each that
-what it holds hangs together, such as that every unit in a contact has
-that contact. Then it takes the seat again from the start of the log to
+an invite code for a seat. It asks what an order would do and gives it,
+and checks that the unit goes where the client said, by the way the server
+said. New instructions for that unit have to leave its move be, and
+another order has to be refused. It takes in every update until the world
+ends, asks at each what one more order would do, and checks that what it
+holds hangs together, such as that every unit in a contact has that
+contact. Then it takes the seat again from the start of the log to
 check that what it built up is what a fresh snapshot gives, then joins
 with the main screen and gives an order from its orders panel, which the
 ended world refuses. CI serves a Sejny day for it, at an hour of world
@@ -364,12 +397,12 @@ godot --headless --path client --export-release Windows "$PWD/build/windows/Oliv
 
 with `Linux` and `build/linux/Olive Drab.x86_64`, or `macOS` and
 `build/macos/Olive Drab.app`, for the others. The presets export to
-`build/` in the top folder, outside the project, which Git ignores. The maps sit in a folder that Godot's editor skips, so the
-project's own editor plugin, in `addons/pack_maps/`, puts them into each
-export, where the client finds them as it does in the project. A built
-client also reads maps from a `map` folder beside its program. Exports
-leave out `tests/`, `packaging/` and `addons/`, which only Godot's
-editor and the builds use.
+`build/` in the top folder, outside the project, which Git ignores. The
+maps sit in a folder that Godot's editor skips, so the project's own
+editor plugin, in `addons/pack_maps/`, puts them into each export, where
+the client finds them as it does in the project. A built client also reads
+maps from a `map` folder beside its program. Exports leave out `tests/`,
+`packaging/` and `addons/`, which only Godot's editor and the builds use.
 
 ## Rules for the client's code
 

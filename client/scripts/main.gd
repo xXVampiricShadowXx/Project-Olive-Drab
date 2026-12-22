@@ -22,6 +22,9 @@ extends Node2D
 const CONTACT_PX_PER_M := 0.5
 ## Room between the panels that stand on the map and what is beside them.
 const GAP := 10.0
+## The least of the map that shows above the orders panel, to pick places
+## on.
+const MAP_ABOVE_ORDERS := 120.0
 
 ## Where the seats this player took are kept, and the display's settings.
 ## Checks keep theirs apart.
@@ -68,7 +71,6 @@ func _ready() -> void:
 	_world_overlay.setup(_map, _camera, _overlay)
 	_world_overlay.orders = _orders
 	_world_overlay.side_panel = _side_panel
-	_orders.keep_clear_of(_overlay.corner_height() + 6.0)
 	_orders.resized.connect(_on_orders_moved)
 	_orders.visibility_changed.connect(_on_orders_moved)
 	_situation.resized.connect(_on_panels_moved)
@@ -83,6 +85,7 @@ func _ready() -> void:
 	_session.changed.connect(_on_changed)
 	_session.left.connect(_on_left)
 	_session.order_answered.connect(_on_order_answered)
+	_session.preview_answered.connect(_orders.take_preview)
 	_join_screen.join_requested.connect(join_with_invite)
 	_join_screen.rejoin_requested.connect(_on_rejoin_requested)
 	_join_screen.forget_requested.connect(_on_forget_requested)
@@ -91,6 +94,7 @@ func _ready() -> void:
 	_side_panel.unit_picked.connect(_on_unit_picked)
 	_side_panel.unit_shown.connect(_on_unit_shown)
 	_orders.send_requested.connect(_on_send_requested)
+	_orders.preview_requested.connect(_on_preview_requested)
 	_situation.contact_shown.connect(_on_contact_shown)
 	_situation.unit_picked.connect(_on_unit_picked)
 	_situation.alert_shown.connect(_on_alert_shown)
@@ -213,6 +217,7 @@ func _on_joined() -> void:
 	_side_panel.show()
 	_orders.show_unit(state, _map.frame, "")
 	_alerts = Alerts.new()
+	_alerts.take_units(state, state.unit_ids())
 	_situation.clear()
 	_show_situation()
 	_situation.show()
@@ -226,9 +231,10 @@ func _on_changed(what: Dictionary) -> void:
 		return
 	var state := _session.state
 	_side_panel.take_changes(what)
-	if _orders.draft != null and (what.get("all", false) or (what.get("units", []) as Array).has(_orders.draft.unit)):
-		_orders.refresh()
-	if _alerts.take_entries(state, what.get("entries", []), true):
+	_orders.take_changes(what)
+	var contact_waits := _alerts.take_entries(state, what.get("entries", []), true)
+	var unit_waits := _alerts.take_units(state, state.unit_ids() if what.get("all", false) else what.get("units", []))
+	if contact_waits or unit_waits:
 		_ask_attention()
 	_show_situation()
 	if what.get("all", false) or not (what.get("holds", []) as Array).is_empty():
@@ -292,15 +298,20 @@ func _on_send_requested(order: Dictionary) -> void:
 	_orders.sent(_session.send_order(order))
 
 
+func _on_preview_requested(order: Dictionary) -> void:
+	_orders.asked(_session.ask_preview(order))
+
+
 func _on_order_answered(reference: int, taken: bool, text: String) -> void:
-	var unit := _orders.take_answer(reference, taken, text)
-	if unit == "":
+	var order := _orders.take_answer(reference, taken, text)
+	if order == null:
 		return
-	if taken:
-		_alerts.order_taken(unit)
+	if not taken:
+		_side_panel.note("Your order for %s was refused: %s." % [order.unit, text], Look.ERROR)
+	elif order.action != "instruct":
+		# New instructions alone leave the rest as it was.
+		_alerts.order_taken(order.unit)
 		_show_situation()
-	else:
-		_side_panel.note("Your order for %s was refused: %s." % [unit, text], Look.ERROR)
 
 
 func _show_situation() -> void:
@@ -426,6 +437,8 @@ func _fit_view() -> void:
 	var top := TopBar.HEIGHT if _top_bar.visible else 0.0
 	var right := SidePanel.WIDTH if _side_panel.visible else 0.0
 	_camera.view_rect = Rect2(0.0, top, screen.x - right, screen.y - top)
+	var above := _overlay.corner_height() + 6.0
+	_orders.fit(above, screen.y - top - above - MAP_ABOVE_ORDERS)
 	_fit_situation()
 
 

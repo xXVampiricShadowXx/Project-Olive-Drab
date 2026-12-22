@@ -17,6 +17,11 @@ var side := {}
 ## The seat: `name`, `side`, and the `units` it commands, empty for all
 ## of its side's.
 var seat := {}
+## What the server takes beyond what the protocol's first version began
+## with: `after_contact` in an order, orders to `instruct`, and the message
+## `preview`. An older server takes none of them, and would end the
+## connection over one.
+var takes: Array = []
 ## The map's objectives and protected sites, each with `name`, `kind`,
 ## `tier` and `at`.
 var objectives: Array = []
@@ -136,6 +141,11 @@ func take_update(update: Dictionary, received_ms: int) -> Dictionary:
 ## The unit with this id, or an empty dictionary.
 func unit(id: String) -> Dictionary:
 	return units[_unit_at[id]] if _unit_at.has(id) else {}
+
+
+## The ids of the side's units, in the scenario's order.
+func unit_ids() -> Array:
+	return units.map(func(own: Dictionary) -> String: return str(own.get("id", "")))
 
 
 ## The report of the enemy unit with this label, or an empty dictionary.

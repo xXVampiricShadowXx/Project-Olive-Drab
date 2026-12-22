@@ -96,9 +96,11 @@ static func unit(state: WorldState, frame: Dictionary, own: Dictionary, t: float
 		lines.append("There at %s, %s" % [WorldState.clock_text(there, t), state.until_text(there, t)])
 	if own.has("contact"):
 		lines.append("In contact %d" % int(own.contact))
-	for line: String in [on_contact(own.get("on_contact", {})), waiting(state, own, t)]:
+	for line: String in [on_contact(own.get("on_contact", {})), after_contact(own), waiting(state, own, t)]:
 		if line != "":
 			lines.append(line)
+	if waits_for_orders(own):
+		lines.append("Waits for orders: a contact ended its last one")
 	return lines
 
 
@@ -114,15 +116,9 @@ static func waiting(state: WorldState, own: Dictionary, t: float) -> String:
 	var order: Dictionary = own.get("waiting", {})
 	if order.is_empty():
 		return ""
-	var what := str(order.get("action", ""))
-	match what:
-		"move":
-			what = "move to %s" % (order.get("to", {}) as Dictionary).get("grid", "")
-		"leave":
-			what = "leave the map by %s" % order.get("by", "")
 	var owes := float(order.get("owes_s", 0))
 	var text := "Waits to go on" if order.get("paused", false) else "Waits to carry out its order"
-	text += ": %s" % what
+	text += ": %s" % task(order)
 	if order.has("starts"):
 		var starts := float(order.starts)
 		return "%s, at %s, %s: the contact cost it time" % [text, WorldState.clock_text(starts, t), state.until_text(starts, t)]
@@ -132,14 +128,87 @@ static func waiting(state: WorldState, own: Dictionary, t: float) -> String:
 	return text
 
 
+## What an order has its unit do, in words: `move to FE 5372 9802`, `leave
+## the map by Polna east`, or `observe`.
+static func task(order: Dictionary) -> String:
+	var action := str(order.get("action", ""))
+	match action:
+		"move":
+			return "move to %s" % (order.get("to", {}) as Dictionary).get("grid", "")
+		"leave":
+			return "leave the map by %s" % order.get("by", "")
+	return action
+
+
+## What would become of a unit's order that waits, if its contact ended
+## now, or why it goes on once it is out of it, or empty when the server
+## says nothing of it.
+static func outlook(own: Dictionary) -> String:
+	var likely: Dictionary = (own.get("waiting", {}) as Dictionary).get("outlook", {})
+	if likely.is_empty():
+		return ""
+	var why := str(likely.get("why", ""))
+	if not own.has("contact"):
+		return "It goes on because %s" % why if likely.get("goes_on", false) else ""
+	return "If the contact ended now, it would %s, because %s" % ["go on" if likely.get("goes_on", false) else "stay and wait for orders", why]
+
+
+## What became of a unit's last order that a contact held up, and why, or
+## empty when there is nothing to say of one.
+static func interrupted(own: Dictionary, t: float) -> String:
+	var order: Dictionary = own.get("interrupted", {})
+	if order.is_empty():
+		return ""
+	var at := WorldState.clock_text(float(order.get("at", 0)), t, false)
+	var became := "went on at %s, after its contact" if order.get("goes_on", false) else "ended at %s"
+	return "Its order to %s %s, because %s" % [task(order), became % at, order.get("why", "")]
+
+
+## Whether a contact ended a unit's last order, so that it waits for its
+## next one.
+static func waits_for_orders(own: Dictionary) -> bool:
+	var order: Dictionary = own.get("interrupted", {})
+	return not order.is_empty() and not order.get("goes_on", false) and own.get("status", "") == "on_map"
+
+
+## Whether a unit is on its way back from an enemy.
+static func falls_back(own: Dictionary) -> bool:
+	return own.has("route") and str(own.get("posture", "")) == "withdrawing"
+
+
+## Whether a unit has somewhere to go that a contact might keep it from:
+## its order takes it there now, or waits to.
+static func goes_somewhere(own: Dictionary) -> bool:
+	if own.has("route") and not falls_back(own):
+		return true
+	return str((own.get("waiting", {}) as Dictionary).get("action", "")) in ["move", "leave"]
+
+
+## What a unit with somewhere to go does after a contact, as its order
+## says, or empty when that is left to the unit.
+static func after_contact(own: Dictionary) -> String:
+	return afterwards(str(own.get("after_contact", ""))) if goes_somewhere(own) else ""
+
+
+## What each choice for a move after a contact has the unit do, or empty
+## for leaving it to the unit.
+static func afterwards(choice: String) -> String:
+	match choice:
+		"go_on":
+			return "If a contact stops its move, it goes on afterwards"
+		"wait":
+			return "If a contact stops its move, it waits for orders afterwards"
+	return ""
+
+
 ## What a unit that is worn down can count on to recover, or what keeps
 ## it from recovering, or empty for a unit with nothing to recover.
 static func recovery(state: WorldState, own: Dictionary, t: float) -> String:
-	var outlook: Dictionary = own.get("recovery", {})
-	if outlook.is_empty():
+	var expected: Dictionary = own.get("recovery", {})
+	if expected.is_empty():
 		return ""
-	var steps: Array = outlook.get("steps", [])
-	var held_up := str(outlook.get("held_up", ""))
+	var steps: Array = expected.get("steps", [])
+	var held_up := str(expected.get("held_up", ""))
 	if steps.is_empty():
 		match held_up:
 			"contact":

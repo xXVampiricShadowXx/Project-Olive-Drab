@@ -241,6 +241,9 @@ func _show_unit(row: int) -> void:
 	if own.has("contact"):
 		doing = "in contact, %s" % doing
 		colour = Look.CONTACT
+	elif Describe.waits_for_orders(own):
+		doing += ", waits for orders"
+		colour = Look.CONTACT
 	if not state.commands(_ids[row]):
 		colour = Look.DIM
 	_units.set_item_text(row, "%s  %s: %s" % [own.get("id", ""), own.get("name", ""), doing])
