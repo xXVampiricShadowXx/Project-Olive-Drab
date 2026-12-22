@@ -176,6 +176,11 @@ client should say these numbers rather than any of its own:
 | `enemies` | The side's latest report of each enemy unit it has seen. |
 | `holds` | Who holds each objective, in the order of the snapshot's `objectives`: its `holder`, `nato` or `russia`; `contested`, true while units of both sides stand on it; and the side's own `units` standing on it, if there are any. |
 | `contacts` | The open contacts the side's units are in, by number. |
+| `summary` | How the world went for the side. Only once it has ended. |
+
+Once the world has ended, nothing in it is still to come: a unit then has no
+`recovery`, a waiting order no `outlook`, and an open contact no
+`next_exchange`.
 
 Each of a hold's `units` has the `unit`'s id and, if it can't take the
 objective as it is, why, as `cannot_take`: `holds_no_ground` when its type
@@ -235,10 +240,30 @@ An open **contact** has:
 |---|---|
 | `id` | Its number. The side's units whose `contact` this is are in it. |
 | `opened` | When it began. |
-| `next_exchange` | When its next exchange comes. Absent while an exchange that is due waits for units in the contact to be within reach of each other again. |
+| `next_exchange` | When its next exchange comes. Absent while an exchange that is due waits for units in the contact to be within reach of each other again, and once the world has ended. |
 | `enemies` | The labels of the enemy units the side takes to be in it: those it was told of when a unit of its own came into the contact, or those its units fought at the last exchange. |
-| `last` | Its last exchange, once there was one: its `number` in the contact, when it came (`at`), and the dice, `nato_roll` and `russia_roll`; `edge`, the `side` that had the edge and whether it was `clear`, absent when neither had it; and the side's own `units` in it, each with the `unit`'s id, its `response`, in `effects` what came of it, in words, and in `no_way_out`, for a unit that was to fall back and stayed, why it found nowhere to go, as far as its side knows. |
+| `last` | Its last exchange, once there was one: its `number` in the contact, when it came (`at`), and the dice, `nato_roll` and `russia_roll`; `edge`, the `side` that had the edge and whether it was `clear`, absent when neither had it; and the side's own `units` in it, each with the `unit`'s id, its `response`, in `effects` what came of it, a step at a time, in `plain` what it did and what came of it, in plain words that follow its name, such as `gave ground with losses: now depleted`, and in `no_way_out`, for a unit that was to fall back and stayed, why it found nowhere to go, as far as its side knows. |
 | `near` | The side's units near it that are not in it, each with the `unit`'s id, the nearest `enemy` unit in it by the side's reports, and what keeps them `apart`: the unit is `broken` or `unarmed`, the enemy is `out_of_reach` of its weapons, or within reach but `unseen` by it, or `unsure`, only suspected. |
+
+The **summary** of a world that has ended has:
+
+| Field | What it holds |
+|---|---|
+| `result` | The result on the objectives. Absent where none are in play. |
+| `kept` | What the side kept of its strength, in `points`, and the most it could have (`of`): 3 for each unit that is fresh, 2 when pressured, 1 when depleted and none when broken. Absent where units don't fight. |
+| `enemy_kept` | The same of the enemy, only when one side won: the public log compares the two sides then. |
+| `units` | What each of the side's units went through, in the order of the view's `units`: the `unit`'s id; the `contacts` it fought in, and the `exchanges` it was in; the steps of strength it `lost`, and those it got back (`regained`); and how far it moved on the map (`moved_m`). |
+
+Its **result** has:
+
+| Field | What it holds |
+|---|---|
+| `finish` | `won` or `lost`, for the side; `drawn`, when a primary objective is contested; or `undecided`, when none is and neither side holds them all. |
+| `title` | The same in a few words, such as `Your side won`. |
+| `why` | Why, in a sentence or two. |
+| `conditions` | What came of the secondary conditions, a sentence each. |
+| `tiers` | Of each `tier`, primary first: how many objectives there are (`total`), how many the side `held` at the end and how many the `enemy` did, and how many of them were `contested`. |
+| `changed` | The objectives that changed hands: the `objective`'s place in the snapshot's `objectives`, and when it did (`how`), such as `lost at 12:06, taken back at 17:07`. |
 
 ### Update
 
@@ -247,8 +272,9 @@ and `conditions` when they changed; `units` and `enemies`, each in full,
 to replace the one with the same `id` or `label`, or to add a new enemy
 report; `holds`, each with its `objective`'s place in the list and
 everything it now has; `contacts`, the whole new list once anything in it
-changed; and `log`, the new entries. A client that takes in each update
-this way holds the same view as a fresh snapshot would give it.
+changed; `summary`, once, when the world ends; and `log`, the new entries.
+A client that takes in each update this way holds the same view as a fresh
+snapshot would give it.
 
 Between updates, the world's time runs on at `speed` world seconds to
 each real second, until `end`. Before the world has begun, its time stands
@@ -261,7 +287,8 @@ still at `start`. It takes orders then too, which count from its start.
 | `seq` | Its number in the side's own log, from 1. The side's entries are numbered one after another, so a gap means a lost entry. |
 | `at`, `time` | When it happened. |
 | `to` | `public`, for both sides, or the side's own, `nato` or `russia`. |
-| `text` | What happened, in words. |
+| `text` | What happened, in the engine's own words, with the dice and the orders' names. |
+| `plain` | The same in plain words for a player, from their side's own point of view. Empty when another entry of the same moment tells it: an exchange's entry says what each of the side's units did in it and what came of that. A server from before this field leaves it out. |
 | `event` | The same as data: an object whose `type` names what happened, with that event's fields. For example, a `contact_report` lists the side's own units in a contact, what it knows of the enemy there, when the next exchange comes, and in `awaiting` the units that still need an instruction for it. |
 
 The [game code guide](../../crates/README.md#read-a-run) describes the

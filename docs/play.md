@@ -90,7 +90,8 @@ You command every unit of your side:
   come at 10:00 and 13:00.
 
 At 22:00 the day ends. A side that then holds every primary objective,
-with none of them contested, wins.
+with none of them contested, wins. A summary over the map says how the day
+went, and what each of your units went through.
 
 - **Look around.** Drag with the left mouse button to move the map, and
   turn the mouse wheel to zoom. `Home` shows the whole map. Point at
@@ -124,9 +125,10 @@ with none of them contested, wins.
   does. Alerts tell you when one is lost, taken or contested. Point at one
   to see who holds it, and why your units on it don't take it if they
   don't: tanks, for one, can't.
-- **The log**, down the right, has everything your side has to say. The
-  buttons over it show part of it, such as the contacts, or what it says
-  of the unit you picked.
+- **The log**, down the right, tells what happens as your side knows it.
+  The buttons over it show part of it, such as the contacts, or what it
+  says of the unit you picked. **Details** shows the engine's own entries
+  instead, with the dice.
 
 The
 [client's guide](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/blob/main/client/README.md#give-orders)
@@ -140,8 +142,8 @@ attack. The first screen lists your worlds, and says when each one ends:
 
 - **Go on** takes you back, once the world has caught up with all that
   happened meanwhile.
-- **Look back** opens a world whose day is over, as it ended. Your side's
-  log gives the result.
+- **Look back** opens a world whose day is over, with its summary and your
+  side's log.
 - **Remove** puts a world in your system's trash.
 
 **Start a new day** adds another world, and the older ones run on. The
