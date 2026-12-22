@@ -20,7 +20,7 @@ func _init(path := PATH) -> void:
 ## The worlds, the one played last first: each with its `folder`, the
 ## `side` the player commands, the `world`'s name, when it was `used`, and
 ## once its clock has started, when it `began` and when it `ends`: Unix
-## times.
+## times. One that the player saw end, maybe before its time, is `over`.
 func worlds() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if not DirAccess.dir_exists_absolute(_path):
@@ -59,6 +59,8 @@ func remember(folder: String, said: Dictionary) -> void:
 	for key: String in ["began", "ends"]:
 		if said.has(key):
 			note.set_value("world", key, int(said[key]))
+	if said.get("over", false):
+		note.set_value("world", "over", true)
 	note.set_value("world", "used", Time.get_unix_time_from_system())
 	var error := note.save(path)
 	if error != OK:
@@ -73,7 +75,7 @@ func remove(folder: String) -> Error:
 
 ## Whether a world's day is over at a moment, as a Unix time.
 static func is_over(world: Dictionary, now: float) -> bool:
-	return world.has("ends") and float(world.ends) <= now
+	return world.get("over", false) or (world.has("ends") and float(world.ends) <= now)
 
 
 ## How a world stands at a moment, as a Unix time, in words: `Its clock

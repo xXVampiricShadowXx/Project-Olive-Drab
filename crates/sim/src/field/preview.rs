@@ -4,10 +4,10 @@
 //! A commander who makes an order up wants to know what the unit would do
 //! with it: which way it would go and when it would get there, which
 //! reported enemy it would pass, whether it could take the objective at the
-//! end, where it would fall back to, or why the order would come back. An
-//! order and its preview are worked out by the same code, [`Scenario::plan`]
-//! and [`super::retreat`], so they agree unless something changes in
-//! between.
+//! end, where it would fall back to, what it would recover and when, or why
+//! the order would come back. An order and its preview are worked out by the
+//! same code, [`Scenario::plan`], [`super::retreat`] and
+//! [`super::recovery`], so they agree unless something changes in between.
 //!
 //! Finding a route across the map takes a second or so, and a world that
 //! runs has no second to spare. So a preview comes in two steps.
@@ -32,11 +32,12 @@ use olive_drab_terrain::query::distance_m;
 
 use super::control::{CannotTake, Objective};
 use super::log::ContactId;
+use super::recovery::Recovery;
 use super::retreat::{Known, Retreat, along};
 use super::route::{Description, Mover, Route, distance};
 use super::scenario::{Action, Order, OrderText, Scenario, short_ref};
 use super::stats::Weather;
-use super::world::World;
+use super::world::{Stance, World};
 use crate::clock::Time;
 use crate::judgment::Sight;
 use crate::units::{Side, Strength, UnitId};
@@ -133,6 +134,7 @@ pub struct Draft {
     objectives: Vec<Objective>,
     /// What would keep it from taking an objective, wherever it is.
     cannot_take: Option<CannotTake>,
+    recovery: Option<Recovery>,
 }
 
 /// When an order starts.
@@ -163,6 +165,11 @@ pub struct Preview {
     /// in a scenario without contact, once it has left the map, and while it
     /// is falling back already.
     pub fall_back: Option<FallBack>,
+    /// For an order to stand, what the unit could count on to recover by
+    /// it. `None` when it has nothing to recover, and while it is in a
+    /// contact that it isn't falling back from, since nobody knows when
+    /// that ends.
+    pub recovery: Option<Recovery>,
 }
 
 /// Where an order takes its unit.
@@ -238,6 +245,16 @@ impl World {
             (_, leg) => leg,
         }
         .map_or(self.now, |leg| leg.end().max(self.now));
+        let stands = matches!(
+            order.action,
+            Action::Hold | Action::Observe | Action::Reorganize
+        );
+        // It rests once it is out of its contact: nobody knows when that is,
+        // unless it is falling back from it.
+        let rests = stands && (u.contact.is_none() || falling_back.is_some());
+        let recovery = rests
+            .then(|| self.would_recover(u, Stance::of(&order.action), until))
+            .flatten();
         let in_play = self.objectives_in_play();
         Ok(Draft {
             scenario: Arc::clone(&self.scenario),
@@ -263,6 +280,7 @@ impl World {
             } else {
                 None
             },
+            recovery,
             order,
         })
     }
@@ -313,6 +331,7 @@ impl Draft {
             cannot_take: self.cannot_take.filter(|_| !objectives.is_empty()),
             objectives,
             fall_back: self.fall_back(&mover, route, leaves),
+            recovery: self.recovery.clone(),
             goes,
         }
     }
@@ -420,19 +439,24 @@ mod tests {
     use crate::field::log::Event;
     use crate::field::scenario::{ActionKind, OnContactText};
     use crate::field::testmap::{
-        grid, m, nato_ways, scenario_on, stats, unit, valley, valley_scenario, with_sites,
+        grid, m, nato_ways, scenario_from, scenario_on, stats, unit, valley, with_sites,
     };
     use crate::orders::Response;
+    use crate::units::Readiness;
 
     fn at(time: &str) -> Time {
         clock::parse(time).expect("a time")
     }
 
-    /// Units see and fight each other, and fall back 200 m.
+    /// Units see and fight each other from 08:00 to 20:00, and fall back
+    /// 200 m.
     fn world(rest: &str) -> World {
         let mut stats = stats();
         stats.contact.fall_back_m = 200.0;
-        World::from_scenario(valley_scenario(rest, true, stats).expect("the scenario loads"))
+        let day = ("08:00", "20:00");
+        World::from_scenario(
+            scenario_from(valley(), day, "", rest, true, stats).expect("the scenario loads"),
+        )
     }
 
     fn order(unit: &str, action: ActionKind) -> OrderText {
@@ -732,6 +756,93 @@ mod tests {
         );
         let end = back.route.expect("there is a way").end();
         assert!(distance_m(end, m(380.0, 20.0)) < 1.0);
+    }
+
+    /// What N1 can count on to recover, as things are.
+    fn outlook(world: &World) -> Option<Recovery> {
+        world.recovery(world.unit("N1").expect("N1"))
+    }
+
+    #[test]
+    fn a_preview_says_what_an_order_to_stand_would_bring_back() {
+        let mut world = world(&unit("N1", "nato", "infantry", m(250.0, 100.0)));
+        world.advance_to(at("08:00"));
+        let reorganize = order("N1", ActionKind::Reorganize);
+        let shown = preview(&world, Side::Nato, &reorganize);
+        assert_eq!(shown.recovery, None, "steady and fresh");
+
+        world.units[0].readiness = Readiness::Shaken;
+        world.units[0].strength = Strength::Depleted;
+        for (time, text) in [
+            // It rests as it holds. To hold on changes nothing, and to
+            // reorganize starts the step under way again.
+            ("08:10", order("N1", ActionKind::Hold)),
+            ("08:20", reorganize.clone()),
+            ("08:30", reorganize.clone()),
+            ("08:40", order("N1", ActionKind::Observe)),
+            ("08:50", order("N1", ActionKind::Hold)),
+            // Steady again, it gets nothing more back by holding.
+            ("11:00", order("N1", ActionKind::Hold)),
+            ("11:10", reorganize.clone()),
+        ] {
+            world.advance_to(at(time));
+            let shown = preview(&world, Side::Nato, &text).recovery;
+            assert!(shown.is_some(), "nothing said at {time}");
+            world.give(Side::Nato, text).expect("taken");
+            assert_eq!(shown, outlook(&world), "at {time}");
+        }
+
+        // A move brings nothing back, until an order to stand ends it.
+        let away = move_to("N1", m(250.0, 300.0));
+        assert_eq!(preview(&world, Side::Nato, &away).recovery, None);
+        world.give(Side::Nato, away).expect("taken");
+        world.advance_to(world.now().plus_seconds(20));
+        assert!(world.unit("N1").expect("N1").is_moving());
+        let shown = preview(&world, Side::Nato, &reorganize).recovery;
+        assert!(shown.as_ref().is_some_and(|r| r.steps.len() == 2));
+        world.give(Side::Nato, reorganize).expect("taken");
+        assert_eq!(shown, outlook(&world));
+    }
+
+    #[test]
+    fn a_unit_in_a_contact_counts_on_nothing_until_it_falls_back() {
+        let mut world = meeting();
+        let n1 = world.units.iter().position(|u| u.id == "N1").expect("N1");
+        world.units[n1].readiness = Readiness::Shaken;
+        let mut hold = order("N1", ActionKind::Hold);
+        hold.on_contact = Some(OnContactText {
+            response: Response::Withdraw,
+            withdraw_at: None,
+            withdraw_to: None,
+        });
+        let reorganize = order("N1", ActionKind::Reorganize);
+        for text in [&hold, &reorganize] {
+            assert_eq!(preview(&world, Side::Nato, text).recovery, None);
+        }
+
+        // Falling back, it rests from when it is there.
+        world.give(Side::Nato, hold).expect("taken");
+        until(&mut world, "N1 falls back", |w| w.units[n1].falling_back);
+        let back = world.units[n1].current().expect("it moves").end();
+        let shown = preview(&world, Side::Nato, &reorganize);
+        assert_eq!(shown.starts, Starts::OnceBack(back));
+        let shown = shown.recovery.expect("something to recover");
+        assert_eq!(shown.steps[0].at, back.plus_minutes(30));
+        world.give(Side::Nato, reorganize).expect("taken");
+        until(&mut world, "N1 rests", |w| w.units[n1].rest.is_some());
+        // That is right to the minute a contact takes to end.
+        let real = outlook(&world).expect("something to recover");
+        assert_eq!(real.steps.len(), shown.steps.len());
+        for (real, shown) in real.steps.iter().zip(&shown.steps) {
+            assert_eq!(
+                (real.readiness, real.strength),
+                (shown.readiness, shown.strength)
+            );
+            assert!(
+                (0..=60).contains(&real.at.seconds_since(shown.at)),
+                "{real:?}"
+            );
+        }
     }
 
     #[test]

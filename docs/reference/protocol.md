@@ -204,7 +204,7 @@ A **unit** has:
 | `after_contact` | What becomes of a move of its that a contact pauses, `go_on` or `wait`, if its order says. |
 | `waiting` | Its order that waits to start: for its contact to end, for it to get where it is falling back to, or for the time the contact cost it to pass. It has the `order`'s name, its `action`, and where it goes (`to`) or the way it leaves by (`by`); `paused`, true for a move that the contact interrupted; `owes_s`, the seconds the contact cost it so far; `starts`, when it starts, once only those hold it up; and `outlook`, what would become of it if the contact ended now, unless it simply starts. |
 | `interrupted` | What became of the last order that a contact held up: the `order`'s name, its `action`, and where it was to go (`to`) or the way it was to leave by (`by`); when that was settled (`at`); and the fields of an outlook. It stays until the unit's next order, `instruct` aside, or until a move that went on is done. |
-| `recovery` | What it can count on to recover, while it has something to: `steps`, each step to come if nothing disturbs its rest, with when it is due (`at`) and the `readiness` and `strength` it then has; and `held_up`, what keeps it from recovering, or from recovering more after those steps: `contact`, `moving`, `waiting` for an order to start, `observing` or `holding`, which brings back no strength. |
+| `recovery` | What it can count on to recover, while it has something to: `steps`, each step to come if nothing disturbs its rest, with when it is due (`at`) and the `readiness` and `strength` it then has; `held_up`, what keeps it from recovering, or from recovering more after those steps: `contact`, `moving`, `waiting` for an order to start, `observing` or `holding`, which brings back no strength; and `ends_first`, true when the world ends before its next step. |
 | `arrives` | While it is `coming`: when it comes onto the map. |
 | `left` | Once it has `left`: when (`at`), and by which way (`way`). |
 
@@ -319,6 +319,7 @@ answers only the newest: the others get `preview_refused`.
 | `objectives` | The objectives it would stand on then, each by its place in the snapshot's `objectives`. |
 | `cannot_take` | Why it couldn't take them, if it couldn't: `holds_no_ground` or `broken`. |
 | `fall_back` | Where it would fall back to if it had to: from where it stands while it is in a contact, and otherwise from where the order takes it. |
+| `recovery` | For an order to hold, observe or reorganize, what the unit could count on to recover by it, as a unit's own `recovery` says it. Absent when it has nothing to recover, and while it is in a contact that it isn't falling back from, since nobody knows when that ends. |
 
 A preview's `route` has where the move ends (`to`), its `length_m`, how long
 it takes (`takes_s`), and its `points`, as a unit's route has them but with

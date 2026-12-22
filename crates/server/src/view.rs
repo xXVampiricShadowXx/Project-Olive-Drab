@@ -270,6 +270,7 @@ fn recovery(r: UnitRecovery) -> Recovery {
             })
             .collect(),
         held_up: r.held_up,
+        ends_first: r.ends_first,
     }
 }
 
@@ -419,6 +420,7 @@ impl Preview {
                 points: f.route.as_ref().map_or_else(Vec::new, |r| timed(r, 0.0)),
                 why: f.why,
             }),
+            recovery: shown.recovery.map(recovery),
         };
         match shown.goes {
             Goes::Nowhere => {}

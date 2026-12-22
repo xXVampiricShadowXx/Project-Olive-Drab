@@ -306,6 +306,8 @@ func _on_changed(what: Dictionary) -> void:
 ## Nothing in a world that has ended waits for the player any more: what
 ## called for them goes, and the summary says how the world went.
 func _tell_the_end() -> void:
+	if _local.running():
+		_solo.remember(_local.folder, {"over": true})
 	_alerts = Alerts.new()
 	_situation.guide.put_away()
 	_orders.show_unit(_session.state, _map.frame, "")

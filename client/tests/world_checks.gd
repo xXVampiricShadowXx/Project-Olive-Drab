@@ -489,6 +489,8 @@ func _check_solo_worlds() -> void:
 	var standing := [SoloWorlds.standing(kept[1], 0.0), SoloWorlds.standing(kept[0], 1000400.0), SoloWorlds.standing(kept[0], 1050400.0)]
 	check.call(standing == ["Its clock waits for you to start it", "It runs on, and ends in 13 h 53 min", "It is over"], "a world's words follow its clock: %s" % [standing])
 	check.call(not SoloWorlds.is_over(kept[1], 9e9) and SoloWorlds.is_over(kept[0], 1050400.0), "a world that never began is never over")
+	solo.remember(second, {"over": true})
+	check.call(SoloWorlds.standing(solo.worlds()[0], 1000400.0) == "It is over", "one that ended before its time is: %s" % [solo.worlds()[0]])
 	solo.remember(first, {"type": "begun", "began": 2000000, "ends": 2050400})
 	kept = solo.worlds()
 	check.call(kept[0].folder == first and kept[0].side == "nato" and kept[0].ends == 2050400, "a world's note says when its clock started: %s" % kept[0])
@@ -579,6 +581,13 @@ func _check_card_words() -> void:
 		Describe.recovery(state, worn, 30000.0).ends_with("Its strength comes back only while it reorganizes"),
 		"and what won't come back by holding: %s" % Describe.recovery(state, worn, 30000.0)
 	)
+	worn.recovery = {"steps": [{"at": 33600, "readiness": "recovering", "strength": "pressured"}], "ends_first": true}
+	check.call(
+		Describe.recovery(state, worn, 30000.0).ends_with("recovering at 09:20, in 1 h 00 min (1 min for you). The world ends before it recovers more"),
+		"and what won't come back in time: %s" % Describe.recovery(state, worn, 30000.0)
+	)
+	worn.recovery = {"steps": [], "ends_first": true}
+	check.call(Describe.recovery(state, worn, 30000.0) == "It doesn't recover before the world ends", "or that nothing does")
 	worn.recovery = {"steps": [], "held_up": "contact"}
 	check.call(Describe.recovery(state, worn, 30000.0) == "It doesn't recover while in contact", "and what keeps it from recovering")
 	check.call(Describe.waiting(state, worn, 30000.0) == "", "a unit with no order waiting says nothing of one")
@@ -935,6 +944,23 @@ func _check_preview_words() -> void:
 	check.call(
 		_previewed(state, draft, here.merged({"comes_back": "it can't get to FE 0003 0004"})) == ["This order would come back: it can't get to FE 0003 0004."],
 		"an order that would come back says why"
+	)
+	# What it gets back where it stands, or why nothing.
+	state.unit("N1").merge({"readiness": "shaken", "strength": "pressured"}, true)
+	draft.stand("hold")
+	var rests := {
+		"steps": [{"at": 31800, "readiness": "recovering", "strength": "pressured"}, {"at": 33600, "readiness": "steady", "strength": "pressured"}],
+		"held_up": "holding",
+	}
+	check.call(
+		_previewed(state, draft, here.merged({"recovery": rests}))
+		== ["Recovers undisturbed: recovering at 08:50, in 30 min (30 s for you); steady at 09:20. Its strength comes back only while it reorganizes."],
+		"an order to stand says what the unit recovers, and when: %s" % [_previewed(state, draft, here.merged({"recovery": rests}))]
+	)
+	draft.stand("observe")
+	check.call(
+		_previewed(state, draft, here.merged({"recovery": {"steps": [], "held_up": "observing"}})) == ["It doesn't recover while it observes."],
+		"or why it recovers nothing"
 	)
 	# In short, for the map.
 	draft.move_to(Vector2(30.0, 40.0))
