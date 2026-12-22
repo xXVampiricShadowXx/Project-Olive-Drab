@@ -106,6 +106,7 @@ crates/
       field.rs             runs on a terrain map, and route
       live.rs              worlds that run live: world new, run and show
       host.rs              serving a world: world serve, invite and seats
+      solo.rs              a world for one player, as the desktop client runs it: solo
       join.rs              joining a served world, from the console or with a bot
       replay.rs            the replay page: the map, the run's data and the viewer
       replay.html          the page's layout and look, and the loader that starts the viewer
@@ -628,7 +629,9 @@ cargo build --release -p olive-drab
 `world new` makes the world's folder. With `--speed 60`, a minute of
 world time passes each second, which helps to try things out. With
 `--begins 2026-12-08T08:00:00+01:00`, the scenario's start time comes at
-that moment instead of now.
+that moment instead of now. With `--begins wait`, the world waits at its
+start until you type `begin` where it runs, so there is time to give the
+first orders.
 
 `world run` plays the world again from its journal, catches it up to
 now, and prints what happened since it last ran. Then it prints each log
@@ -669,10 +672,10 @@ and its objectives, as `run` does for a scenario, with `--json` and
 `--replay` as there. It changes nothing in the folder.
 
 **The folder** holds two files. `world.toml` names the scenario, the
-real moment its clock began, and its speed. `orders.jsonl` is its
-journal: every order given while it ran, written to the disk the moment
-it is taken, and every ten minutes of world time a **check**, which is
-how many entries the log had and a digest of them:
+real moment its clock began, once it has, and its speed. `orders.jsonl` is
+its journal: every order given while it ran, written to the disk the
+moment it is taken, and every ten minutes of world time a **check**, which
+is how many entries the log had and a digest of them:
 
 ```text
 {"at":"D1 08:16:03","side":"nato","order":{"unit":"N1","action":"hold","on_contact":{"response":"hold"}}}
@@ -738,11 +741,14 @@ the seats; the folder keeps them in `seats.toml`.
 takes a seat and who leaves, and nothing that happens in the world, so
 the host can play too. Type `seats`, `invite nato`,
 `invite russia R1 R2 as 1st company` or `reopen NATO 1` there, `help` for
-all of it, and `quit` to stop. Without `--listen`, the server takes
-connections from the same computer only. With `--listen 0.0.0.0:7820`,
-it takes them from other computers too: do that only on a private
-network, such as a Tailscale network, since the connections are not
-encrypted yet.
+all of it, and `quit` to stop. A world made with `--begins wait` lets its
+players join, look around and give their first orders, and its clock
+starts once you type `begin`.
+
+Without `--listen`, the server takes connections from the same computer
+only. With `--listen 0.0.0.0:7820`, it takes them from other computers
+too: do that only on a private network, such as a Tailscale network, since
+the connections are not encrypted yet.
 
 A player joins with the server's address and their code:
 
@@ -765,6 +771,41 @@ way, with the address and the code, shows the side's view on the map,
 and gives orders from it. Any program can be a client: the messages are in
 [the world server's protocol](../docs/reference/protocol.md).
 
+## Run a world for one player
+
+`solo` makes a world, invites its one player and serves it, all in one.
+The desktop client runs it when somebody
+[plays alone](../client/README.md#play-alone):
+
+```sh
+./target/release/olive-drab solo worlds/alone --scenario data/scenarios/sejny-day.toml --side nato
+```
+
+If the folder holds no world yet, this makes one: the player commands
+every unit of `--side`, the scenario's script commands the other side, and
+the world waits at its start, as with `--begins wait`. Then it serves the
+world to this computer only, on a free port. It talks in lines with the
+program that started it. On its output come JSON objects, one a line:
+
+```text
+{"type":"serving","address":"ws://127.0.0.1:41423","invite":"NJ5Q-RE4F-SW7S","world":"Sejny, a whole day","side":"nato","begun":false}
+{"type":"begun","began":1797962093,"ends":1798012493}
+{"type":"stopped","at":"D1 08:00:01"}
+```
+
+| `type` | What it says |
+|---|---|
+| `serving` | Where to join the world, `address`, and the `invite` code to join it with, a new one each time; the `world`'s name and the player's `side`; and whether its clock has `begun`. If so, also when it `began` and when it `ends`, in seconds since 1970. |
+| `begun` | The world's clock runs from now on: when it `began`, and when it `ends`. |
+| `note` | What a server's window would say, such as who took the seat, in `text`. |
+| `stopped` | The program has saved the world and stopped, with the world's clock at the time `at`. |
+| `failed` | The program could not go on, for this `reason`. `changed` is true when the world's history would play out differently now, as after a change to the engine: `--accept-changes` then takes it as it now plays out. |
+
+On its input, it takes `begin` and `quit`, one a line. It also stops when
+its input ends, so it does not outlive the program that started it. Give
+`--scenario` for a world made before, too, if its scenario's file may have
+moved since. `--speed` works as for `world new`.
+
 ## What a side may know
 
 People on both sides play a world, and each must learn only what their
@@ -774,10 +815,11 @@ that view, then each change to it, in the messages of the
 [world server's protocol](../docs/reference/protocol.md). A side's view
 holds:
 
-- the world's name, its map, its clock, and its start and end;
+- the world's name, its map, its clock, its start and end, and whether it
+  has begun;
 - the light and the weather in force, which everyone sees;
-- its own units, all about them and what their types can do, and its own
-  ways on and off the map;
+- its own mission, its own units, all about them and what their types can
+  do, and its own ways on and off the map;
 - its picture of the enemy: the latest report of each enemy unit it has
   seen, under its own label for it, such as `enemy 3`, and placed only
   as precisely as the report;
@@ -946,7 +988,9 @@ consequences and default responses in `judgment`, with dice from the
 needs none of the three, as in the
 [Sejny movement script](../data/scenarios/sejny-movement.toml).
 
-On a terrain map, each side may also list its **ways** on and off the
+On a terrain map, each side may also have a `mission`: what it is there to
+do, in words, for its players to read when they take their seats. The
+engine does nothing with it. A side may list its **ways** on and off the
 map, as `[[sides.nato.ways]]` tables, each with a `name` and either `at`,
 a grid reference for one place, or `from` and `to`, the two ends of a
 stretch of the map's edge. A way must lie within 100 m of the edge, and

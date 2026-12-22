@@ -5,7 +5,7 @@ name: Desktop builds
 # program that makes and serves worlds, with the data it plays and the
 # play guide (docs/play.md). Each package is a run's artifact, such as
 # olive-drab-windows.zip, and each is checked on its own system: its client
-# joins a Sejny day that its program serves.
+# joins a Sejny day that its program serves, and starts one to play alone.
 
 on:
   push:
@@ -322,4 +322,52 @@ jobs:
           wait || true
           cat check/server.txt
           cat check/client.txt || true
+          exit $status
+
+      - name: Play alone with its client
+        # As a player does with Start a new day: the client, with no window,
+        # has the program beside it make a world and serve it, and takes the
+        # seat in it. Once the client is gone, the program stops by itself.
+        working-directory: olive-drab
+        env:
+          CLIENT: ${{ matrix.client }}
+        run: |
+          # The client keeps its worlds here, instead of in the user's folder.
+          mkdir -p check/files
+          files="$PWD/check/files"
+          if [ "$RUNNER_OS" = Windows ]; then
+            APPDATA=$(cygpath -w "$files")
+            export APPDATA
+          else
+            export HOME="$files" XDG_DATA_HOME="$files"
+          fi
+          within_a_minute() {
+            for _ in {1..60}; do
+              "$@" && return 0
+              sleep 1
+            done
+            return 1
+          }
+          # The world's folder has the token's digest once the seat is taken.
+          seat_taken() { grep -rqs --include=seats.toml token_sha256 check/files; }
+          program_gone() {
+            if [ "$RUNNER_OS" = Windows ]; then
+              tasklist > check/tasks.txt
+              ! grep -qi "^olive-drab.exe" check/tasks.txt
+            else
+              ! pgrep -x olive-drab > /dev/null
+            fi
+          }
+          status=0
+          "./$CLIENT" --headless -- --solo nato > check/solo.txt 2>&1 &
+          client=$!
+          within_a_minute seat_taken || { echo "The client took no seat in a world of its own."; status=1; }
+          if [ "$RUNNER_OS" = Windows ]; then
+            taskkill //F //IM "Olive Drab.exe" > /dev/null 2>&1 || true
+          else
+            kill $client 2> /dev/null || true
+          fi
+          wait || true
+          within_a_minute program_gone || { echo "The program ran on without its client."; status=1; }
+          cat check/solo.txt
           exit $status

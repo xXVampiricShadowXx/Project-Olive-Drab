@@ -8,8 +8,8 @@ units on opposite sides. The first world is Sejny, a Polish town in the
 Suwałki Gap.
 
 **It's an early prototype.** The rules engine plays a whole day on a real
-10 km map of Sejny, and in the desktop client you can command NATO's side
-of that day against a scripted Russian attack:
+10 km map of Sejny, and in the desktop client you can command either side
+of that day, against the other side's script:
 [Play a Sejny day](docs/play.md) says how. The
 [roadmap](docs/project/roadmap.md#current-status) has the current status
 and the milestones.

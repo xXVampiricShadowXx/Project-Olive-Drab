@@ -39,7 +39,7 @@ server  {"type":"welcome","protocol":1,"server":"olive-drab 0.1.0","world":"Sejn
 client  {"type":"join","invite":"QF7M-2KXD-9TWB","player":"Alex"}
 server  {"type":"seated","seat":{"name":"A Company","side":"nato","units":["N1","N2","N3"]},"token":"…"}
 server  {"type":"snapshot", …}
-server  {"type":"update","clock":{"now":29100,"time":"D1 08:05","ended":false},"units":[…]}
+server  {"type":"update","clock":{"now":29100,"time":"D1 08:05","ended":false,"begun":true},"units":[…]}
 client  {"type":"preview","ref":1,"order":{"unit":"N1","action":"move","to":"FE 5371 9758"}}
 server  {"type":"preview","ref":1,"preview":{"starts":"now","from":{…},"route":{…},"there":false,"fall_back":{…}}}
 client  {"type":"order","ref":2,"order":{"unit":"N1","action":"move","to":"FE 5371 9758"}}
@@ -125,7 +125,7 @@ unit with none.
 | Field | What it holds |
 |---|---|
 | `world` | `name`; `map`, the terrain map's name; `start` and `end`, the scenario's start and end; `speed`, world seconds to each real second, 1 for a live world; and `frame`, where the map lies on the grid. |
-| `side` | The seat's own side: `side`, `name`, such as `NATO battle group in Sejny`, and `ways`, its ways on and off the map, each with a `name` and the places it runs `from` and `to`. |
+| `side` | The seat's own side: `side`; `name`, such as `NATO battle group in Sejny`; `mission`, what the side is there to do, in words, if the scenario says; and `ways`, its ways on and off the map, each with a `name` and the places it runs `from` and `to`. |
 | `objectives` | The map's objectives, each with a `name`, a `kind` such as `police`, a `tier` (`primary`, `secondary` or `tertiary`) and where it is, `at`. Their order is fixed: `view.holds` and an update's `holds` refer to them by their place in this list, from 0. |
 | `protected` | The map's protected sites, such as churches and schools, in the same form, with the tier `protected`. |
 | `kinds` | The types of the side's own units, and what each can do: a unit's `kind` names one. |
@@ -169,7 +169,7 @@ client should say these numbers rather than any of its own:
 
 | Field | What it holds |
 |---|---|
-| `clock` | `now`, the world's time; `time`, the same as people read it, such as `D1 08:30` or `D1 08:30:15`; and `ended`, true once nothing more will happen in the world. |
+| `clock` | `now`, the world's time; `time`, the same as people read it, such as `D1 08:30` or `D1 08:30:15`; `ended`, true once nothing more will happen in the world; `begun`, false while the world waits at its start; and `begins_in_s`, how many real seconds are left until it begins. A world that has not begun and has no `begins_in_s` waits for its host to begin it. |
 | `light` | `day`, `twilight` or `night`. |
 | `conditions` | The weather in force: `heavy_rain`, `poor_visibility`, both or neither. |
 | `units` | The side's own units, in the scenario's order. |
@@ -251,7 +251,8 @@ changed; and `log`, the new entries. A client that takes in each update
 this way holds the same view as a fresh snapshot would give it.
 
 Between updates, the world's time runs on at `speed` world seconds to
-each real second, until `end`.
+each real second, until `end`. Before the world has begun, its time stands
+still at `start`. It takes orders then too, which count from its start.
 
 ### Log entries
 
