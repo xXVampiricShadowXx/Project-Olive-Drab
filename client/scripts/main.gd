@@ -44,6 +44,7 @@ var _playing := false
 ## Whether the player knows that the world on show has ended.
 var _over := false
 var _alerts := Alerts.new()
+var _feedback := FeedbackPanel.new()
 
 @onready var _view: MapView = $MapView
 @onready var _camera: MapCamera = $MapCamera
@@ -116,6 +117,13 @@ func _ready() -> void:
 	_top_bar.begin_pressed.connect(_local.begin)
 	_top_bar.guide_pressed.connect(_on_guide_pressed)
 	_top_bar.summary_pressed.connect(_on_summary_pressed)
+	_feedback.name = "Feedback"
+	$Screen.add_child(_feedback)
+	_top_bar.feedback_pressed.connect(func() -> void: _feedback.open(_side_panel.selected))
+	_summary.feedback_pressed.connect(func() -> void: _feedback.open("", true))
+	_feedback.marks_changed.connect(_top_bar.show_marks)
+	_feedback.status_changed.connect(_top_bar.show_status)
+	_feedback.visibility_changed.connect(_on_feedback_visibility)
 	_side_panel.unit_picked.connect(_on_unit_picked)
 	_side_panel.unit_shown.connect(_on_unit_shown)
 	_orders.send_requested.connect(_on_send_requested)
@@ -179,6 +187,18 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
+	if _feedback.visible:
+		if key.keycode == KEY_ESCAPE:
+			_feedback.hide()
+			get_viewport().set_input_as_handled()
+		return
+	if key.keycode == KEY_F8 and _playing and not _session.state.ended():
+		if _feedback.mark(_side_panel.selected):
+			_top_bar.show_status("Marked %s for feedback." % WorldState.time_text(_session.state.now(Time.get_ticks_msec()), true))
+		else:
+			_top_bar.show_status("Wait until your report is sent to mark another moment.")
+		get_viewport().set_input_as_handled()
+		return
 	# Ctrl with Alt is AltGr on Windows, which types.
 	var with_command := key.is_command_or_control_pressed() and not key.alt_pressed
 	match key.keycode:
@@ -218,7 +238,14 @@ func _join_from_command_line() -> void:
 		play_alone(options.solo)
 
 
+func _on_feedback_visibility() -> void:
+	_camera.set_process(not _feedback.visible)
+	_camera.set_process_unhandled_input(not _feedback.visible)
+	_orders.set_process_unhandled_key_input(not _feedback.visible)
+
+
 func _show_join_screen(status: String, is_error := true) -> void:
+	_feedback.reset()
 	_playing = false
 	_overlay.show_world(null)
 	_world_overlay.show_world(null)
@@ -256,6 +283,11 @@ func _on_joined() -> void:
 	_overlay.show_world(state)
 	_world_overlay.show_world(state)
 	_top_bar.show_world(state, _session.world_name, _local.running())
+	# This local file keeps marks across a return to the same seat. Its
+	# filename and key are never part of what goes to the team.
+	var local_key := _local.folder if _local.running() else _session.token
+	var path := _kept("user://feedback-%s.cfg" % local_key.sha256_text()) if local_key != "" else ""
+	_feedback.join(state, _local.running(), path)
 	_top_bar.show()
 	_side_panel.show_world(state, _map)
 	_side_panel.show()

@@ -203,6 +203,7 @@ func check_world_screen(tree: SceneTree, map: MapData) -> void:
 	await tree.process_frame
 	check.call(main.call("playing"), "the main screen shows a world")
 	await _check_guide(main, files)
+	await _check_feedback(main)
 	_check_waiting_clock(main, session)
 	await _check_display_keys(main)
 	await _check_unit_list(main, session)
@@ -688,6 +689,18 @@ func _check_the_end(main: Node, session: Session, snapshot: Dictionary) -> void:
 	var last := {"clock": {"now": 79200, "ended": true}, "contacts": [contact], "summary": Messages.summary()}
 	_update(session, last)
 	await _settle()
+	_click(_button(card, "Share playtest"))
+	await _settle()
+	var feedback: FeedbackPanel = main.get_node("Screen/Feedback")
+	var result := feedback._payload()
+	check.call(feedback.visible and result.kind == "result" and not feedback._send.disabled, "result alone needs no typing")
+	check.call(result.result.primary == 1 and result.result.points == 4 and not result.has("note") and not result.has("marks"), "the score alone has no notes or marks")
+	feedback._id = feedback._result_id
+	feedback._busy(true)
+	feedback._answer(HTTPRequest.RESULT_SUCCESS, 202, [], JSON.stringify({"received": feedback._id}).to_utf8_buffer())
+	check.call(feedback._shared and feedback._send.disabled and feedback._note.text.begins_with("A draft"), "acknowledging the result prevents a repeat and keeps a separate draft")
+	_press_key(KEY_ESCAPE)
+	check.call(card.visible and not feedback.visible, "closing feedback leaves the summary open")
 	var wanted := PackedStringArray([
 		"Your side won",
 		"A test. Ended at D1 22:00.",
@@ -742,6 +755,114 @@ func _check_the_end(main: Node, session: Session, snapshot: Dictionary) -> void:
 		check.call(card.visible == told and _buttons(bar).has("Summary") == told, "a world joined after its end shows its summary, if it has one: %s, %s" % [card.visible, _buttons(bar)])
 		check.call(list.showing().is_empty(), "and no guide: %s" % [list.showing()])
 	await _check_summary_layouts(main, session)
+
+
+## The player can bookmark an event without opening the form, then decide
+## what to send. These checks never contact the feedback service.
+func _check_feedback(main: Node) -> void:
+	var panel: FeedbackPanel = main.get_node("Screen/Feedback")
+	var bar: TopBar = main.get_node("Screen/TopBar")
+	_press_key(KEY_F8)
+	await _settle()
+	check.call(not panel.visible and _buttons(bar).has("Feedback (1)"), "F8 marks without taking the map away")
+	_click(_button(bar, "Feedback (1)"))
+	await _settle()
+	check.call(panel.visible and panel._send.disabled and not panel._tabs[0].visible, "no mid-game result or blank bug")
+	var display: DisplaySettings = main.call("display")
+	for case: Array in SIZES:
+		await _use_window(case[0])
+		display.pick(case[1])
+		await _settle()
+		var bounds := _tree.root.get_visible_rect().grow(0.5)
+		check.call(bounds.encloses(panel._closed.get_global_rect()) and bounds.encloses(panel._send.get_global_rect()), "feedback fits at %s, %s" % [bounds, panel._send.get_global_rect()])
+		check.call(panel._scroll.get_global_rect().grow(0.5).encloses(panel._include.get_global_rect()), "the context checkbox shows whole at %s" % bounds)
+		check.call(bounds.encloses(_button(bar, "Leave").get_global_rect()), "the top bar still fits at %s" % bounds)
+	await _use_window(Vector2i(2560, 1440))
+	display.pick(0.0)
+	await _settle()
+	panel._steps.text = "I opened the log."
+	panel._note.text = "The same change showed twice."
+	panel._refresh()
+	check.call(panel._send.disabled, "a finding needs an expectation too")
+	panel._expected.text = "One change to the unit."
+	for kind: String in PlaytestReport.FINDINGS:
+		panel._choose(kind)
+		var report := panel._payload()
+		check.call(not panel._send.disabled and report.has("steps") and report.has("expected") and report.has("marks"), "actionable %s" % kind)
+		check.call(not report.has("result") and not report.has("seat"), "no result or seat in a live report")
+	panel._include.button_pressed = false
+	check.call(not panel._payload().has("marks"), "the player can keep the context local")
+	panel._choose("idea")
+	check.call(not panel._payload().has("steps") and not panel._send.disabled, "ideas need only the idea")
+	panel._note.text = "x".repeat(PlaytestReport.NOTE_LIMIT + 1)
+	panel._refresh()
+	check.call(panel._send.disabled, "overlong answers stay local")
+	panel._note.text = "Show the unit's strength in the log."
+	panel._busy(true)
+	panel._id = "a".repeat(32)
+	panel._answer(HTTPRequest.RESULT_SUCCESS, 202, [], '{"received":"someone-else"}'.to_utf8_buffer())
+	check.call(not panel._sending and panel._note.text != "" and panel._status.text.contains("Retry"), "a wrong receipt keeps the draft")
+	panel._busy(true)
+	panel._answer(HTTPRequest.RESULT_SUCCESS, 202, [], JSON.stringify({"received": panel._id}).to_utf8_buffer())
+	check.call(not panel._sending and panel._note.text == "" and panel._marks.size() == 1, "only shared marks clear when a receipt arrives")
+	_press_key(KEY_ESCAPE)
+	check.call(not panel.visible, "Esc returns to play")
+	panel._clear()
+	panel._kind = ""
+	var state := WorldState.new()
+	state.clock = {"now": 120}
+	state.world = {"name": "private world"}
+	state.seat = {"name": "private seat", "side": "nato"}
+	state.entries = [
+		{"at": 60, "seq": 1, "event": {"type": "move_ordered", "unit": "N5", "to": "private destination"}},
+		{"at": 120, "seq": 2, "event": {"type": "exchange_rolled", "contact": 14, "number": 4}},
+		{"at": 120, "seq": 3, "text": "private log", "event": {"type": "consequence", "unit": "N5", "contact": 14, "came": {"type": "losses", "from": "broken", "to": "broken"}}},
+	]
+	state.last_seq = 3
+	var saved := PlaytestReport.mark(state, "N5")
+	var data := PlaytestReport.capture(state, true)
+	data.marks = [saved]
+	check.call(saved.contact == 14 and saved.exchange == 4 and saved.changes[0].after == "broken" and saved.actions[0].seq == 1, "mark ties the exchange to the recent action and strength change")
+	check.call(not JSON.stringify(data).contains("private"), "names, raw logs and destinations stay local")
+	var folder := Tools.folder("feedback")
+	var path := folder.path_join("marks.cfg")
+	panel.join(state, true, path)
+	var receipt := panel._result_id
+	panel.open("N5")
+	panel._steps.text = "I inspected N5."
+	panel._note.text = "Two entries said broken."
+	panel._expected.text = "One entry about lost strength."
+	var original := panel._submission()
+	panel._busy(true)
+	panel.hide()
+	panel._failed(0)
+	state.clock.now = 600
+	panel.open("N1")
+	check.call(panel._submission() == original and panel._send.text == "Retry report", "a new time and selection cannot alter a failed submission or its receipt")
+	state.clock.ended = true
+	state.summary = Messages.summary()
+	panel.open("", true)
+	check.call(panel._submission().id == receipt, "the result has a separate receipt")
+	panel._answer(HTTPRequest.RESULT_SUCCESS, 202, [], JSON.stringify({"received": receipt}).to_utf8_buffer())
+	panel._choose("bug")
+	check.call(panel._submission() == original, "sharing the result leaves the unconfirmed report intact")
+	panel._note.text = "A different observation."
+	var edited := panel._submission()
+	check.call(edited.id != original.id and edited.at == 600 and edited.note == panel._note.text, "an explicit edit starts a new submission")
+	panel.hide()
+	state.clock = {"now": 120}
+	state.summary = {}
+	for i in 5:
+		state.clock.now += 1
+		panel.mark("N5")
+	panel.join(state, true, path)
+	check.call(panel._marks.size() == 3 and panel._marks[0].at == 123 and panel._result_id == receipt, "the last three marks and receipt survive a return")
+	panel.join((main.get_node("Session") as Session).state, false, "")
+	check.call(panel._marks.is_empty() and panel._result_id != receipt, "a different session starts fresh")
+	panel.open()
+	panel._note.text = "A draft to keep separate from the result."
+	panel.hide()
+	Tools.clear(folder)
 
 
 ## The summary of a long day keeps to the map's part of the screen at every

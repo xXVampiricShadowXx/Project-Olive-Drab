@@ -11,11 +11,9 @@ real map of Sejny, and many of its numbers are placeholders.
 
 ## Get the build
 
-Each change to the project's `main` branch builds the game for Windows,
-macOS and Linux. To download it, sign in to GitHub, open the
-[Desktop builds](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/actions/workflows/builds.yml?query=branch%3Amain)
-runs, pick the newest, and download your system's build from its
-**Artifacts**:
+Open [Releases](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/releases)
+and find the newest **public playtest**. Under **Assets**, download the
+file for your system. You can download and play without a GitHub account.
 
 | System | Build |
 |---|---|
@@ -25,6 +23,11 @@ runs, pick the newest, and download your system's build from its
 
 Unpack it wherever you like, and keep what is in the folder together: the
 game finds the rest of its files there.
+
+For a newer development build, sign in to GitHub and open the latest
+successful [Desktop builds run on main](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/actions/workflows/builds.yml?query=branch%3Amain).
+The downloads there are under **Artifacts**. The first line of
+`SOURCE.txt` identifies the exact commit in either build.
 
 The builds are not signed, so your system warns about them at first:
 
@@ -133,6 +136,42 @@ went, and what each of your units went through.
 The
 [client's guide](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/blob/main/client/README.md#give-orders)
 says more about orders, alerts and what the map shows.
+
+## Send playtest feedback
+
+Press **F8** when something catches your eye. It keeps the last three
+moments on this computer. You can keep playing. Open **Feedback** at the
+top of the map when you're ready. The clock keeps running while you write.
+
+- **Bug**, **Confusing** or **Balance** asks what you did, what happened
+  and what you expected. Include the button, unit or order involved. Pick
+  how often it happened and whether it stopped you playing.
+- **Idea** or **Felt good** takes one short note.
+- When the day ends, choose **Share playtest** on the summary and
+  **Send result** to share just the outcome. No typing is needed.
+
+For example, a useful bug report might say “I selected N5 and pressed
+Enter once to send a move. The log showed two move orders. I expected one.”
+Leave out names, contact details, invite codes and server addresses.
+
+Review the details before sending. They include the build, operating
+system, scenario, side, solo or multiplayer, game clock and speed. A
+finished game includes your side's score. You can uncheck the box to
+leave out marked moments and recent actions. With no marks, a problem
+report can include the moment you opened it. The client never attaches
+your save, raw log, order text, seat token or server address.
+
+Only **Send report** or **Send result** sends anything to the feedback
+service. It queues reports for the team's private GitHub inbox. A receipt
+confirms delivery to the queue. Results are counted together by build.
+If delivery fails, retry or use **Copy report** and save the text before
+leaving the world. The [public issue form](https://github.com/xXVampiricShadowXx/Project-Olive-Drab/issues/new?template=playtest_finding.yml)
+is also available if you want to discuss an observation publicly.
+
+If the game won't start, you can't join a world or the client crashes,
+use the [private web form](https://olive-drab-playtest.steelyquail256.chatgpt.site/).
+It needs no account. If you have the game folder, paste the first line
+of `SOURCE.txt` into **Game build** so the team can try the same version.
 
 ## Stop, and come back
 

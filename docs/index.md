@@ -9,6 +9,7 @@ the documentation by purpose.
 | Where it stands and what comes next | [Roadmap](project/roadmap.md) |
 | How the code works, and how to run it | [Game code guide](../crates/README.md) |
 | Play a day in Sejny on your own computer | [Play a Sejny day](play.md) |
+| Report a problem, send an idea or share your result | [Send playtest feedback](play.md#send-playtest-feedback) |
 | The desktop client people play with | [Desktop client](../client/README.md) |
 | How a client talks to the world server | [The world server's protocol](reference/protocol.md) |
 | The rules the engine plays | [Rules](reference/prototype/index.md), [glossary](reference/glossary.md) |

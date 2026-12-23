@@ -9,6 +9,8 @@
 class_name SummaryCard
 extends PanelContainer
 
+signal feedback_pressed
+
 ## How wide it is, where the map has room for that.
 const WIDTH := 760.0
 ## The least height of what scrolls in it, however little room there is.
@@ -45,6 +47,11 @@ func _init() -> void:
 	_title = Look.label("", 26)
 	_title.size_flags_horizontal = SIZE_EXPAND_FILL
 	top.add_child(_title)
+	var feedback := Look.button("Share playtest", "Send your result or tell the team how it played.")
+	feedback.size_flags_vertical = SIZE_SHRINK_CENTER
+	feedback.pressed.connect(feedback_pressed.emit)
+	Look.make_main(feedback)
+	top.add_child(feedback)
 	var away := Look.button("×", "Close the summary. The Summary button at the top opens it again.")
 	away.size_flags_vertical = SIZE_SHRINK_CENTER
 	away.pressed.connect(hide)

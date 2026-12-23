@@ -768,7 +768,8 @@ mod tests {
         let moved = scenario("../scenarios/sejny-movement.toml");
         saved.plays_from(&moved).expect("written down");
         let mut saved = Saved::open(&folder).expect("it opens");
-        assert_eq!(saved.file.scenario, moved);
+        // Saving uses an absolute path. Windows resolves the ".." components.
+        assert_eq!(saved.file.scenario, std::path::absolute(moved).unwrap());
         assert_eq!(saved.began(), Some(1_799_999_000));
         assert_eq!(saved.scenario().expect("it loads").name, made.name);
         let e = saved

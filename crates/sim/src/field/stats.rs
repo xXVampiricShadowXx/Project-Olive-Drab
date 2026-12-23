@@ -873,7 +873,9 @@ mod tests {
 
     #[test]
     fn mistakes_in_the_file_say_where() {
-        let text = std::fs::read_to_string(data_dir().join("rules/stats.toml")).unwrap();
+        let text = std::fs::read_to_string(data_dir().join("rules/stats.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
         let bad = text.replace(
             "roads = { trunk = 60, main = 50,",
             "roads = { path = 5, trunk = 60, main = 50,",
