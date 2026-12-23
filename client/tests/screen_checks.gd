@@ -828,6 +828,30 @@ func _check_feedback(main: Node) -> void:
 	var path := folder.path_join("marks.cfg")
 	panel.join(state, true, path)
 	var receipt := panel._result_id
+	panel.open("N5")
+	panel._steps.text = "I inspected N5."
+	panel._note.text = "Two entries said broken."
+	panel._expected.text = "One entry about lost strength."
+	var original := panel._submission()
+	panel._busy(true)
+	panel.hide()
+	panel._failed(0)
+	state.clock.now = 600
+	panel.open("N1")
+	check.call(panel._submission() == original and panel._send.text == "Retry report", "a new time and selection cannot alter a failed submission or its receipt")
+	state.clock.ended = true
+	state.summary = Messages.summary()
+	panel.open("", true)
+	check.call(panel._submission().id == receipt, "the result has a separate receipt")
+	panel._answer(HTTPRequest.RESULT_SUCCESS, 202, [], JSON.stringify({"received": receipt}).to_utf8_buffer())
+	panel._choose("bug")
+	check.call(panel._submission() == original, "sharing the result leaves the unconfirmed report intact")
+	panel._note.text = "A different observation."
+	var edited := panel._submission()
+	check.call(edited.id != original.id and edited.at == 600 and edited.note == panel._note.text, "an explicit edit starts a new submission")
+	panel.hide()
+	state.clock = {"now": 120}
+	state.summary = {}
 	for i in 5:
 		state.clock.now += 1
 		panel.mark("N5")

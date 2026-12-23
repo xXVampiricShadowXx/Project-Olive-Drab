@@ -22,7 +22,7 @@ var _result_id := ""
 var _shared := false
 var _sending := false
 var _kind := ""
-var _previous := ""
+var _retry := {}
 var _id := ""
 var _tabs: Array[Button] = []
 var _title := Look.heading("Playtest feedback", 24)
@@ -178,7 +178,7 @@ func reset() -> void:
 	_path = ""
 	_result_id = ""
 	_shared = false
-	_previous = ""
+	_retry = {}
 	_id = ""
 	_kind = ""
 	_data = {}
@@ -266,18 +266,30 @@ func _fit() -> void:
 	_scroll.custom_minimum_size.y = clampf(room, 80.0, wanted)
 
 
-func _payload() -> Dictionary:
-	var data := _data.duplicate(true)
-	data.kind = _kind
+## Only what the player controls. A later clock, a new selection or the
+## end of the day must not change an unconfirmed report on a retry.
+func _answers() -> Dictionary:
+	var data := {"kind": _kind}
 	if _kind != "result":
 		data.note = _note.text.strip_edges()
 		if _include.button_pressed and _include.visible:
-			data.marks = _marks.duplicate(true) if not _marks.is_empty() else [_current]
+			data.marks = _marks.duplicate(true)
 	if _kind in PlaytestReport.FINDINGS:
 		data.steps = _steps.text.strip_edges()
 		data.expected = _expected.text.strip_edges()
 		data.impact = _impact.selected
 		data.frequency = _repeat.selected
+	return data
+
+
+func _payload() -> Dictionary:
+	var answers := _answers()
+	if answers == _retry.get("answers", {}):
+		return _retry.payload.duplicate(true)
+	if answers.has("marks") and answers.marks.is_empty():
+		answers.marks = [_current]
+	var data := _data.duplicate(true)
+	data.merge(answers)
 	return data
 
 
@@ -296,6 +308,9 @@ func _refresh() -> void:
 	elif why != "":
 		_send.disabled = true
 		_say(why)
+	elif not _retry.is_empty() and _answers() == _retry.answers:
+		_send.text = "Retry report"
+		_say("Delivery unconfirmed. Retry with the original details or edit your report.")
 	else:
 		_say("")
 
@@ -322,16 +337,26 @@ func _receipt() -> String:
 	return Crypto.new().generate_random_bytes(16).hex_encode()
 
 
+## A result has its own receipt. Sharing it must leave a separate
+## unconfirmed finding intact, including the exact moment it described.
+func _submission() -> Dictionary:
+	var data := _payload()
+	if _kind == "result":
+		_id = _result_id
+	else:
+		var answers := _answers()
+		if answers != _retry.get("answers", {}):
+			_retry = {"answers": answers, "payload": data.duplicate(true), "id": _receipt()}
+		_id = _retry.id
+	data.id = _id
+	return data
+
+
 func _submit() -> void:
 	_refresh()
 	if _send.disabled:
 		return
-	var data := _payload()
-	var draft := JSON.stringify(data)
-	if draft != _previous:
-		_id = _result_id if _kind == "result" else _receipt()
-		_previous = draft
-	data.id = _id
+	var data := _submission()
 	_save()
 	_busy(true)
 	var headers := PackedStringArray(["Content-Type: application/json"])
@@ -362,11 +387,12 @@ func _answer(result: int, code: int, _headers: PackedStringArray, body: PackedBy
 		return
 	if _kind == "result":
 		_shared = true
-	elif _include.button_pressed:
-		_marks.clear()
+	else:
+		_retry = {}
+		if _include.button_pressed:
+			_marks.clear()
 	_save()
 	_busy(false)
-	_previous = ""
 	if _kind != "result":
 		_clear()
 	_choose("result" if _data.has("result") else "bug")
